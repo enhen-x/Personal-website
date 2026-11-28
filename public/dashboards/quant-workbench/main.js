@@ -18,6 +18,7 @@ import {
 } from "./charts.js";
 import { FIELD_ZH, getActiveStatementRowsAndCols, renderStatementTable } from "./statements-table.js";
 import { renderValuationModels, renderStockValuation } from "./valuation-ui.js";
+import { renderEarningsAudit, loadWatchlistEarningsRadar } from "./earnings-audit.js";
 import {
   COMPARE_RESEARCH_MODES,
   setCompareHandlers,
@@ -120,6 +121,7 @@ function renderAllStockCharts() {
   if (STATE.stock.valSnap) {
     renderValuationBandChart(STATE.stock.valSnap);
   }
+  renderEarningsAudit();
   renderStockFinCharts();
 }
 
@@ -273,6 +275,7 @@ async function loadStockFinancialsOnly() {
       renderStockValuation();
     }
     renderStockKPIs();
+    renderEarningsAudit();
     renderStockFinCharts();
     renderStatementTable();
   } catch (err) {
@@ -326,6 +329,7 @@ async function loadStockDashboard(code) {
   STATE.stock.shareData = null;
   STATE.stock.valFwdKlineData = null;
   STATE.stock.valFwdLoadedCode = "";
+  STATE.stock.eaPeriod = "";
 
   document.getElementById("chart-stk-price").innerHTML = `<div class="chart-empty">正在载入 ${esc(clean)} 行情…</div>`;
   document.getElementById("chart-stk-vol").innerHTML = `<div class="chart-empty">载入中…</div>`;
@@ -396,6 +400,12 @@ async function loadStockDashboard(code) {
     renderStockValuation();
     renderAllStockCharts();
     renderStatementTable();
+    if (STATE.stock.eaWatchlistOpen) {
+      loadWatchlistEarningsRadar((c) => {
+        setTab("stock", { stockCode: c });
+        loadStockDashboard(c);
+      });
+    }
   } catch (err) {
     document.getElementById("chart-stk-price").innerHTML = `<div class="chart-empty">标的数据加载失败：${esc(err.message)}</div>`;
     document.getElementById("chart-stk-valband").innerHTML = `<div class="chart-empty">--</div>`;
@@ -713,6 +723,44 @@ function bindEvents() {
       STATE.stock.finMode = btn.dataset.val;
       renderStockFinCharts();
     });
+  });
+  document.getElementById("sel-ea-period")?.addEventListener("change", (e) => {
+    STATE.stock.eaPeriod = e.target.value || "";
+    renderEarningsAudit();
+  });
+  document.querySelectorAll("#seg-ea-trend-span button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      STATE.stock.eaTrendSpan = btn.dataset.val || "auto";
+      renderEarningsAudit();
+    });
+  });
+  document.querySelectorAll("#seg-ea-chart-mode button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      STATE.stock.eaChartMode = btn.dataset.val || "profit_mix";
+      renderEarningsAudit();
+    });
+  });
+  document.querySelectorAll("#seg-ea-filter button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      STATE.stock.eaFilter = btn.dataset.val || "all";
+      renderEarningsAudit();
+    });
+  });
+  document.getElementById("btn-ea-watchlist-toggle")?.addEventListener("click", () => {
+    STATE.stock.eaWatchlistOpen = !STATE.stock.eaWatchlistOpen;
+    const panel = document.getElementById("ea-watchlist-radar");
+    const btn = document.getElementById("btn-ea-watchlist-toggle");
+    if (panel) panel.classList.toggle("hidden", !STATE.stock.eaWatchlistOpen);
+    if (btn) {
+      btn.classList.toggle("active", STATE.stock.eaWatchlistOpen);
+      btn.setAttribute("aria-pressed", String(STATE.stock.eaWatchlistOpen));
+    }
+    if (STATE.stock.eaWatchlistOpen) {
+      loadWatchlistEarningsRadar((c) => {
+        setTab("stock", { stockCode: c });
+        loadStockDashboard(c);
+      });
+    }
   });
   document.querySelectorAll("#seg-stmt-type button").forEach(btn => {
     btn.addEventListener("click", () => {

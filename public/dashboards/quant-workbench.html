@@ -981,12 +981,118 @@
       </div>
     </div>
 
+    <!-- New Earnings Visualization & Anomaly Self-Check (P3-1) -->
+    <div class="module-card" id="earnings-audit-card">
+      <div class="mod-header">
+        <div>
+          <h2 class="mod-title">三、新财报透视与异常自查</h2>
+          <span id="ea-header-desc" class="mod-desc">自动拆解单季主业经营利润与非核心损益波动，排查应收压货、存货囤货、商誉减值与利润隐藏</span>
+        </div>
+        <div class="inline-group">
+          <span class="ctrl-label">报告期:</span>
+          <select id="sel-ea-period" class="select mono" style="width:138px;"></select>
+          <button id="btn-ea-watchlist-toggle" class="preset-btn" type="button" aria-pressed="false">自选新报雷达</button>
+        </div>
+      </div>
+
+      <div id="ea-watchlist-radar" class="ea-wl-panel hidden">
+        <div class="ea-wl-head">
+          <span class="status-pill pill-pass">自选池财报体检总览</span>
+          <span id="ea-wl-status" class="mono" style="font-size:11.5px;color:var(--ink-muted);">点击展开自选池最新财报异常汇总</span>
+        </div>
+        <div class="table-wrap" style="max-height:240px;">
+          <table>
+            <thead>
+              <tr>
+                <th class="left">代码</th>
+                <th class="left">简称</th>
+                <th>最新期 / 披露日</th>
+                <th>单季营收同比</th>
+                <th>单季净利同比</th>
+                <th class="center">自查结果</th>
+                <th class="left">首要提示</th>
+              </tr>
+            </thead>
+            <tbody id="ea-wl-tbody">
+              <tr><td colspan="7" class="center flat" style="padding:14px;">等待打开雷达…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="ea-summary-bar" class="ea-summary-bar">
+        <span class="flat">等待财报数据…</span>
+      </div>
+
+      <div id="ea-kpi-grid" class="ea-kpi-grid"></div>
+
+      <div class="two-col" style="margin-bottom:14px;">
+        <div class="val-subcard ea-chart-card">
+          <div class="val-subhead ea-wf-head">
+            <h3 id="ea-waterfall-title" class="val-subtitle">单季利润转化与非核心损益拆解（瀑布桥）</h3>
+            <span id="ea-waterfall-sub" style="font-size:11px;color:var(--ink-faint);">识别非核心收益撑利润</span>
+          </div>
+          <div id="ea-waterfall-wrap" class="ea-chart-wrap">
+            <svg id="ea-waterfall-svg" class="ea-svg"></svg>
+            <div id="ea-waterfall-tooltip" class="chart-tooltip"></div>
+          </div>
+        </div>
+
+        <div class="val-subcard ea-chart-card">
+          <div class="val-subhead ea-trend-head">
+            <h3 id="ea-trend-title" class="val-subtitle">近 8 季利润来源</h3>
+            <div class="ea-trend-ctrls">
+              <div class="seg" id="seg-ea-trend-span" title="切换近8季 / 5年(20季) / 全期历史追踪窗口">
+                <button type="button" data-val="8" class="active">8季</button>
+                <button type="button" data-val="20">20季</button>
+                <button type="button" data-val="36">全期</button>
+              </div>
+              <div class="seg" id="seg-ea-chart-mode">
+                <button type="button" id="btn-ea-mode-1" data-val="profit_mix" class="active">利润来源</button>
+                <button type="button" id="btn-ea-mode-2" data-val="working_cap">压货囤货</button>
+                <button type="button" id="btn-ea-mode-3" data-val="margin_expense">毛利费用</button>
+              </div>
+            </div>
+          </div>
+          <div id="ea-trend-legend" class="chart-legend-items ea-trend-legend"></div>
+          <div id="ea-trend-wrap" class="ea-chart-wrap">
+            <svg id="ea-trend-svg" class="ea-svg"></svg>
+            <div id="ea-trend-tooltip" class="chart-tooltip"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="val-subhead" style="margin-bottom:8px;">
+        <h3 class="val-subtitle">财报异常自查清单 (12 维度红黄绿灯)</h3>
+        <div class="seg" id="seg-ea-filter">
+          <button type="button" data-val="all" class="active">全部指标</button>
+          <button type="button" data-val="issues">仅异常/关注/线索</button>
+        </div>
+      </div>
+      <div class="table-wrap" style="max-height:420px;">
+        <table>
+          <thead>
+            <tr>
+              <th class="left">维度</th>
+              <th class="left">检查项</th>
+              <th class="center">状态</th>
+              <th>观测值 / 基准</th>
+              <th class="left">解读与核查建议</th>
+            </tr>
+          </thead>
+          <tbody id="ea-checks-tbody">
+            <tr><td colspan="5" class="center flat" style="padding:20px;">载入财报自查中…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <!-- Financial Trend Charts -->
-    <div class="two-col">
+    <div class="two-col stk-fin-two-col">
       <div class="module-card">
         <div class="mod-header">
           <div>
-            <h2 class="mod-title">三、营业收入与归母净利润趋势</h2>
+            <h2 class="mod-title">四、营业收入与归母净利润趋势</h2>
             <span class="mod-desc">单位：亿元（按报告期末升序排列）</span>
           </div>
           <div class="seg" id="seg-fin-mode">
@@ -1002,7 +1108,7 @@
       <div class="module-card">
         <div class="mod-header">
           <div>
-            <h2 class="mod-title">四、现金流含金量与资产负债率</h2>
+            <h2 class="mod-title">五、现金流含金量与资产负债率</h2>
             <span class="mod-desc">左轴：单季经营现金流 vs 单季归母净利（亿元） · 右轴：资产负债率（%）</span>
           </div>
         </div>
@@ -1016,7 +1122,7 @@
     <div class="module-card">
       <div class="mod-header">
         <div>
-          <h2 class="mod-title">五、三大财务报表历史明细</h2>
+          <h2 class="mod-title">六、三大财务报表历史明细</h2>
           <span class="mod-desc">核心指标与全部原始字段切换；每项数值附带同比(同)与环比(环)，累计(YTD)列环比按单季拆解计算，悬停看原始精确元值</span>
         </div>
         <div class="inline-group">

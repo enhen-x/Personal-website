@@ -48,7 +48,12 @@ export const STATE = {
     dcfR: 9.0,
     dcfMos: 20,
     dcfAutoFittedCode: "",
-    valSnap: null
+    valSnap: null,
+    eaPeriod: "",
+    eaChartMode: "profit_mix",
+    eaTrendSpan: "auto",
+    eaFilter: "all",
+    eaWatchlistOpen: false
   },
   watchlist: [],
   compare: {

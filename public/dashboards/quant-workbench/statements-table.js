@@ -16,14 +16,25 @@ export const FIELD_ZH = {
   operating_income: "营业收入(YTD)",
   total_operating_income: "营业总收入(YTD)",
   operating_costs: "营业成本(YTD)",
+  operating_expenses: "营业总成本(YTD)",
+  sales_fee: "销售费用(YTD)",
+  manage_fee: "管理费用(YTD)",
+  research_and_development_expenses: "研发费用(YTD)",
   operating_profit: "营业利润(YTD)",
+  interest_expenses: "利息费用(YTD)",
+  profit_total: "利润总额(YTD)",
+  income_tax_expense: "所得税费用(YTD)",
   net_profit: "净利润(YTD)",
   parent_holder_net_profit: "归母净利润(YTD)",
+  basic_eps: "基本每股收益",
   rd_expenses: "研发费用(YTD)",
   sale_expenses: "销售费用(YTD)",
   admin_expenses: "管理费用(YTD)",
   finance_expenses: "财务费用(YTD)",
   assets_total: "资产总计",
+  total_current_assets: "流动资产合计",
+  non_current_nets_total: "非流动资产合计",
+  accounts_receivable: "应收账款",
   total_liabilities: "负债合计",
   total_debt: "负债合计",
   holder_equity_total: "股东权益合计",
@@ -35,8 +46,11 @@ export const FIELD_ZH = {
   q_pay_fixed_assets_etc_cash: "单季购建固定资产支付现金",
   act_cash_flow_net: "经营现金流净额(YTD)",
   invest_cash_flow_net: "投资现金流净额(YTD)",
+  financing_cash_flow_net: "筹资现金流净额(YTD)",
   finance_cash_flow_net: "筹资现金流净额(YTD)",
-  pay_fixed_assets_etc_cash: "购建固定资产支付现金(YTD)"
+  pay_fixed_assets_etc_cash: "购建固定资产支付现金(YTD)",
+  pay_dividends_profits_interest_cash: "分红/付息支付现金(YTD)",
+  cash_equivalents_net_addition: "现金净增加额(YTD)"
 };
 
 export const CORE_COLS = {

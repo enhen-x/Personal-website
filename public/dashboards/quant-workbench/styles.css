@@ -1627,6 +1627,198 @@ pre.json-pre {
 .btn-mini:hover { border-color: #111827; color: #111827; }
 .btn-mini.added { border-color: rgba(15, 118, 110, 0.45); color: var(--emerald); background: var(--emerald-soft); }
 
+/* ==================== P3-1: Earnings Audit & Anomaly Self-Check ==================== */
+.ea-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+.ea-summary-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ea-verdict {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  margin-left: 4px;
+}
+.ea-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+@media (max-width: 1080px) {
+  .ea-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.ea-kpi-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  min-width: 0;
+}
+.ea-kpi-lbl {
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ea-kpi-val {
+  font-family: var(--font-mono);
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.25;
+}
+.ea-kpi-sub {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  margin-top: 3px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.ea-chart-wrap {
+  position: relative;
+  width: 100%;
+  min-height: 250px;
+}
+.ea-svg {
+  display: block;
+  width: 100%;
+  height: 250px;
+}
+.ea-bar, .ea-hover-col {
+  cursor: pointer;
+}
+.ea-bar:hover {
+  opacity: 0.92;
+}
+.ea-detail-cell {
+  white-space: normal !important;
+  min-width: 240px;
+  max-width: 520px;
+  line-height: 1.48;
+  color: var(--ink-muted);
+}
+.pill-clue {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(67, 56, 202, 0.10);
+  color: #4338ca;
+  border: 1px solid rgba(67, 56, 202, 0.25);
+  white-space: nowrap;
+}
+.pill-clue-muted {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  background: rgba(67, 56, 202, 0.05);
+  color: #4f46e5;
+  white-space: nowrap;
+}
+tbody tr.ea-row-fail {
+  background: rgba(185, 28, 28, 0.04) !important;
+}
+tbody tr.ea-row-warn {
+  background: rgba(217, 119, 6, 0.04) !important;
+}
+tbody tr.ea-row-clue {
+  background: rgba(67, 56, 202, 0.035) !important;
+}
+.ea-wl-panel {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+.ea-wl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.ea-trend-head {
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.ea-trend-head .val-subtitle {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.ea-trend-ctrls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+.ea-trend-ctrls .seg {
+  flex-wrap: nowrap;
+}
+.ea-trend-ctrls .seg button {
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+.ea-chart-card {
+  margin-bottom: 0;
+  background: var(--surface-alt);
+  display: flex;
+  flex-direction: column;
+}
+.ea-chart-card .ea-chart-wrap {
+  margin-top: auto;
+}
+.ea-wf-head {
+  min-height: 30px;
+  margin-bottom: 8px;
+}
+.ea-trend-legend {
+  min-height: 36px;
+  align-content: flex-start;
+  gap: 4px 10px;
+  font-size: 11px;
+  line-height: 1.45;
+  margin-bottom: 6px;
+}
+.stk-fin-two-col > .module-card {
+  display: flex;
+  flex-direction: column;
+}
+.stk-fin-two-col > .module-card > .chart-box {
+  margin-top: auto;
+}
+@media (max-width: 1180px) {
+  .ea-trend-head {
+    flex-wrap: wrap;
+  }
+  .ea-trend-ctrls {
+    flex-wrap: wrap;
+  }
+}
+
 /* ==================== P2-2: Responsive & Mobile (<= 768px / 375px) ==================== */
 html, body {
   overflow-x: clip;
@@ -1704,6 +1896,12 @@ html, body {
   }
   .kpi-grid.kpi-grid-6 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ea-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ea-detail-cell {
+    min-width: 200px;
   }
   .snap-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
