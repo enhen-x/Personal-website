@@ -552,24 +552,35 @@ export function buildQuarterlyValuationSeries(finData, symbolName = "") {
     const fp = String(r.fiscal_period || "").toUpperCase();
     const fy = Number(r.fiscal_year);
 
+    const qOcf = (c.q_act_cash_flow_net != null && Number.isFinite(Number(c.q_act_cash_flow_net)))
+      ? Number(c.q_act_cash_flow_net)
+      : null;
+    const qCapex = (c.q_pay_fixed_assets_etc_cash != null && Number.isFinite(Number(c.q_pay_fixed_assets_etc_cash)))
+      ? Math.max(0, Number(c.q_pay_fixed_assets_etc_cash))
+      : null;
+    const qFcf = (qOcf !== null && qCapex !== null) ? (qOcf - qCapex) : null;
+
     let ttmRev = null;
     let ttmNp = null;
+    let ttmTotalNp = null;
     let ttmOcf = null;
     let ttmCapex = null;
 
     if (i >= 3 && qi - quarterIndex(incList[i - 3].fiscal_year, incList[i - 3].fiscal_period) === 3) {
-      let revS = 0, npS = 0, ocfS = 0, capS = 0;
-      let revOk = true, npOk = true, ocfOk = true, capOk = true;
+      let revS = 0, npS = 0, totNpS = 0, ocfS = 0, capS = 0;
+      let revOk = true, npOk = true, totNpOk = true, ocfOk = true, capOk = true;
       for (let k = i - 3; k <= i; k++) {
         const rk = incList[k];
         const ck = cfsMap.get(`${rk.fiscal_year}-${rk.fiscal_period}`) || {};
         if (rk.q_operating_income == null) revOk = false; else revS += Number(rk.q_operating_income);
         if (rk.q_parent_holder_net_profit == null) npOk = false; else npS += Number(rk.q_parent_holder_net_profit);
+        if (rk.q_net_profit == null) totNpOk = false; else totNpS += Number(rk.q_net_profit);
         if (ck.q_act_cash_flow_net == null) ocfOk = false; else ocfS += Number(ck.q_act_cash_flow_net);
         if (ck.q_pay_fixed_assets_etc_cash == null) capOk = false; else capS += Math.max(0, Number(ck.q_pay_fixed_assets_etc_cash));
       }
       if (revOk) ttmRev = revS;
       if (npOk) ttmNp = npS;
+      if (totNpOk) ttmTotalNp = totNpS;
       if (ocfOk) ttmOcf = ocfS;
       if (capOk) ttmCapex = capS;
     }
@@ -578,8 +589,15 @@ export function buildQuarterlyValuationSeries(finData, symbolName = "") {
     if (fp === "Q4") {
       if (ttmRev === null && r.operating_income != null) ttmRev = Number(r.operating_income);
       if (ttmNp === null && r.parent_holder_net_profit != null) ttmNp = Number(r.parent_holder_net_profit);
+      if (ttmTotalNp === null && r.net_profit != null) ttmTotalNp = Number(r.net_profit);
       if (ttmOcf === null && c.act_cash_flow_net != null) ttmOcf = Number(c.act_cash_flow_net);
       if (ttmCapex === null && c.pay_fixed_assets_etc_cash != null) ttmCapex = Math.max(0, Number(c.pay_fixed_assets_etc_cash));
+    } else if (ttmTotalNp === null && r.net_profit != null) {
+      const prevQ4Idx = idxByYm.get(`${fy - 1}-Q4`);
+      const prevSameIdx = idxByYm.get(`${fy - 1}-${fp}`);
+      if (prevQ4Idx !== undefined && prevSameIdx !== undefined && incList[prevQ4Idx].net_profit != null && incList[prevSameIdx].net_profit != null) {
+        ttmTotalNp = Number(incList[prevQ4Idx].net_profit) - Number(incList[prevSameIdx].net_profit) + Number(r.net_profit);
+      }
     }
 
     // Compute TTM gross dividends/interest cash payout using exact YTD identity (prevQ4 - prevSameQ + curr)
@@ -771,11 +789,15 @@ export function buildQuarterlyValuationSeries(finData, symbolName = "") {
       isExactShares: Boolean(rawSharesArr[i]),
       ttmRev,
       ttmNp,
+      ttmTotalNp,
       ttmBasicEps,
       ttmBasicEpsStartDate,
       ttmOcf,
       ttmCapex,
       ttmFcf,
+      qOcf,
+      qCapex,
+      qFcf,
       ttmEbit,
       qGrossMarginPct,
       ttmRd,
@@ -1386,6 +1408,36 @@ export function evaluateStockValuation({ finData, kUnadj, kAdj, kMain = null, sh
   const epsTtm = (shares > 0 && qNow?.ttmNp !== null) ? qNow.ttmNp / shares : null;
   const bvps = (shares > 0 && qNow?.equity !== null) ? qNow.equity / shares : null;
   const isFinCompany = Boolean(qNow?.isFinancial);
+
+  // Minority-interest share estimation for consolidated FCF -> parent-attributable FCF scaling (>= 15% minority threshold)
+  const parentShareSamples = [];
+  if (qNow?.qi) {
+    const qByQi = new Map();
+    for (let i = 0; i < quarters.length; i++) {
+      if (quarters[i]?.qi) qByQi.set(quarters[i].qi, quarters[i]);
+    }
+    const earliestQi = quarters[0]?.qi ?? 0;
+    for (let k = 0; k < 3; k++) {
+      const tqi = qNow.qi - 4 * k;
+      if (tqi < earliestQi) break;
+      const qk = qByQi.get(tqi);
+      if (qk && qk.ttmTotalNp > 1e6 && qk.ttmNp !== null && qk.ttmNp > 0 && qk.ttmNp <= qk.ttmTotalNp * 1.05) {
+        parentShareSamples.push(clamp(qk.ttmNp / qk.ttmTotalNp, 0.25, 1.0));
+      }
+    }
+  }
+  const latestParentShare = (qNow && qNow.ttmTotalNp > 1e6 && qNow.ttmNp !== null && qNow.ttmNp > 0 && qNow.ttmNp <= qNow.ttmTotalNp * 1.05)
+    ? clamp(qNow.ttmNp / qNow.ttmTotalNp, 0.25, 1.0)
+    : null;
+  const med3yParentShare = parentShareSamples.length ? median(parentShareSamples) : null;
+  const parentShareRatio = latestParentShare ?? med3yParentShare ?? 1.0;
+  const minoritySharePct = (latestParentShare !== null || med3yParentShare !== null)
+    ? +((1 - parentShareRatio) * 100).toFixed(1)
+    : 0;
+  const minorityDiluted = !isFinCompany && minoritySharePct >= 15.0;
+  const parentShareBasis = latestParentShare !== null
+    ? "最新TTM归母占比"
+    : (med3yParentShare !== null ? "近3年归母中位占比" : "默认100%");
 
   // Align financial payout/coverage denominator to ordinary shareholders (deducting perpetual-bond / preferred interest when basic_eps reflects it)
   let epsForPayout = epsTtm;
@@ -2195,16 +2247,395 @@ export function evaluateStockValuation({ finData, kUnadj, kAdj, kMain = null, sh
     roiic3yPct,
     roiic5yPct,
     reinvestRatePct,
+    parentShareRatio,
+    minoritySharePct,
+    minorityDiluted,
+    parentShareBasis,
     bands
   };
 }
 
-export function getBaseCashFlowByKey(snap, baseKey) {
+/**
+ * Compute multi-year rolling annual TTM FCF statistics across a cycle window.
+ * @param {object} snap Valuation snapshot returned by evaluateStockValuation
+ * @param {number} years Requested cycle window length in years (clamped to 1..15)
+ * @param {string} agg Smoothing aggregation ("mean" | "median")
+ */
+export function computeCycleFcfStats(snap, years = 5, agg = "mean") {
+  const quarters = snap?.quarters;
+  if (!Array.isArray(quarters) || !quarters.length) return null;
+  const qNow = quarters[quarters.length - 1];
+  if (!qNow || !qNow.qi) return null;
+
+  const requestedYears = clamp(Math.round(Number(years) || 5), 1, 15);
+  const mode = agg === "median" ? "median" : "mean";
+
+  const byQi = new Map();
+  for (let i = 0; i < quarters.length; i++) {
+    const q = quarters[i];
+    if (q?.qi) byQi.set(q.qi, q);
+  }
+  const earliestQi = quarters[0].qi;
+
+  const samples = [];
+  for (let k = 0; k < requestedYears; k++) {
+    const targetQi = qNow.qi - 4 * k;
+    if (targetQi < earliestQi) break;
+    const q = byQi.get(targetQi);
+    if (q && q.ttmFcf !== null && Number.isFinite(q.ttmFcf)) {
+      samples.push({
+        label: q.label || String(q.period_end || "").slice(0, 7),
+        periodEnd: q.period_end || "",
+        fcf: q.ttmFcf,
+        ocf: q.ttmOcf ?? null,
+        capex: q.ttmCapex ?? null,
+        np: q.ttmNp ?? null
+      });
+    }
+  }
+  if (!samples.length) return null;
+
+  const vals = samples.map(s => s.fcf);
+  const meanFcf = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const medianFcf = median(vals);
+  const value = mode === "median" ? medianFcf : meanFcf;
+
+  let minSample = samples[0];
+  let maxSample = samples[0];
+  let posCount = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i];
+    if (s.fcf < minSample.fcf) minSample = s;
+    if (s.fcf > maxSample.fcf) maxSample = s;
+    if (s.fcf > 0) posCount++;
+  }
+
+  const curSample = samples[0];
+  const curFcf = curSample?.fcf ?? null;
+  let curPctInRange = null;
+  if (samples.length >= 3 && maxSample.fcf > minSample.fcf && curFcf !== null) {
+    curPctInRange = clamp(((curFcf - minSample.fcf) / (maxSample.fcf - minSample.fcf)) * 100, 0, 100);
+  }
+
+  // 2-axis cycle-phase classifier: scale-normalized operating level (OCF/Assets & EBIT/Assets vs >=5Y median) × recent quarterly marginal momentum
+  let curPosLabel = "";
+  let curPosTone = "neutral";
+  let curPosMeta = null;
+  if (!snap.isFinancial && quarters.length >= 4) {
+    const qPrev1 = quarters.length >= 2 ? quarters[quarters.length - 2] : null;
+    const refYears = Math.max(requestedYears, 5);
+    const ocfARatiosArr = [];
+    const ebitARatiosArr = [];
+    for (let k = 0; k < refYears; k++) {
+      const tqi = qNow.qi - 4 * k;
+      if (tqi < earliestQi) break;
+      const q = byQi.get(tqi);
+      if (!q || !(q.assets > 1e6)) continue;
+      if (q.ttmOcf !== null && Number.isFinite(q.ttmOcf)) ocfARatiosArr.push((q.ttmOcf / q.assets) * 100);
+      if (q.ttmEbit !== null && Number.isFinite(q.ttmEbit)) ebitARatiosArr.push((q.ttmEbit / q.assets) * 100);
+    }
+    const curOcfA = (qNow.assets > 1e6 && qNow.ttmOcf !== null && Number.isFinite(qNow.ttmOcf))
+      ? (qNow.ttmOcf / qNow.assets) * 100
+      : null;
+    const curEbitA = (qNow.assets > 1e6 && qNow.ttmEbit !== null && Number.isFinite(qNow.ttmEbit))
+      ? (qNow.ttmEbit / qNow.assets) * 100
+      : null;
+    const medOcfA = ocfARatiosArr.length >= 3 ? median(ocfARatiosArr) : null;
+    const medEbitA = ebitARatiosArr.length >= 3 ? median(ebitARatiosArr) : null;
+    const ocfARatio = (curOcfA !== null && medOcfA !== null && medOcfA > 0.5) ? (curOcfA / medOcfA) : null;
+    const ebitARatio = (curEbitA !== null && medEbitA !== null && medEbitA > 0.5) ? (curEbitA / medEbitA) : null;
+
+    let compIdx = null;
+    if (ocfARatio !== null && ebitARatio !== null) compIdx = 0.5 * ocfARatio + 0.5 * ebitARatio;
+    else compIdx = ocfARatio ?? ebitARatio;
+
+    if (compIdx !== null || curOcfA !== null || curEbitA !== null) {
+      let level = "mid";
+      if (
+        (curOcfA !== null && curOcfA <= 0)
+        || (curEbitA !== null && curEbitA <= 0)
+        || (compIdx !== null && compIdx <= 0.65)
+      ) {
+        level = "low";
+      } else if (compIdx !== null && compIdx >= 1.25 && (ebitARatio === null || ebitARatio >= 1.15)) {
+        level = "high";
+      }
+
+      const qFcf0 = qNow.qFcf ?? null;
+      const qFcf1 = qPrev1?.qFcf ?? null;
+      const qOcf0 = qNow.qOcf ?? null;
+      const qOcf1 = qPrev1?.qOcf ?? null;
+      const dTtmOcf = (qNow.ttmOcf !== null && qPrev1?.ttmOcf != null) ? (qNow.ttmOcf - qPrev1.ttmOcf) : null;
+      const dTtmFcf = (qNow.ttmFcf !== null && qPrev1?.ttmFcf != null) ? (qNow.ttmFcf - qPrev1.ttmFcf) : null;
+      const gmQoq = snap.qGmQoqPp ?? null;
+      const gmYoy = snap.qGmYoyPp ?? null;
+
+      const gmCrashing = (gmYoy !== null && gmYoy <= -3.0) && (gmQoq !== null && gmQoq <= -1.5);
+      const qFcfTurnUp = !gmCrashing && (qFcf0 !== null && qFcf0 > 0) && (qFcf1 !== null && qFcf1 <= 0);
+      const qOcfTurnUp = !gmCrashing && (qOcf0 !== null && qOcf0 > 0) && (qOcf1 !== null && qOcf1 <= 0);
+      const gmStrongUp = (gmQoq !== null && gmQoq >= 2.0) || (gmYoy !== null && gmYoy >= 3.0);
+      const ttmCfUp = (dTtmOcf !== null && dTtmOcf > 0) && (dTtmFcf !== null && dTtmFcf > 0);
+      const weakening = gmCrashing
+        || ((qFcf0 !== null && qFcf0 < 0) && (qFcf1 !== null && qFcf1 < 0))
+        || ((dTtmOcf !== null && dTtmOcf < 0) && (dTtmFcf !== null && dTtmFcf < 0) && (gmQoq !== null && gmQoq < 0));
+
+      curPosLabel = "中枢稳态";
+      curPosTone = "neutral";
+      if (level === "low") {
+        if (qFcfTurnUp || qOcfTurnUp || (!gmCrashing && gmQoq !== null && gmQoq >= 2.5 && (qFcf0 === null || qFcf0 > 0))) {
+          curPosLabel = "底部拐点";
+          curPosTone = "emerald";
+        } else if (!weakening && ttmCfUp) {
+          curPosLabel = "底部修复";
+          curPosTone = "emerald";
+        } else {
+          curPosLabel = "承压磨底";
+          curPosTone = "crimson";
+        }
+      } else if (level === "high") {
+        if (weakening) {
+          curPosLabel = "高位回落";
+          curPosTone = "ochre";
+        } else {
+          curPosLabel = "景气高位";
+          curPosTone = "ochre";
+        }
+      } else {
+        if (!gmCrashing && (qFcfTurnUp || (ttmCfUp && gmStrongUp))) {
+          curPosLabel = "景气修复";
+          curPosTone = "emerald";
+        } else if (weakening) {
+          curPosLabel = "中枢回落";
+          curPosTone = "ochre";
+        } else {
+          curPosLabel = "中枢稳态";
+          curPosTone = "neutral";
+        }
+      }
+
+      curPosMeta = {
+        level,
+        compIdx,
+        ocfARatio,
+        ebitARatio,
+        qFcf0,
+        qFcf1,
+        gmYoy,
+        gmQoq,
+        pb: snap.pb ?? null,
+        pbPct: snap.bands?.pb?.pct ?? null
+      };
+    }
+  }
+
+  const peakToMid = (value > 0 && maxSample.fcf > 0) ? (maxSample.fcf / value) : null;
+  const outlierSkewed = samples.length >= 4 && meanFcf > 0 && medianFcf > 0 && meanFcf > medianFcf * 1.45;
+  const rangeText = samples.length >= 2
+    ? `${samples[samples.length - 1].label}~${samples[0].label}`
+    : samples[0].label;
+
+  const ocfSamples = samples.filter(s => s.ocf !== null && Number.isFinite(s.ocf));
+  const capexSamples = samples.filter(s => s.capex !== null && Number.isFinite(s.capex));
+  const meanOcf = ocfSamples.length
+    ? ocfSamples.reduce((a, s) => a + s.ocf, 0) / ocfSamples.length
+    : null;
+  const meanCapex = capexSamples.length
+    ? capexSamples.reduce((a, s) => a + s.capex, 0) / capexSamples.length
+    : null;
+  const posOcfCount = ocfSamples.filter(s => s.ocf > 0).length;
+  let peakCapexSample = capexSamples.length ? capexSamples[0] : null;
+  for (let i = 1; i < capexSamples.length; i++) {
+    if (capexSamples[i].capex > peakCapexSample.capex) peakCapexSample = capexSamples[i];
+  }
+  const latestOcf = samples[0]?.ocf ?? null;
+  const latestCapex = samples[0]?.capex ?? null;
+  const latestFcf = samples[0]?.fcf ?? null;
+  const capexVsPeakPct = (peakCapexSample && peakCapexSample.capex > 1e6 && latestCapex !== null)
+    ? ((latestCapex / peakCapexSample.capex - 1) * 100)
+    : null;
+
+  let negFcfCause = "";
+  if (!(value > 0) && meanOcf !== null && meanCapex !== null && ocfSamples.length > 0) {
+    const ocfMostlyPos = meanOcf > 0 && posOcfCount >= Math.ceil(ocfSamples.length * 0.6);
+    if (
+      ocfMostlyPos
+      && peakCapexSample
+      && latestCapex !== null
+      && latestCapex < peakCapexSample.capex * 0.82
+      && latestFcf !== null
+      && latestFcf > 0
+    ) {
+      negFcfCause = "capex_inflecting";
+    } else if (ocfMostlyPos && (latestOcf === null || latestOcf >= meanOcf * 0.55)) {
+      negFcfCause = "capex_expansion";
+    } else if (
+      meanOcf > 0
+      && posOcfCount >= Math.ceil(ocfSamples.length * 0.5)
+      && latestOcf !== null
+      && latestOcf < meanOcf * 0.55
+    ) {
+      negFcfCause = "mixed_capex_cycle";
+    } else {
+      negFcfCause = "operating_downturn";
+    }
+  }
+
+  return {
+    requestedYears,
+    actualYears: samples.length,
+    agg: mode,
+    meanFcf,
+    medianFcf,
+    value,
+    minSample,
+    maxSample,
+    posCount,
+    curFcf,
+    curPctInRange,
+    curPosLabel,
+    curPosTone,
+    curPosMeta,
+    peakToMid,
+    outlierSkewed,
+    rangeText,
+    meanOcf,
+    meanCapex,
+    posOcfCount,
+    peakCapexSample,
+    latestOcf,
+    latestCapex,
+    latestFcf,
+    capexVsPeakPct,
+    negFcfCause,
+    samples
+  };
+}
+
+/**
+ * Compute scale-normalized cyclical earnings (Current Equity × Multi-Year Median ROE)
+ * for cyclical-growth / commodity-boom stocks where raw TTM FCF + high g1 double-overvalues
+ * and raw multi-year absolute FCF under-counts capacity expansion.
+ */
+export function computeNormalizedCycleStats(snap, years = 5, fadeYears = 3) {
+  const quarters = snap?.quarters;
+  if (!Array.isArray(quarters) || !quarters.length) return null;
+  const qNow = quarters[quarters.length - 1];
+  if (!qNow || !qNow.qi) return null;
+
+  const requestedYears = clamp(Math.round(Number(years) || 5), 1, 15);
+  const fadeYearsVal = clamp(Math.round(Number(fadeYears) || 3), 1, 5);
+
+  const byQi = new Map();
+  for (let i = 0; i < quarters.length; i++) {
+    const q = quarters[i];
+    if (q?.qi) byQi.set(q.qi, q);
+  }
+  const earliestQi = quarters[0].qi;
+
+  const samples = [];
+  for (let k = 0; k < requestedYears; k++) {
+    const targetQi = qNow.qi - 4 * k;
+    if (targetQi < earliestQi) break;
+    const q = byQi.get(targetQi);
+    if (q && q.equity > 1e6 && q.ttmNp !== null && Number.isFinite(q.ttmNp)) {
+      const roe = clamp((q.ttmNp / q.equity) * 100, -60, 80);
+      samples.push({
+        label: q.label || String(q.period_end || "").slice(0, 7),
+        periodEnd: q.period_end || "",
+        roe,
+        np: q.ttmNp,
+        equity: q.equity
+      });
+    }
+  }
+  if (!samples.length) return null;
+
+  const roes = samples.map(s => s.roe);
+  const medRoePct = median(roes);
+  const meanRoePct = roes.reduce((a, b) => a + b, 0) / roes.length;
+  let minRoeSample = samples[0];
+  let maxRoeSample = samples[0];
+  for (let i = 1; i < samples.length; i++) {
+    if (samples[i].roe < minRoeSample.roe) minRoeSample = samples[i];
+    if (samples[i].roe > maxRoeSample.roe) maxRoeSample = samples[i];
+  }
+
+  const curEquity = qNow.equity > 1e6 ? qNow.equity : null;
+  const curNp = (qNow.ttmNp !== null && Number.isFinite(qNow.ttmNp)) ? qNow.ttmNp : null;
+  const curRoePct = (curEquity && curNp !== null) ? clamp((curNp / curEquity) * 100, -60, 80) : null;
+  const normNp = (curEquity && medRoePct !== null) ? curEquity * (medRoePct / 100) : null;
+  const rangeText = samples.length >= 2
+    ? `${samples[samples.length - 1].label}~${samples[0].label}`
+    : samples[0].label;
+
+  let direction = "steady";
+  let dirLabel = "贴近常态";
+  let dirTone = "neutral";
+  if (curNp !== null && normNp !== null && normNp > 1e6) {
+    if (curNp > normNp * 1.15) {
+      direction = "fade_down";
+      dirLabel = "高位向下回归";
+      dirTone = "ochre";
+    } else if (curNp < normNp * 0.85) {
+      direction = "fade_up";
+      dirLabel = "低位向上修复";
+      dirTone = "emerald";
+    }
+  }
+
+  const autoG1 = snap.dcfModel?.presets?.neutral?.g1 ?? 4.0;
+  const suggestedSteadyG1 = Math.round(clamp(2.0 + 0.15 * Math.max(0, autoG1), 2.0, 5.0) * 2) / 2;
+
+  return {
+    requestedYears,
+    actualYears: samples.length,
+    fadeYears: fadeYearsVal,
+    medRoePct,
+    meanRoePct,
+    curEquity,
+    curNp,
+    curRoePct,
+    normNp,
+    minRoeSample,
+    maxRoeSample,
+    rangeText,
+    direction,
+    dirLabel,
+    dirTone,
+    suggestedSteadyG1,
+    samples
+  };
+}
+
+export function getParentFcfScale(snap, baseKey, enabled = true) {
+  if (!enabled || !snap || snap.isFinancial || !snap.minorityDiluted) return 1.0;
+  if (baseKey === "fcf_ttm" || baseKey === "fcf_cycle" || baseKey === "fcf_3y" || baseKey === "fcf_5y") {
+    return (snap.parentShareRatio > 0 && snap.parentShareRatio < 1) ? snap.parentShareRatio : 1.0;
+  }
+  return 1.0;
+}
+
+export function getBaseCashFlowByKey(snap, baseKey, opts = {}) {
   if (!snap) return null;
-  if (baseKey === "fcf_3y") return snap.fcf3yAvg;
-  if (baseKey === "np_ttm") return snap.qNow?.ttmNp ?? null;
-  if (baseKey === "div_ttm") return snap.ttmDivActual ?? snap.qNow?.ttmDiv ?? null;
-  return snap.qNow?.ttmFcf ?? null;
+  let cf = null;
+  if (baseKey === "norm_rev") {
+    cf = computeNormalizedCycleStats(snap, opts.normYears ?? 5, opts.normFadeYears ?? 3)?.normNp ?? null;
+  } else if (baseKey === "fcf_cycle") {
+    cf = computeCycleFcfStats(snap, opts.cycleYears ?? 5, opts.cycleAgg ?? "mean")?.value ?? null;
+  } else if (baseKey === "fcf_5y") {
+    cf = snap.fcf5yAvg ?? null;
+  } else if (baseKey === "fcf_3y") {
+    cf = snap.fcf3yAvg;
+  } else if (baseKey === "np_ttm") {
+    cf = snap.qNow?.ttmNp ?? null;
+  } else if (baseKey === "div_ttm") {
+    cf = snap.ttmDivActual ?? snap.qNow?.ttmDiv ?? null;
+  } else {
+    cf = snap.qNow?.ttmFcf ?? null;
+  }
+  if (cf === null || !Number.isFinite(cf)) return null;
+  const scale = getParentFcfScale(snap, baseKey, Boolean(opts.parentFcfAdj));
+  return cf * scale;
 }
 
 export function computePeerMetrics(snap, opts = {}) {
@@ -2224,7 +2655,7 @@ export function computePeerMetrics(snap, opts = {}) {
     np_ttm: "TTM净利",
     div_ttm: "DDM"
   };
-  const baseCF = getBaseCashFlowByKey(snap, dcfBase);
+  const baseCF = getBaseCashFlowByKey(snap, dcfBase, { parentFcfAdj: true });
   const ncAdj = (netCashAdj && !snap.isFinancial && dcfBase !== "div_ttm" && snap.shares > 0 && snap.qNow?.cash != null && snap.qNow?.debt != null)
     ? (snap.qNow.cash - snap.qNow.debt) / snap.shares
     : 0;
@@ -2582,6 +3013,61 @@ export function solveImpliedReturn(baseCF, shares, g1Pct, g2Pct, curPrice) {
   for (let iter = 0; iter < 28; iter++) {
     const mid = (lo + hi) / 2;
     const vMid = calcTwoStageDCF(baseCF, shares, g1Pct, g2Pct, mid)?.valuePerShare;
+    if (!(vMid > 0)) return null;
+    if (vMid > curPrice) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * Mean-Reverting Normalized DCF:
+ * Years 1..fadeYears linearly fade current TTM earnings toward scale-normalized steady earnings
+ * (normCF * (1 + gSteady)^t); remaining years up to 5 grow at gSteady, followed by perpetual g2.
+ */
+export function calcMeanRevertingDCF(curCF, normCF, shares, fadeYears, gSteadyPct, g2Pct, rPct) {
+  const gS = gSteadyPct / 100;
+  const g2 = g2Pct / 100;
+  const r = rPct / 100;
+  if (!(normCF > 0) || !(shares > 0) || !(r > g2 + 0.005)) return null;
+
+  const startCF = (curCF !== null && Number.isFinite(curCF)) ? curCF : normCF;
+  const fYrs = clamp(Math.round(Number(fadeYears) || 3), 1, 5);
+
+  let pvStage1 = 0;
+  let cfT = startCF;
+  for (let t = 1; t <= 5; t++) {
+    const targetT = normCF * Math.pow(1 + gS, t);
+    const w = Math.min(1, t / fYrs);
+    cfT = startCF * (1 - w) + targetT * w;
+    pvStage1 += cfT / Math.pow(1 + r, t);
+  }
+  const tv = (cfT * (1 + g2)) / (r - g2);
+  const pvTerminal = tv / Math.pow(1 + r, 5);
+  const valPerShare = (pvStage1 + pvTerminal) / shares;
+  if (!(valPerShare > 0)) return null;
+  return {
+    valuePerShare: valPerShare,
+    pvStage1: pvStage1 / shares,
+    pvTerminal: pvTerminal / shares,
+    endCF: cfT
+  };
+}
+
+export function solveImpliedReturnMeanRev(curCF, normCF, shares, fadeYears, gSteadyPct, g2Pct, curPrice) {
+  if (!(normCF > 0) || !(shares > 0) || !(curPrice > 0)) return null;
+  const rLoInit = g2Pct + 0.55;
+  const rHiInit = 45.0;
+  const vAtLo = calcMeanRevertingDCF(curCF, normCF, shares, fadeYears, gSteadyPct, g2Pct, rLoInit)?.valuePerShare;
+  const vAtHi = calcMeanRevertingDCF(curCF, normCF, shares, fadeYears, gSteadyPct, g2Pct, rHiInit)?.valuePerShare;
+  if (!(vAtLo > 0) || !(vAtHi > 0)) return null;
+  if (curPrice >= vAtLo || curPrice <= vAtHi) return null;
+
+  let lo = rLoInit;
+  let hi = rHiInit;
+  for (let iter = 0; iter < 28; iter++) {
+    const mid = (lo + hi) / 2;
+    const vMid = calcMeanRevertingDCF(curCF, normCF, shares, fadeYears, gSteadyPct, g2Pct, mid)?.valuePerShare;
     if (!(vMid > 0)) return null;
     if (vMid > curPrice) lo = mid;
     else hi = mid;

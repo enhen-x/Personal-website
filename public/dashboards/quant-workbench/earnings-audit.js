@@ -1891,7 +1891,9 @@ function renderTrendSvg(report, chartMode, span = 8) {
     return;
   }
 
-  const mode = chartMode === "working_cap" ? "working_cap" : (chartMode === "margin_expense" ? "margin_expense" : "profit_mix");
+  const mode = (!report.isFinancial && chartMode === "capex_fcf")
+    ? "capex_fcf"
+    : (chartMode === "working_cap" ? "working_cap" : (chartMode === "margin_expense" ? "margin_expense" : "profit_mix"));
   const pad = { l: 46, r: 44, t: 18, b: 36 };
   const plotW = Math.max(120, w - pad.l - pad.r);
   const plotH = Math.max(90, h - pad.t - pad.b);
@@ -1915,6 +1917,151 @@ function renderTrendSvg(report, chartMode, span = 8) {
       }
     });
   };
+
+  if (mode === "capex_fcf") {
+    if (legendEl) {
+      legendEl.innerHTML =
+        `<span class="legend-item"><span class="legend-line" style="background:#0F766E;height:2px;"></span><span>TTM OCF(左·亿)</span></span>` +
+        `<span class="legend-item"><span class="legend-line" style="background:#DC2626;height:2px;"></span><span>TTM CapEx(左·亿)</span></span>` +
+        `<span class="legend-item"><span class="legend-swatch" style="background:rgba(15,118,110,0.28);"></span><span>TTM FCF(左·柱)</span></span>` +
+        `<span class="legend-item"><span class="legend-line" style="border-top:2px dashed #4F46E5;height:0;width:12px;background:transparent;"></span><span>CapEx/OCF(右)</span></span>` +
+        (isLong && targetFp ? `<span class="legend-item" style="color:var(--ink-faint);">● 历年 ${esc(targetFp)} 同季</span>` : "");
+    }
+
+    const scale = 1e8;
+    const moneyVals = [0];
+    const ratioVals = [];
+    for (const p of pts) {
+      if (p.ttmOcf !== null && Number.isFinite(p.ttmOcf)) moneyVals.push(p.ttmOcf / scale);
+      if (p.ttmCapex !== null && Number.isFinite(p.ttmCapex)) moneyVals.push(p.ttmCapex / scale);
+      if (p.ttmFcf !== null && Number.isFinite(p.ttmFcf)) moneyVals.push(p.ttmFcf / scale);
+      if (p.ttmOcf > 1e6 && p.ttmCapex !== null && Number.isFinite(p.ttmCapex)) {
+        ratioVals.push(clamp((p.ttmCapex / p.ttmOcf) * 100, 0, 250));
+      }
+    }
+    if (moneyVals.length <= 1) {
+      svg.innerHTML = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="#6B7280" font-size="12">暂无资本开支与现金流趋势数据</text>`;
+      return;
+    }
+
+    let yMin = Math.min(...moneyVals);
+    let yMax = Math.max(...moneyVals);
+    const spanY = Math.max(1e-3, yMax - yMin);
+    yMax += spanY * 0.15;
+    if (yMin < 0) yMin -= spanY * 0.15;
+
+    const rMin = 0;
+    const rPeak = ratioVals.length ? Math.max(100, ...ratioVals) : 120;
+    const rMax = Math.max(140, Math.min(250, Math.ceil((rPeak * 1.12) / 25) * 25));
+
+    const toY = (v) => pad.t + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
+    const toRY = (v) => pad.t + plotH - ((v - rMin) / Math.max(1, rMax - rMin)) * plotH;
+
+    const parts = [];
+    parts.push(`<rect x="${pad.l}" y="${pad.t}" width="${plotW}" height="${plotH}" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />`);
+    for (let i = 0; i <= 4; i++) {
+      const mv = yMin + ((yMax - yMin) * i) / 4;
+      const py = toY(mv);
+      parts.push(`<line x1="${pad.l}" y1="${py.toFixed(1)}" x2="${pad.l + plotW}" y2="${py.toFixed(1)}" stroke="#F3F4F6" stroke-width="1" />`);
+      const mTxt = (Math.abs(mv) >= 100 ? mv.toFixed(0) : mv.toFixed(1)) + "亿";
+      parts.push(`<text x="${pad.l - 5}" y="${(py + 3.5).toFixed(1)}" text-anchor="end" font-size="9.2" fill="#6B7280" font-family="JetBrains Mono, monospace">${mTxt}</text>`);
+      const rv = rMin + ((rMax - rMin) * i) / 4;
+      parts.push(`<text x="${pad.l + plotW + 5}" y="${(py + 3.5).toFixed(1)}" text-anchor="start" font-size="9" fill="#4F46E5" font-family="JetBrains Mono, monospace">${rv.toFixed(0)}%</text>`);
+    }
+
+    drawXAxisTicksAndGuides(parts, "rgba(220,38,38,0.16)");
+
+    const zeroY = toY(0);
+    const bw = clamp(slotW * 0.48, 3, 20);
+    pts.forEach((p, idx) => {
+      if (p.ttmFcf === null || !Number.isFinite(p.ttmFcf)) return;
+      const v = p.ttmFcf / scale;
+      const cx = pad.l + (idx + 0.5) * slotW;
+      const yT = toY(Math.max(0, v));
+      const yB = toY(Math.min(0, v));
+      const fill = v >= 0 ? "rgba(15,118,110,0.20)" : "rgba(220,38,38,0.20)";
+      parts.push(`<rect x="${(cx - bw / 2).toFixed(1)}" y="${yT.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, yB - yT).toFixed(1)}" rx="2" fill="${fill}" />`);
+    });
+
+    if (zeroY >= pad.t && zeroY <= pad.t + plotH) {
+      parts.push(`<line x1="${pad.l}" y1="${zeroY.toFixed(1)}" x2="${pad.l + plotW}" y2="${zeroY.toFixed(1)}" stroke="#9CA3AF" stroke-width="1" />`);
+    }
+    if (rMax >= 100) {
+      const balY = toRY(100);
+      parts.push(`<line x1="${pad.l}" y1="${balY.toFixed(1)}" x2="${pad.l + plotW}" y2="${balY.toFixed(1)}" stroke="rgba(79,70,229,0.45)" stroke-width="1" stroke-dasharray="4 3" />`);
+      parts.push(`<text x="${(pad.l + plotW - 4).toFixed(1)}" y="${Math.max(pad.t + 10, balY - 4).toFixed(1)}" text-anchor="end" font-size="8.8" fill="#4F46E5" font-family="Noto Sans SC, sans-serif">100% 扩产线</text>`);
+    }
+
+    // Plot CapEx/OCF dashed segments split across gaps where OCF <= 0
+    let curSeg = [];
+    const ratioSegs = [];
+    pts.forEach((p, idx) => {
+      if (p.ttmOcf > 1e6 && p.ttmCapex !== null && Number.isFinite(p.ttmCapex)) {
+        const pct = clamp((p.ttmCapex / p.ttmOcf) * 100, 0, 250);
+        curSeg.push({ cx: pad.l + (idx + 0.5) * slotW, cy: toRY(pct) });
+      } else if (curSeg.length) {
+        ratioSegs.push(curSeg);
+        curSeg = [];
+      }
+    });
+    if (curSeg.length) ratioSegs.push(curSeg);
+    for (const seg of ratioSegs) {
+      if (seg.length >= 2) {
+        parts.push(`<polyline fill="none" stroke="#4F46E5" stroke-width="1.4" stroke-dasharray="3 2" points="${seg.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
+      }
+    }
+
+    const drawCfLine = (key, color) => {
+      const segPts = [];
+      pts.forEach((p, idx) => {
+        if (p[key] === null || !Number.isFinite(p[key])) return;
+        segPts.push({ cx: pad.l + (idx + 0.5) * slotW, cy: toY(p[key] / scale), fp: p.fiscalPeriod });
+      });
+      if (segPts.length >= 2) {
+        parts.push(`<polyline fill="none" stroke="${color}" stroke-width="2.1" points="${segPts.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
+      }
+      for (const s of segPts) {
+        const dotR = isLong ? (s.fp === targetFp ? "3.8" : "2.0") : "3.0";
+        parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${dotR}" fill="${color}" stroke="#FFFFFF" stroke-width="1.1" />`);
+      }
+    };
+    drawCfLine("ttmCapex", "#DC2626");
+    drawCfLine("ttmOcf", "#0F766E");
+
+    pts.forEach((p, idx) => {
+      parts.push(`<rect class="ea-hover-col" data-tr-idx="${idx}" x="${(pad.l + idx * slotW).toFixed(1)}" y="${pad.t}" width="${slotW.toFixed(1)}" height="${plotH}" fill="transparent" />`);
+    });
+    svg.innerHTML = parts.join("");
+
+    if (tt) {
+      svg.querySelectorAll(".ea-hover-col[data-tr-idx]").forEach(el => {
+        const idx = Number(el.dataset.trIdx);
+        const p = pts[idx];
+        el.addEventListener("mouseenter", () => {
+          const ratioStr = (p.ttmOcf > 1e6 && p.ttmCapex !== null)
+            ? `${((p.ttmCapex / p.ttmOcf) * 100).toFixed(0)}%`
+            : (p.ttmOcf != null && p.ttmOcf <= 0 ? "OCF≤0" : "--");
+          const fcfColor = (p.ttmFcf ?? 0) >= 0 ? "#10B981" : "#EF4444";
+          tt.innerHTML = `
+            <div class="tt-date">${esc(p.label)} (${esc(p.periodEnd)})</div>
+            <div class="tt-row"><span class="tt-lbl">TTM 经营现金流(OCF)</span><span class="tt-val">${esc(fmtMoneyShort(p.ttmOcf))} (单季 ${esc(fmtMoneyShort(p.qOcf))})</span></div>
+            <div class="tt-row"><span class="tt-lbl">TTM 资本开支(CapEx)</span><span class="tt-val">${esc(fmtMoneyShort(p.ttmCapex))} (单季 ${esc(fmtMoneyShort(p.qCapex))})</span></div>
+            <div class="tt-row"><span class="tt-lbl">TTM 自由现金流(FCF)</span><span class="tt-val" style="color:${fcfColor};">${esc(fmtMoneyShort(p.ttmFcf))}</span></div>
+            <div class="tt-row"><span class="tt-lbl">CapEx / OCF</span><span class="tt-val">${esc(ratioStr)}</span></div>
+            <div class="tt-row"><span class="tt-lbl">TTM 归母净利润</span><span class="tt-val">${esc(fmtMoneyShort(p.ttmParentNp))}</span></div>
+          `;
+          tt.style.display = "block";
+          const cx = pad.l + (idx + 0.5) * slotW;
+          const tw = Math.min(tt.offsetWidth || 235, w - 12);
+          const tx = clamp(cx + 12 + tw > w ? cx - tw - 12 : cx + 12, 6, Math.max(6, w - tw - 6));
+          tt.style.left = `${tx}px`;
+          tt.style.top = `${Math.max(6, pad.t + 6)}px`;
+        });
+        el.addEventListener("mouseleave", () => { tt.style.display = "none"; });
+      });
+    }
+    return;
+  }
 
   if (mode === "working_cap") {
     if (report.isFinancial) {
@@ -2560,11 +2707,13 @@ export function renderEarningsAudit() {
   const mode1Btn = document.getElementById("btn-ea-mode-1");
   const mode2Btn = document.getElementById("btn-ea-mode-2");
   const mode3Btn = document.getElementById("btn-ea-mode-3");
+  const mode4Btn = document.getElementById("btn-ea-mode-4");
   if (wfTitleEl) wfTitleEl.textContent = report.isFinancial ? "单季利润转化与表外隐含 OCI 对照（瀑布桥）" : "单季利润转化与非核心损益拆解（瀑布桥）";
   if (wfSubEl) wfSubEl.textContent = report.isFinancial ? "对比账面净利与净资产真实增值" : "识别非核心收益撑利润";
   if (mode1Btn) mode1Btn.textContent = report.isFinancial ? "净利vsOCI" : "利润来源";
   if (mode2Btn) mode2Btn.textContent = report.isFinancial ? "净资产OCI" : "压货囤货";
   if (mode3Btn) mode3Btn.textContent = report.isFinancial ? "营业利润率" : "毛利费用";
+  if (mode4Btn) mode4Btn.classList.toggle("hidden", report.isFinancial);
 
   const { fail, warn, clue = 0, pass } = report.counts;
   const scopeNote = report.isInsurance
@@ -2663,16 +2812,22 @@ export function renderEarningsAudit() {
     `;
   }
 
-  const chartMode = STATE.stock.eaChartMode || "profit_mix";
+  let chartMode = STATE.stock.eaChartMode || "profit_mix";
+  if (report.isFinancial && chartMode === "capex_fcf") {
+    chartMode = "profit_mix";
+    STATE.stock.eaChartMode = "profit_mix";
+  }
   const rawSpan = String(STATE.stock.eaTrendSpan || "auto");
   const effSpan = (rawSpan === "8" || rawSpan === "20" || rawSpan === "36")
     ? Number(rawSpan)
-    : ((chartMode === "working_cap" || chartMode === "margin_expense") ? 20 : 8);
+    : ((chartMode === "working_cap" || chartMode === "margin_expense" || chartMode === "capex_fcf") ? 20 : 8);
   const shownLen = Math.min(effSpan, (report.trendAll || report.trend8 || []).length || effSpan);
 
   const trendTitleEl = document.getElementById("ea-trend-title");
   if (trendTitleEl) {
-    if (chartMode === "working_cap") {
+    if (chartMode === "capex_fcf") {
+      trendTitleEl.textContent = `近 ${shownLen} 季资本开支`;
+    } else if (chartMode === "working_cap") {
       trendTitleEl.textContent = report.isFinancial ? `近 ${shownLen} 季净资产OCI` : `近 ${shownLen} 季压货囤货`;
     } else if (chartMode === "margin_expense") {
       trendTitleEl.textContent = report.isFinancial ? `近 ${shownLen} 季营业利润率` : `近 ${shownLen} 季毛利费用`;

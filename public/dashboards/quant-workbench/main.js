@@ -17,7 +17,7 @@ import {
   resizeStockCharts
 } from "./charts.js";
 import { FIELD_ZH, getActiveStatementRowsAndCols, renderStatementTable } from "./statements-table.js";
-import { renderValuationModels, renderStockValuation } from "./valuation-ui.js";
+import { renderValuationModels, renderStockValuation, applyBaseModeChange, getNormModePresetValues } from "./valuation-ui.js";
 import { renderEarningsAudit, loadWatchlistEarningsRadar } from "./earnings-audit.js";
 import {
   COMPARE_RESEARCH_MODES,
@@ -643,11 +643,54 @@ function bindEvents() {
   });
   document.querySelectorAll("#seg-dcf-base button").forEach(btn => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll("#seg-dcf-base button").forEach(b => b.classList.toggle("active", b === btn));
-      STATE.stock.dcfBase = btn.dataset.val;
+      applyBaseModeChange(btn.dataset.val);
+    });
+  });
+  document.querySelectorAll("#seg-dcf-cycle-years button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      STATE.stock.dcfCycleYears = Number(btn.dataset.val) || 5;
       renderValuationModels();
     });
   });
+  document.querySelectorAll("#seg-dcf-cycle-agg button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      STATE.stock.dcfCycleAgg = btn.dataset.val === "median" ? "median" : "mean";
+      renderValuationModels();
+    });
+  });
+  document.querySelectorAll("#seg-dcf-norm-years button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      STATE.stock.dcfNormYears = Number(btn.dataset.val) || 5;
+      renderValuationModels();
+    });
+  });
+  document.querySelectorAll("#seg-dcf-norm-fade button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      STATE.stock.dcfNormFadeYears = Number(btn.dataset.val) || 3;
+      renderValuationModels();
+    });
+  });
+  const handleValAction = (e) => {
+    if (e.target.closest('[data-action="enable-parent-fcf"]')) {
+      STATE.stock.dcfParentFcfAdj = true;
+      renderValuationModels();
+      return;
+    }
+    if (e.target.closest('[data-action="switch-norm-rev"]')) {
+      applyBaseModeChange("norm_rev");
+      return;
+    }
+    if (!e.target.closest('[data-action="jump-capex"]')) return;
+    if (STATE.stock.valSnap?.isFinancial) return;
+    const yrsRef = STATE.stock.dcfBase === "norm_rev" ? STATE.stock.dcfNormYears : STATE.stock.dcfCycleYears;
+    STATE.stock.eaChartMode = "capex_fcf";
+    STATE.stock.eaTrendSpan = yrsRef >= 7 ? "36" : "20";
+    renderEarningsAudit();
+    document.getElementById("earnings-audit-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  document.getElementById("val-dcf-warn")?.addEventListener("click", handleValAction);
+  document.getElementById("val-cycle-bar")?.addEventListener("click", handleValAction);
+  document.getElementById("val-norm-bar")?.addEventListener("click", handleValAction);
   document.querySelectorAll("#seg-dcf-r-mode button").forEach(btn => {
     btn.addEventListener("click", () => {
       STATE.stock.dcfRMode = btn.dataset.val === "hist_gordon" ? "hist_gordon" : "capm";
@@ -659,6 +702,12 @@ function bindEvents() {
       }
       renderValuationModels();
     });
+  });
+  document.getElementById("btn-dcf-parent-fcf")?.addEventListener("click", () => {
+    const snap = STATE.stock.valSnap;
+    if (!snap || snap.isFinancial || !snap.minorityDiluted) return;
+    STATE.stock.dcfParentFcfAdj = !STATE.stock.dcfParentFcfAdj;
+    renderValuationModels();
   });
   document.getElementById("btn-dcf-netcash").addEventListener("click", () => {
     if (STATE.stock.valSnap?.isFinancial) return;
@@ -678,10 +727,16 @@ function bindEvents() {
       const rMode = STATE.stock.dcfRMode === "hist_gordon" ? "hist_gordon" : "capm";
       const p = snap?.dcfModel?.presetsByMode?.[rMode]?.[mode] || snap?.dcfModel?.presets?.[mode];
       if (p) {
-        STATE.stock.dcfG1 = p.g1;
+        if (STATE.stock.dcfBase === "norm_rev") {
+          const np = getNormModePresetValues(snap, mode);
+          STATE.stock.dcfG1 = np.g1;
+          STATE.stock.dcfMos = np.mos;
+        } else {
+          STATE.stock.dcfG1 = p.g1;
+          STATE.stock.dcfMos = p.mos;
+        }
         STATE.stock.dcfG2 = p.g2;
         STATE.stock.dcfR = p.r;
-        STATE.stock.dcfMos = p.mos;
       } else {
         if (mode === "conservative") {
           STATE.stock.dcfG1 = 4.0;

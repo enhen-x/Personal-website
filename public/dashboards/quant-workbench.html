@@ -864,7 +864,8 @@
             <span class="ctrl-label">基期现金流口径:</span>
             <div class="seg" id="seg-dcf-base">
               <button type="button" data-val="fcf_ttm" class="active">TTM FCF</button>
-              <button type="button" data-val="fcf_3y">3年均值FCF</button>
+              <button type="button" data-val="fcf_cycle">多年周期FCF</button>
+              <button type="button" data-val="norm_rev">常态均值回归</button>
               <button type="button" data-val="np_ttm">TTM 归母净利</button>
               <button type="button" data-val="div_ttm">TTM 分红(DDM)</button>
             </div>
@@ -881,9 +882,57 @@
           </div>
           <div class="inline-group">
             <span class="ctrl-label">估值边界开关:</span>
+            <button id="btn-dcf-parent-fcf" class="preset-btn" type="button" aria-pressed="false" title="当非金融标的少数股东损益占比 ≥ 15% 时，按归母净利占比将合并报表 FCF 折算为归母 FCF，避免系统性高估权益估值">FCF归母折算: 自动</button>
             <button id="btn-dcf-netcash" class="preset-btn" type="button" aria-pressed="false" title="非金融标的在 DCF 权益价值中加回账面净现金（货币资金 − 负债合计）">DCF含净现金: 关</button>
             <button id="btn-rim-below-book" class="preset-btn" type="button" aria-pressed="false" title="取消 RIM 终态 ROE 不低于资金成本 r 的下限，允许长期低 ROE 标的算出 <1×PB 折价">RIM允许破净: 关</button>
           </div>
+        </div>
+
+        <div id="val-cycle-bar" class="val-cycle-bar hidden">
+          <div class="val-cycle-ctrls">
+            <div class="inline-group">
+              <span class="ctrl-label">周期长度:</span>
+              <div class="seg" id="seg-dcf-cycle-years" title="选择覆盖完整行业周期的年度滚算窗口（样本不足时自动按实际可用年数计算）">
+                <button type="button" data-val="3">3年</button>
+                <button type="button" data-val="4">4年</button>
+                <button type="button" data-val="5" class="active">5年</button>
+                <button type="button" data-val="7">7年</button>
+                <button type="button" data-val="10">10年</button>
+              </div>
+            </div>
+            <div class="inline-group">
+              <span class="ctrl-label">平滑口径:</span>
+              <div class="seg" id="seg-dcf-cycle-agg" title="均值适合正常周期波动；中位数可过滤单年极端暴利或单年扩产异动">
+                <button type="button" data-val="mean" class="active">均值</button>
+                <button type="button" data-val="median">中位数</button>
+              </div>
+            </div>
+          </div>
+          <div id="val-cycle-summary" class="val-cycle-summary mono">--</div>
+        </div>
+
+        <div id="val-norm-bar" class="val-cycle-bar hidden">
+          <div class="val-cycle-ctrls">
+            <div class="inline-group">
+              <span class="ctrl-label">常态窗口:</span>
+              <div class="seg" id="seg-dcf-norm-years" title="取近 N 年 ROE 中位数 × 当前最新净资产作为跨周期常态盈利基准">
+                <button type="button" data-val="3">3年</button>
+                <button type="button" data-val="5" class="active">5年</button>
+                <button type="button" data-val="7">7年</button>
+                <button type="button" data-val="10">10年</button>
+              </div>
+            </div>
+            <div class="inline-group">
+              <span class="ctrl-label">回归年限:</span>
+              <div class="seg" id="seg-dcf-norm-fade" title="当前 TTM 盈利线性回归到「净资产×中位ROE」常态盈利所需年数">
+                <button type="button" data-val="1">1年</button>
+                <button type="button" data-val="2">2年</button>
+                <button type="button" data-val="3" class="active">3年</button>
+                <button type="button" data-val="5">5年</button>
+              </div>
+            </div>
+          </div>
+          <div id="val-norm-summary" class="val-cycle-summary mono">--</div>
         </div>
 
         <div class="val-sliders-grid">
@@ -948,27 +997,138 @@
           </div>
         </div>
 
-        <div class="val-guide-bar">
-          <div class="val-guide-row">
-            <strong>基期现金流口径：</strong>
-            <span><b>TTM FCF</b>现金流平稳、资本开支稳定的成熟消费/轻资产/公用事业（如白酒、水电）</span>
-            <span><b>3年均值FCF</b>有周期起伏或资本开支大小年的制造/能源/工业股（平滑单年营运资金扰动）</span>
-            <span><b>TTM 归母净利</b>成长扩产期（高 CapEx 致 FCF 暂负）的盈利股及金融股（银行/保险/券商不适用实业 FCF）</span>
-            <span><b>TTM 分红(DDM)</b>派息政策稳定、派息率≥50%–60%的高股息现金牛（煤炭/电力/银行/稳健消费）</span>
+        <details class="val-guide-details" id="val-guide-details">
+          <summary class="val-guide-summary">
+            <span class="val-guide-summary-left">
+              <span class="val-guide-caret" aria-hidden="true">▸</span>
+              <strong>估值方法与口径选型指南</strong>
+              <span class="val-guide-tagline">30秒四步分流 · 7类标的速查表 · 三条避坑铁律 · 控件口径说明</span>
+            </span>
+            <span class="val-guide-toggle-hint">点击展开 / 收起</span>
+          </summary>
+
+          <div class="val-guide-body">
+            <div class="val-guide-sec">
+              <div class="val-guide-sec-title">一、30 秒四步分流法</div>
+              <ol class="val-guide-steps">
+                <li><b>先排除特例：</b>银行/保险/券商严禁使用实业 FCF，改用 <code>RIM + TTM 分红(DDM) + 历史 PB 锚</code>（保险兼看隐含 OCI）；跨行业控股或“传统主业 + 重磅未上市创新药管线”（如华东医药）需做 <code>SOTP 分部加总 + rNPV</code>。</li>
+                <li><b>看盈利稳不稳定：</b>近 5 年毛利率与 ROE 稳定、无大起大落时——派息率 ≥ 50%–60% 且低速稳健（水电/运营商）选 <code>TTM 分红(DDM)</code>；成熟现金牛（白酒/医药白马）选 <code>TTM FCF</code>；高速扩产致 FCF 暂负但盈利高增选 <code>TTM 归母净利 + PEG</code>。</li>
+                <li><b>周期/重资产先看下方「CapEx 折线图」+ 5年资产增速：</b>
+                  <ul>
+                    <li><b>产能定型、总资产横盘、多年 FCF 多为正</b>（神华/陕煤/神火/海油/京东方/中远海控）→ <code>多年周期FCF</code>（窗口覆盖 1 轮完整周期，单年暴利极值切<code>中位数</code>，少数股东 ≥ 15% 开启<code>FCF归母折算</code>）；</li>
+                    <li><b>总资产 5 年翻倍（真扩产）或高 CapEx 压负 FCF 或正处「景气高位」+ g₁ &gt; 10%</b>（紫金/洛阳钼业/万华/赣锋）→ <code>常态均值回归</code>（锁定最新净资产 × 中位 ROE，剥离涨价泡沫、前 N 年线性回归常态）；</li>
+                    <li><b>亏损谷底期（PE / 即期 RIM 失效，如 26Q3 牧原）</b>→ <code>常态均值回归 + 扩产收敛后 3–4 年周期FCF + 成熟期 PB 区间</code> 交叉核对，盯紧负债率与单季 OCF 拐点。</li>
+                  </ul>
+                </li>
+                <li><b>未盈利硬科技 / 早期创新药：</b>常规 DCF 与 PE 均不适用，需转向 <code>PS</code>、远期达产盈利折现或管线 <code>rNPV</code>。</li>
+              </ol>
+            </div>
+
+            <div class="val-guide-sec">
+              <div class="val-guide-sec-title">二、各类型股票估值速查表</div>
+              <div class="val-guide-table-wrap">
+                <table class="val-guide-table">
+                  <thead>
+                    <tr>
+                      <th class="left">股票类型</th>
+                      <th class="left">看板快速识别特征</th>
+                      <th class="left">首选基期口径</th>
+                      <th class="left">辅助交叉锚</th>
+                      <th class="left">关键开关建议</th>
+                      <th class="left">代表案例</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><b>金融股</b></td>
+                      <td>银行/保险/券商，负债率 &gt; 75%</td>
+                      <td>TTM 归母净利 / DDM</td>
+                      <td>RIM、历史 PB 锚（保险看 OCI）</td>
+                      <td>银行破净可开「RIM允许破净」；净现金自动禁用</td>
+                      <td>招商银行、中国平安</td>
+                    </tr>
+                    <tr>
+                      <td><b>红利公用</b></td>
+                      <td>派息率 ≥ 50%、5年稳定分红、低波动</td>
+                      <td>TTM 分红(DDM)</td>
+                      <td>TTM FCF、股息率分位</td>
+                      <td>折现率可用「5年中位股息+增速」</td>
+                      <td>长江电力、三大运营商</td>
+                    </tr>
+                    <tr>
+                      <td><b>稳健消费/白马</b></td>
+                      <td>ROE 稳在 12%+、净现比 ≥ 0.9、CapEx/OCF &lt; 40%</td>
+                      <td>TTM FCF</td>
+                      <td>RIM、历史 PE 锚</td>
+                      <td>纯风险 CAPM；净现金厚可开「DCF含净现金」</td>
+                      <td>贵州茅台、华东医药(主业)</td>
+                    </tr>
+                    <tr>
+                      <td><b>稳态周期股</b></td>
+                      <td>总资产稳态、CapEx 低、5年 FCF 多为正但随景气起伏</td>
+                      <td>多年周期FCF（煤/面板 5年、水泥/航运 7年）</td>
+                      <td>历史 PB 锚、CapEx 折线图</td>
+                      <td>单年暴利切「中位数」；少数 ≥ 15% 开「归母折算」；关净现金</td>
+                      <td>神火、陕煤、神华、中远海控、海螺</td>
+                    </tr>
+                    <tr>
+                      <td><b>成长周期 / 扩产 / 景气高位股</b></td>
+                      <td>资产 5 年大增，或高 CapEx 压负 FCF，或「景气高位」+ g₁ &gt; 10%</td>
+                      <td><b>常态均值回归</b>（5年中位ROE + 3年回归）</td>
+                      <td>CapEx 折线图（盯红线拐点）、历史 PB 锚</td>
+                      <td>纯风险 CAPM；g₁ 压在 2%–5%；关「DCF含净现金」</td>
+                      <td>紫金矿业、洛阳钼业、万华化学、赣锋锂业</td>
+                    </tr>
+                    <tr>
+                      <td><b>高成长扩产股</b></td>
+                      <td>营收/净利高增，高 CapEx 致 TTM FCF 暂负</td>
+                      <td>TTM 归母净利</td>
+                      <td>PEG、CapEx 图验证 OCF 同步高增</td>
+                      <td>纯风险 CAPM；谨慎控制 g₁ 与 MOS</td>
+                      <td>扩产期高端制造/锂电</td>
+                    </tr>
+                    <tr>
+                      <td><b>未盈利硬科技/创新药</b></td>
+                      <td>尚未稳定盈利、净利与 FCF 均负</td>
+                      <td>看板 DCF 不适用</td>
+                      <td>PS / 达产远期盈利折现 / 管线 rNPV</td>
+                      <td>结合 SOTP 单独拆算</td>
+                      <td>早期 Biotech / AI 算力</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="val-guide-sec">
+              <div class="val-guide-sec-title">三、实战避坑三条铁律</div>
+              <div class="val-guide-rules">
+                <span><b>① 看足球场图收敛度：</b>当 DCF、RIM、历史 PB/PE 锚落在 ±30% 内才具高置信度；若某模型偏离现价 +150% 或 -85%，先查是否选错口径或踩中周期极值/少数股东稀释。</span>
+                <span><b>② 周期股先看 CapEx 折线图：</b>绿线(OCF)稳、红线(CapEx)高企压负 FCF（万华）→ 切「常态均值回归」；绿线暴涨甩开红线且毛利创新高（紫金）→ 切「常态均值回归」防双重高估；红线已低、绿线塌方（26Q3 牧原/海螺）→ 属行业下行，重看成本护城河与单季拐点。</span>
+                <span><b>③ 开关口诀：</b>仅连续 5 年稳定高息的非周期股用「5年中位股息+增速」，其余一律锁「纯风险 CAPM」；「DCF含净现金」只开给低应付、高净现金的轻资产龙头，重资产/周期/金融一律关闭；少数股东 ≥ 15% 务必保留「FCF归母折算」。</span>
+              </div>
+            </div>
+
+            <div class="val-guide-bar" style="margin-top:0;">
+              <div class="val-guide-row">
+                <strong>基期现金流口径：</strong>
+                <span><b>TTM FCF</b>现金流平稳、资本开支稳定的成熟消费/轻资产/公用事业</span>
+                <span><b>多年周期FCF</b>支持 3/4/5/7/10 年窗口与均值/中位数平滑，覆盖完整行业周期</span>
+                <span><b>常态均值回归</b>按「最新净资产×中位ROE」锁定扩产体量并剥离涨价虚高，前 N 年线性回归常态</span>
+                <span><b>TTM 归母净利</b>高 CapEx 扩产盈利股及金融股</span>
+                <span><b>TTM 分红(DDM)</b>派息率 ≥ 50%–60% 的稳健高股息现金牛</span>
+              </div>
+              <div class="val-guide-row">
+                <strong>折现率与边界开关：</strong>
+                <span><b>纯风险 CAPM</b>按波动率/规模/杠杆定价、脱离现价，默认适用绝大多数标的</span>
+                <span><b>5年中位股息+增速</b>仅适用连续 5 年稳定分红红利股（中位股息 &lt;1% 自动回退 CAPM）</span>
+                <span><b>FCF归母折算</b>非金融标的少数股东损益 ≥ 15% 时自动按归母净利占比折算合并 FCF</span>
+                <span><b>DCF含净现金</b>仅适用净现金充裕的轻资产龙头（货币资金−总负债）；重资产/周期/金融保持关闭</span>
+                <span><b>RIM允许破净</b>适用长期 ROE &lt; r 且常态破净的银行/钢铁/地产/基建</span>
+              </div>
+            </div>
           </div>
-          <div class="val-guide-row">
-            <strong>折现率与边界开关：</strong>
-            <span><b>纯风险 CAPM</b>默认基准，按波动率/规模/杠杆定价、脱离现价，适用于大多数标的</span>
-            <span><b>5年中位股息+增速</b>连续5年以上稳定分红的价值/红利股（近5年中位股息不足1%自动回退 CAPM）</span>
-            <span><b>DCF含净现金</b>适合账面净现金充裕、低有息负债的轻资产/消费/科技龙头（将 货币资金−总负债 加回权益估值）；金融股（存贷款属经营负债）及高杠杆重资产股不适用（保持关闭）</span>
-            <span><b>RIM允许破净</b>适合长期 ROE &lt; 折现率 r 且市场常态破净的银行/钢铁/地产/基建等低 PB 重资产股（关闭时假设 ROE 逐步回归资本成本）</span>
-          </div>
-          <div class="val-guide-row">
-            <strong>参考估值模型：</strong>
-            <span><b>剩余收益 RIM</b>银行/保险/券商及重资产周期股（PB-ROE 渐近逻辑）</span>
-            <span><b>历史 PE / PB 锚</b>商业模式稳态、具备 5 年以上完整周期样本的标的</span>
-          </div>
-        </div>
+        </details>
       </div>
 
       <!-- DuPont & Financial Quality Strip -->
@@ -1051,6 +1211,7 @@
                 <button type="button" id="btn-ea-mode-1" data-val="profit_mix" class="active">利润来源</button>
                 <button type="button" id="btn-ea-mode-2" data-val="working_cap">压货囤货</button>
                 <button type="button" id="btn-ea-mode-3" data-val="margin_expense">毛利费用</button>
+                <button type="button" id="btn-ea-mode-4" data-val="capex_fcf">CapEx</button>
               </div>
             </div>
           </div>
