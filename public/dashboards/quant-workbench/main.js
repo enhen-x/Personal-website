@@ -38,6 +38,23 @@ import {
   renderIndustryPeersPanel,
   addTopRecommendedPeers
 } from "./compare.js";
+import {
+  syncIndustryControls,
+  loadIndustryCorrelation,
+  renderIndustryCorrelation,
+  bindIndustryEvents,
+  resizeIndustryCharts
+} from "./industry-corr.js";
+import {
+  setPortfolioHandlers,
+  initPersistedPortfolioWeights,
+  syncPortfolioControls,
+  loadPortfolioData,
+  renderPortfolioAll,
+  renderPortfolioWatchlistBar,
+  bindPortfolioEvents,
+  resizePortfolioCharts
+} from "./portfolio-opt.js";
 
 if (window.self !== window.top) {
   document.documentElement.classList.add("is-embedded");
@@ -48,6 +65,8 @@ function parseHash() {
   if (!raw || raw === "inspect") return { tab: "inspect" };
   if (raw === "screener") return { tab: "screener" };
   if (raw === "compare") return { tab: "compare" };
+  if (raw === "industry") return { tab: "industry", subView: "industry" };
+  if (raw === "portfolio") return { tab: "industry", subView: "portfolio" };
   if (raw === "stock") return { tab: "stock", code: STATE.stock.code };
   if (raw.startsWith("stock/")) {
     const code = decodeURIComponent(raw.slice(6)).trim().toUpperCase();
@@ -56,8 +75,45 @@ function parseHash() {
   return { tab: "inspect" };
 }
 
+function setTab5SubView(view, updateHash = true) {
+  const v = view === "portfolio" ? "portfolio" : "industry";
+  STATE.industry.subView = v;
+  document.querySelectorAll("#seg-tab5-view button").forEach(b => b.classList.toggle("active", b.dataset.val === v));
+  document.getElementById("tab5-view-industry")?.classList.toggle("hidden", v !== "industry");
+  document.getElementById("tab5-view-portfolio")?.classList.toggle("hidden", v !== "portfolio");
+  const hintEl = document.getElementById("tab5-subhint");
+  if (hintEl) {
+    hintEl.textContent = v === "portfolio"
+      ? "基于本地自选观察池，测算最大夏普 / 最小波动 / 风险平价 / 最大分散最佳权重，并与全A市值加权对比全收益净值与回撤"
+      : "全市场 31 个申万一级行业市值加权指数相关性、PCA 因子拆解与低波对冲筛选";
+  }
+  if (v === "industry") {
+    syncIndustryControls();
+    const wantKey = `${STATE.industry.window}|${STATE.industry.freq}|${STATE.industry.weighting}`;
+    if (!STATE.industry.loaded || STATE.industry.loadedKey !== wantKey || !STATE.industry.data) {
+      loadIndustryCorrelation(false);
+    } else {
+      requestAnimationFrame(() => renderIndustryCorrelation());
+    }
+  } else {
+    syncPortfolioControls();
+    renderPortfolioWatchlistBar();
+    const activeCodes = STATE.watchlist.map(x => x.code).filter(c => !STATE.portfolio.excludedCodes.includes(c));
+    const wantKey = `${STATE.portfolio.window}|${activeCodes.join(",")}`;
+    if (!STATE.portfolio.loaded || STATE.portfolio.loadedKey !== wantKey) {
+      loadPortfolioData(false);
+    } else {
+      requestAnimationFrame(() => renderPortfolioAll());
+    }
+  }
+  if (updateHash && STATE.activeTab === "industry") {
+    const targetHash = v === "portfolio" ? "#portfolio" : "#industry";
+    if (window.location.hash !== targetHash) history.replaceState(null, "", targetHash);
+  }
+}
+
 function setTab(tab, opts = {}) {
-  const { updateHash = true, stockCode = null } = opts;
+  const { updateHash = true, stockCode = null, subView = null } = opts;
   if (stockCode) {
     STATE.stock.code = stockCode.trim().toUpperCase();
   }
@@ -71,6 +127,8 @@ function setTab(tab, opts = {}) {
   document.getElementById("pane-stock").classList.toggle("hidden", tab !== "stock");
   const cmpPane = document.getElementById("pane-compare");
   if (cmpPane) cmpPane.classList.toggle("hidden", tab !== "compare");
+  const indPane = document.getElementById("pane-industry");
+  if (indPane) indPane.classList.toggle("hidden", tab !== "industry");
 
   const noteEl = document.getElementById("tab-context-note");
   if (tab === "inspect") {
@@ -105,10 +163,15 @@ function setTab(tab, opts = {}) {
     } else {
       renderCompareResults();
     }
+  } else if (tab === "industry") {
+    noteEl.textContent = "申万一级行业相关性、PCA 低波对冲筛选与自选股组合最优权重全收益回测";
+    setTab5SubView(subView || STATE.industry.subView || "industry", false);
   }
 
   if (updateHash) {
-    const targetHash = tab === "stock" ? `#stock/${encodeURIComponent(STATE.stock.code)}` : `#${tab}`;
+    const targetHash = tab === "stock"
+      ? `#stock/${encodeURIComponent(STATE.stock.code)}`
+      : (tab === "industry" && STATE.industry.subView === "portfolio" ? "#portfolio" : `#${tab}`);
     if (window.location.hash !== targetHash) {
       history.replaceState(null, "", targetHash);
     }
@@ -469,6 +532,10 @@ function bindEvents() {
     if (STATE.activeTab === "inspect") loadInspectData(true);
     else if (STATE.activeTab === "screener") runScreener(false);
     else if (STATE.activeTab === "compare") loadComparePeers(true);
+    else if (STATE.activeTab === "industry") {
+      if (STATE.industry.subView === "portfolio") loadPortfolioData(true);
+      else loadIndustryCorrelation(true);
+    }
     else loadStockDashboard(STATE.stock.code);
   });
 
@@ -1148,7 +1215,13 @@ function bindEvents() {
 
   window.addEventListener("hashchange", () => {
     const parsed = parseHash();
-    setTab(parsed.tab, { updateHash: false, stockCode: parsed.code });
+    setTab(parsed.tab, { updateHash: false, stockCode: parsed.code, subView: parsed.subView });
+  });
+
+  document.getElementById("seg-tab5-view")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-val]");
+    if (!btn) return;
+    setTab5SubView(btn.dataset.val, true);
   });
 
   let lastViewportWidth = window.innerWidth;
@@ -1162,9 +1235,14 @@ function bindEvents() {
       resizeStockCharts();
       if (STATE.activeTab === "compare") {
         renderCompareScatter(getCompareRows());
+      } else if (STATE.activeTab === "industry") {
+        resizeIndustryCharts();
+        resizePortfolioCharts();
       }
     }, 120);
   });
+  bindIndustryEvents();
+  bindPortfolioEvents();
 }
 
 function openStockTab(code, forceReloadIfSame = false) {
@@ -1185,8 +1263,16 @@ function initApp() {
   setCompareHandlers({
     onOpenStock: openStockTab
   });
+  setPortfolioHandlers({
+    onOpenStock: openStockTab,
+    onWatchlistChanged: () => {
+      syncStockWatchButton();
+      renderWatchlistBar();
+    }
+  });
 
   initPersistedLists();
+  initPersistedPortfolioWeights();
   initScreenerSortOptions();
   applyScreenerPreset("liquid");
   bindEvents();
@@ -1194,7 +1280,7 @@ function initApp() {
   renderWatchlistBar();
 
   const initial = parseHash();
-  setTab(initial.tab, { updateHash: false, stockCode: initial.code });
+  setTab(initial.tab, { updateHash: false, stockCode: initial.code, subView: initial.subView });
 
   if (initial.tab !== "inspect") {
     quantFetch("/health").then(renderHealthAndStatus).catch(() => {});

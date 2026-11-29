@@ -1,8 +1,23 @@
+import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import path from 'node:path';
 import { defineConfig } from 'astro/config';
 import tailwind from '@astrojs/tailwind';
 import sitemap from '@astrojs/sitemap';
 import { loadEnv } from 'vite';
-import { GET as quantProxyGet } from './api/quant.js';
+
+let _cachedQuantMtime = 0;
+let _cachedQuantGet = null;
+async function getQuantProxyGet() {
+  const filePath = path.resolve(process.cwd(), 'api/quant.js');
+  const mtime = fs.statSync(filePath).mtimeMs;
+  if (!_cachedQuantGet || mtime !== _cachedQuantMtime) {
+    const mod = await import(`${pathToFileURL(filePath).href}?t=${mtime}`);
+    _cachedQuantGet = mod.GET;
+    _cachedQuantMtime = mtime;
+  }
+  return _cachedQuantGet;
+}
 
 function quantApiDevProxy() {
   return {
@@ -31,6 +46,7 @@ function quantApiDevProxy() {
           process.env.QUANT_API_TOKEN = (initialShellToken ?? fileEnv.QUANT_API_TOKEN ?? '').trim();
 
           const webRequest = new Request(reqUrl.toString(), { method: 'GET' });
+          const quantProxyGet = await getQuantProxyGet();
           const webResponse = await quantProxyGet(webRequest);
 
           res.statusCode = webResponse.status;

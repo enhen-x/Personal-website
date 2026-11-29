@@ -103,6 +103,44 @@ export const STATE = {
     peerError: "",
     peerData: null,
     peerCache: {}
+  },
+  industry: {
+    subView: "industry",
+    loaded: false,
+    loadedKey: "",
+    loading: false,
+    window: "750d",
+    freq: "daily",
+    weighting: "mcap",
+    corrMode: "raw",
+    sortMode: "cluster",
+    scope: "all",
+    customCodes: [],
+    rollWin: 60,
+    pairA: "",
+    pairB: "",
+    tableSortBy: "total_mcap",
+    tableSortDir: "desc",
+    pcaPlane: "pc23",
+    hedgeStrategy: "min_vol",
+    hedgeK: 5,
+    hedgeCap: "0.35",
+    hedgeAnchor: "",
+    hedgeChartMode: "nav",
+    data: null
+  },
+  portfolio: {
+    loaded: false,
+    loadedKey: "",
+    loading: false,
+    window: "750d",
+    strategy: "max_sharpe",
+    weightCap: "0.35",
+    rebalance: "quarterly",
+    excludedCodes: [],
+    customWeights: {},
+    cache: {},
+    benchData: null
   }
 };
 

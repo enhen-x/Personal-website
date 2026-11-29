@@ -36,6 +36,8 @@
     kick('/api/overview');
   } else if (h === 'screener') {
     kick('/api/screener', { limit: 50, offset: 0, sort_by: 'avg_turnover_20d', sort_dir: 'desc' });
+  } else if (h === 'industry') {
+    kick('/api/industries/indices', { window: '750d', freq: 'daily', weighting: 'mcap' });
   } else if (h === 'stock' || h.indexOf('stock/') === 0) {
     var code = h.indexOf('stock/') === 0 ? decodeURIComponent(h.slice(6)).trim().toUpperCase() : '600519.SH';
     if (!code) code = '600519.SH';
@@ -110,6 +112,7 @@
       <button type="button" data-tab="screener">2. 多维筛选</button>
       <button type="button" data-tab="stock">3. 个股看板</button>
       <button type="button" data-tab="compare">4. 同业对比</button>
+      <button type="button" data-tab="industry">5. 行业与组合</button>
     </div>
     <div class="tab-subinfo">
       <span id="tab-context-note">自动检验四库就绪度、数据新鲜度、同步任务与个股样本完整性</span>
@@ -1603,6 +1606,611 @@
         </table>
       </div>
     </div>
+  </section>
+
+  <!-- ==================== TAB 5: 行业与组合 ==================== -->
+  <section id="pane-industry" class="hidden">
+    <!-- Tab 5 Sub-View Bar -->
+    <div class="tab5-subbar">
+      <div class="seg tab5-subseg" id="seg-tab5-view">
+        <button type="button" data-val="industry" class="active">申万行业相关性与PCA对冲</button>
+        <button type="button" data-val="portfolio">自选股组合透视与最佳权重</button>
+      </div>
+      <span id="tab5-subhint" class="tab5-subhint">全市场 31 个申万一级行业市值加权指数相关性、PCA 因子拆解与低波对冲筛选</span>
+    </div>
+
+    <div id="tab5-view-industry">
+    <!-- Industry Controls -->
+    <div class="module-card ind-ctrl-card">
+      <div class="ind-ctrl-row">
+        <div class="ind-ctrl-group">
+          <span class="ind-ctrl-label">窗口</span>
+          <div class="seg" id="seg-ind-window">
+            <button type="button" data-val="60d">60日</button>
+            <button type="button" data-val="120d">半年</button>
+            <button type="button" data-val="250d">1年</button>
+            <button type="button" data-val="750d" class="active">3年</button>
+            <button type="button" data-val="1250d">5年</button>
+            <button type="button" data-val="2500d">10年</button>
+            <button type="button" data-val="all">全史</button>
+          </div>
+        </div>
+        <div class="ind-ctrl-group">
+          <span class="ind-ctrl-label">频率</span>
+          <div class="seg" id="seg-ind-freq">
+            <button type="button" data-val="daily" class="active">日频</button>
+            <button type="button" data-val="weekly">周频</button>
+          </div>
+        </div>
+        <div class="ind-ctrl-group">
+          <span class="ind-ctrl-label">加权</span>
+          <div class="seg" id="seg-ind-weight">
+            <button type="button" data-val="mcap" class="active">市值加权</button>
+            <button type="button" data-val="equal">等权对比</button>
+          </div>
+        </div>
+        <div class="ind-ctrl-group">
+          <span class="ind-ctrl-label">口径</span>
+          <div class="seg" id="seg-ind-corr-mode">
+            <button type="button" data-val="raw" class="active">原始收益率</button>
+            <button type="button" data-val="residual" title="对全A市值加权指数回归取残差后再算相关性，剥离大盘共同Beta">去大盘(残差)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ind-ctrl-row ind-ctrl-row-2">
+        <div class="ind-ctrl-group">
+          <span class="ind-ctrl-label">排序</span>
+          <div class="seg" id="seg-ind-sort">
+            <button type="button" data-val="cluster" class="active">层次聚类</button>
+            <button type="button" data-val="mcap">市值降序</button>
+            <button type="button" data-val="group">板块分组</button>
+            <button type="button" data-val="avg_corr">独立优先</button>
+          </div>
+        </div>
+        <div class="ind-ctrl-group">
+          <span class="ind-ctrl-label">范围</span>
+          <div class="seg" id="seg-ind-scope">
+            <button type="button" data-val="all" class="active">全部31</button>
+            <button type="button" data-val="core">哑铃核心12</button>
+            <button type="button" data-val="dividend">金融能源</button>
+            <button type="button" data-val="cycle">周期资源</button>
+            <button type="button" data-val="tech_mfg">科技制造</button>
+            <button type="button" data-val="consumer">消费医药</button>
+            <button type="button" data-val="custom">自定义</button>
+          </div>
+        </div>
+        <div class="ind-ctrl-actions">
+          <button id="btn-ind-csv-matrix" class="btn btn-sm" type="button">矩阵CSV</button>
+          <button id="btn-ind-csv-summary" class="btn btn-sm" type="button">指数CSV</button>
+        </div>
+      </div>
+
+      <div id="ind-custom-picker" class="ind-custom-picker hidden"></div>
+    </div>
+
+    <!-- 4 Summary KPIs -->
+    <div class="kpi-grid kpi-grid-4 ind-kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-title">跨行业平均相关性</span>
+          <span id="ind-kpi1-pill" class="status-pill pill-mid">--</span>
+        </div>
+        <div id="ind-kpi1-val" class="kpi-num mono">--</div>
+        <div id="ind-kpi1-meta" class="kpi-meta">加载中…</div>
+      </div>
+      <div id="ind-kpi2-card" class="kpi-card ind-kpi-clickable" title="点击下方定位最低相关行业对走势">
+        <div class="kpi-head">
+          <span class="kpi-title">最低相关 · 最佳对冲</span>
+          <span id="ind-kpi2-pill" class="status-pill pill-pass">--</span>
+        </div>
+        <div id="ind-kpi2-val" class="kpi-num ind-kpi-pair">--</div>
+        <div id="ind-kpi2-meta" class="kpi-meta">--</div>
+      </div>
+      <div id="ind-kpi3-card" class="kpi-card ind-kpi-clickable" title="点击下方定位最高相关行业对走势">
+        <div class="kpi-head">
+          <span class="kpi-title">最高相关 · 最强同频</span>
+          <span id="ind-kpi3-pill" class="status-pill pill-hot">--</span>
+        </div>
+        <div id="ind-kpi3-val" class="kpi-num ind-kpi-pair">--</div>
+        <div id="ind-kpi3-meta" class="kpi-meta">--</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-title">最佳分散锚 Top 3</span>
+          <span id="ind-kpi4-pill" class="status-pill pill-pass">--</span>
+        </div>
+        <div id="ind-kpi4-val" class="kpi-num ind-kpi-pair">--</div>
+        <div id="ind-kpi4-meta" class="kpi-meta">--</div>
+      </div>
+    </div>
+
+    <!-- Section 1: 31x31 Correlation Matrix -->
+    <div class="module-card">
+      <div class="mod-header ind-matrix-head">
+        <div>
+          <h2 id="ind-matrix-title" class="mod-title">一、申万一级行业市值加权相关性热力矩阵</h2>
+          <span id="ind-matrix-desc" class="mod-desc">基于全A成分股前一日真实总市值链式加权（后复权总回报口径），切换至此标签页后自动加载…</span>
+        </div>
+        <div class="ind-legend-bar" aria-label="相关性色阶图例">
+          <span class="ind-leg-cap mono">-0.6 对冲</span>
+          <span class="ind-leg-grad"></span>
+          <span class="ind-leg-cap mono">0.0</span>
+          <span class="ind-leg-grad-pos"></span>
+          <span class="ind-leg-cap mono">+1.0 同频</span>
+        </div>
+      </div>
+      <div id="ind-matrix-wrap" class="ind-matrix-wrap">
+        <div id="ind-matrix-scroll" class="ind-matrix-scroll">
+          <div class="ind-loading-box">切换至「5. 行业与组合」后自动加载全市场 31 个申万一级行业指数…</div>
+        </div>
+        <div id="ind-matrix-tooltip" class="chart-tooltip ind-matrix-tooltip"></div>
+      </div>
+    </div>
+
+    <!-- Section 2: Pair Deep-Dive -->
+    <div id="ind-pair-card" class="module-card">
+      <div class="mod-header ind-pair-head">
+        <div>
+          <h2 class="mod-title">二、双行业联动与滚动相关性透视</h2>
+          <span class="mod-desc">对比所选两个行业自建指数的累计净值走势（基期 = 100）及滚动相关性的历史漂移</span>
+        </div>
+        <div class="ind-pair-controls">
+          <select id="ind-pair-a" class="ind-select" aria-label="行业 A"></select>
+          <span class="ind-pair-vs">×</span>
+          <select id="ind-pair-b" class="ind-select" aria-label="行业 B"></select>
+          <button id="btn-ind-pair-min" class="preset-btn" type="button">最低相关</button>
+          <button id="btn-ind-pair-max" class="preset-btn" type="button">最高相关</button>
+          <div class="seg" id="seg-ind-roll">
+            <button id="btn-ind-roll-short" type="button" class="active">60日滚动</button>
+            <button id="btn-ind-roll-long" type="button">120日滚动</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="ind-pair-metrics" class="ind-pair-metrics"></div>
+
+      <div class="ind-pair-grid">
+        <div class="ind-chart-box">
+          <div class="ind-chart-head">
+            <span id="ind-pair-nav-title" class="ind-chart-title">归一化市值加权净值走势（基期 = 100）</span>
+            <div id="ind-pair-nav-legend" class="ind-chart-legend"></div>
+          </div>
+          <div id="ind-pair-nav-wrap" class="ind-svg-wrap">
+            <svg id="ind-pair-nav-svg" class="ind-svg"></svg>
+            <div id="ind-pair-nav-tip" class="chart-tooltip ind-svg-tip"></div>
+          </div>
+        </div>
+        <div class="ind-chart-box">
+          <div class="ind-chart-head">
+            <span class="ind-chart-title">滚动相关性漂移轨迹（绿区 &lt; 0 负相关对冲 · 红区 &gt; 0.6 强同频）</span>
+          </div>
+          <div id="ind-pair-roll-wrap" class="ind-svg-wrap">
+            <svg id="ind-pair-roll-svg" class="ind-svg"></svg>
+            <div id="ind-pair-roll-tip" class="chart-tooltip ind-svg-tip"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 3: PCA & Low-Vol Hedge Industry Screener -->
+    <div id="ind-pca-card" class="module-card">
+      <div class="mod-header">
+        <div>
+          <h2 class="mod-title">三、主成分分析（PCA）与低波对冲行业组合筛选</h2>
+          <span class="mod-desc">先用 PCA 拆解当前行业集合背后的独立风险因子，再自动筛选 K 个跨因子对冲行业以降低组合波动率与回撤</span>
+        </div>
+      </div>
+
+      <!-- Part A: PCA Decomposition (2-column) -->
+      <div class="ind-pca-grid">
+        <div class="ind-chart-box">
+          <div class="ind-chart-head">
+            <span class="ind-chart-title">PCA 碎石图与累计解释方差（PC1 ~ PC8）</span>
+            <span class="ind-pca-subtag">左轴：单因子方差% · 右轴：累计%</span>
+          </div>
+          <div id="ind-pca-scree-wrap" class="ind-svg-wrap">
+            <svg id="ind-pca-scree-svg" class="ind-svg ind-svg-scree"></svg>
+          </div>
+          <div id="ind-pca-factors" class="ind-pca-factors"></div>
+        </div>
+
+        <div class="ind-chart-box">
+          <div class="ind-chart-head">
+            <span class="ind-chart-title">行业主成分载荷象限图（黑圈为当前入选对冲组合）</span>
+            <div class="seg" id="seg-ind-pca-plane">
+              <button type="button" data-val="pc23" class="active">PC2 × PC3</button>
+              <button type="button" data-val="pc12">PC1 × PC2</button>
+            </div>
+          </div>
+          <div id="ind-pca-biplot-wrap" class="ind-svg-wrap">
+            <svg id="ind-pca-biplot-svg" class="ind-svg ind-svg-biplot"></svg>
+            <div id="ind-pca-biplot-tip" class="chart-tooltip ind-svg-tip"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Part B: Low-Vol Hedge Portfolio Optimizer -->
+      <div class="ind-hedge-divider">
+        <div class="ind-hedge-ctrl-row">
+          <div class="ind-ctrl-group">
+            <span class="ind-ctrl-label">优化策略</span>
+            <div class="seg" id="seg-ind-hedge-strat">
+              <button type="button" data-val="min_vol" class="active" title="在单行业权重上限下寻找组合方差最小的 K 个行业与最优权重">最小方差</button>
+              <button type="button" data-val="erc" title="Equal Risk Contribution：每个入选行业贡献相等的组合风险（1/K）">风险平价ERC</button>
+              <button type="button" data-val="max_div" title="最大化分散化比率 DR = 加权个体波动 / 组合实际波动，追求最纯的波动抵消">最大分散度</button>
+              <button type="button" data-val="pca_ortho" title="在 PC2~PC4 主成分正交空间内选取相距最远的 K 个代表行业">PCA正交</button>
+            </div>
+          </div>
+          <div class="ind-ctrl-group">
+            <span class="ind-ctrl-label">筛选个数</span>
+            <div class="seg" id="seg-ind-hedge-k">
+              <button type="button" data-val="3">3个</button>
+              <button type="button" data-val="4">4个</button>
+              <button type="button" data-val="5" class="active">5个</button>
+              <button type="button" data-val="6">6个</button>
+              <button type="button" data-val="8">8个</button>
+            </div>
+          </div>
+          <div class="ind-ctrl-group">
+            <span class="ind-ctrl-label">单行业上限</span>
+            <div class="seg" id="seg-ind-hedge-cap">
+              <button type="button" data-val="0.25">≤25%</button>
+              <button type="button" data-val="0.35" class="active">≤35%</button>
+              <button type="button" data-val="0.50">≤50%</button>
+              <button type="button" data-val="equal">等权</button>
+            </div>
+          </div>
+        </div>
+        <div class="ind-hedge-ctrl-row ind-hedge-ctrl-row-2">
+          <div class="ind-ctrl-group">
+            <span class="ind-ctrl-label">锚定行业</span>
+            <select id="ind-hedge-anchor" class="ind-select" aria-label="锚定核心行业">
+              <option value="">自动最优（全市场寻优）</option>
+            </select>
+            <span class="ind-anchor-hint">锁定你重仓/看好的行业，自动为其配对另外 K−1 个最佳降波对冲行业</span>
+          </div>
+          <div class="ind-ctrl-actions">
+            <button id="btn-ind-hedge-focus" class="preset-btn" type="button">仅看这K个行业矩阵</button>
+            <button id="btn-ind-hedge-csv" class="btn btn-sm" type="button">导出组合 CSV</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 Hedge Diagnostic KPIs -->
+      <div class="kpi-grid kpi-grid-4 ind-hedge-kpis">
+        <div class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-title">组合年化波动率</span>
+            <span id="ind-hkpi1-pill" class="status-pill pill-pass">--</span>
+          </div>
+          <div id="ind-hkpi1-val" class="kpi-num mono">--</div>
+          <div id="ind-hkpi1-meta" class="kpi-meta">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-title">组合最大回撤</span>
+            <span id="ind-hkpi2-pill" class="status-pill pill-pass">--</span>
+          </div>
+          <div id="ind-hkpi2-val" class="kpi-num mono">--</div>
+          <div id="ind-hkpi2-meta" class="kpi-meta">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-title">收益波动比 (类夏普)</span>
+            <span id="ind-hkpi3-pill" class="status-pill pill-mid">--</span>
+          </div>
+          <div id="ind-hkpi3-val" class="kpi-num mono">--</div>
+          <div id="ind-hkpi3-meta" class="kpi-meta">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-title">分散化比率 (DR)</span>
+            <span id="ind-hkpi4-pill" class="status-pill pill-pass">--</span>
+          </div>
+          <div id="ind-hkpi4-val" class="kpi-num mono">--</div>
+          <div id="ind-hkpi4-meta" class="kpi-meta">--</div>
+        </div>
+      </div>
+
+      <!-- Allocation Table + Backtest Chart -->
+      <div class="ind-hedge-grid">
+        <div class="ind-chart-box">
+          <div class="ind-chart-head">
+            <span class="ind-chart-title">入选对冲行业权重与风险贡献（点击行可切换锚定）</span>
+          </div>
+          <div class="table-wrap ind-hedge-table-wrap">
+            <table class="ind-hedge-table">
+              <thead>
+                <tr>
+                  <th>行业</th>
+                  <th>板块</th>
+                  <th class="right">建议权重</th>
+                  <th class="right">单行业波动</th>
+                  <th class="right">风险贡献</th>
+                  <th class="right">组内均r</th>
+                  <th class="right">主成分定位</th>
+                </tr>
+              </thead>
+              <tbody id="ind-hedge-tbody">
+                <tr><td colspan="7" class="center flat" style="padding:20px;">计算中…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="ind-chart-box">
+          <div class="ind-chart-head">
+            <span class="ind-chart-title">对冲组合历史降波效果回测（定期再平衡）</span>
+            <div class="seg" id="seg-ind-hedge-chart">
+              <button type="button" data-val="nav" class="active">累计净值</button>
+              <button type="button" data-val="dd">水下回撤</button>
+            </div>
+          </div>
+          <div class="ind-chart-legend" style="margin-bottom:4px;">
+            <span class="ind-leg-item"><i style="background:#0f766e"></i>对冲优化组合</span>
+            <span class="ind-leg-item"><i class="is-dash" style="border-color:#d97706"></i>入选行业等权</span>
+            <span class="ind-leg-item"><i class="is-dash" style="border-color:#94a3b8"></i>全A市值加权</span>
+          </div>
+          <div id="ind-hedge-bt-wrap" class="ind-svg-wrap">
+            <svg id="ind-hedge-bt-svg" class="ind-svg"></svg>
+            <div id="ind-hedge-bt-tip" class="chart-tooltip ind-svg-tip"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 4: Industry Index Profile & Diversification Table -->
+    <div class="module-card">
+      <div class="mod-header">
+        <div>
+          <h2 id="ind-summary-title" class="mod-title">四、申万一级自建市值加权指数画像与分散度排行</h2>
+          <span class="mod-desc">点击表头排序；点击任意行业行，自动将其设为上方主角并配对当前窗口内相关性最低的「最佳对冲行业」</span>
+        </div>
+      </div>
+      <div class="table-wrap tall">
+        <table class="ind-summary-table">
+          <thead id="ind-summary-thead"></thead>
+          <tbody id="ind-summary-tbody">
+            <tr><td colspan="11" class="center flat" style="padding:24px;">加载后自动展示 31 个申万一级行业画像…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <details class="ind-method-details">
+        <summary>
+          <span class="ind-method-sum-title">自建市值加权行业指数编制与相关性口径说明</span>
+          <span class="ind-method-sum-hint">点击展开</span>
+        </summary>
+        <div class="ind-method-body">
+          <ul>
+            <li><strong>全成分前一日总市值链式加权</strong>：基于全库 5,580+ 只 A 股（2010 年至今），每日行业收益率按 <code>R<sub>I,t</sub> = Σ(MCap<sub>i,t-1</sub> · r<sub>i,t</sub>) / Σ MCap<sub>i,t-1</sub></code> 聚合后链式累乘，其中历史股本采用 <code>share_capital</code> ASOF 真实总股本，彻底消除新股上市、增发稀释与停复牌带来的市值跳变伪收益。</li>
+            <li><strong>后复权总回报口径（防除息伪相关）</strong>：个股日收益 <code>r<sub>i,t</sub></code> 取自后复权序列 <code>v_daily_hfq</code>（含分红再投资），避免银行/煤炭/石油石化/公用事业在 6–7 月集中除息造成同步缺口、人为推高高股息行业之间的伪正相关性。</li>
+            <li><strong>原始收益率 vs 去大盘(残差)相关性</strong>：A 股系统性 Beta 较强，原始相关性往往整体偏正；切换至 <code>去大盘(残差)</code> 后，先对全A市值加权指数做 OLS 回归剥离大盘 Beta，可清晰透视真正的风格/基本面对冲结构（例如银行/煤炭与电子/计算机呈显著负相关）。</li>
+            <li><strong>层次聚类排序（UPGMA）</strong>：按距离 <code>d<sub>ij</sub> = 1 − r<sub>ij</sub></code> 做平均连锁层次聚类，使同频板块自动沿主对角线聚成清晰色块，直观识别行业间的“隐性同涨同跌团簇”。</li>
+          </ul>
+        </div>
+      </details>
+    </div>
+    </div><!-- /#tab5-view-industry -->
+
+    <!-- ==================== TAB 5 SUB-VIEW 2: 自选股组合透视与最佳权重 ==================== -->
+    <div id="tab5-view-portfolio" class="hidden">
+      <!-- Watchlist Pool & Optimizer Controls -->
+      <div class="module-card ind-ctrl-card">
+        <div class="pf-wl-row">
+          <div class="pf-wl-left">
+            <span class="ind-ctrl-label">自选组合标的</span>
+            <div id="pf-watchlist-pills" class="pf-wl-pills"></div>
+          </div>
+          <div class="pf-add-box">
+            <input id="pf-add-input" type="text" class="pf-add-input" placeholder="+ 搜索代码/简称加入组合" autocomplete="off" />
+            <div id="pf-add-dropdown" class="search-dropdown hidden"></div>
+          </div>
+        </div>
+
+        <div class="ind-ctrl-row ind-ctrl-row-2">
+          <div class="ind-ctrl-group">
+            <span class="ind-ctrl-label">窗口</span>
+            <div class="seg" id="seg-pf-window">
+              <button type="button" data-val="250d">1年</button>
+              <button type="button" data-val="750d" class="active">3年</button>
+              <button type="button" data-val="1250d">5年</button>
+              <button type="button" data-val="2500d">10年</button>
+            </div>
+          </div>
+          <div class="ind-ctrl-group">
+            <span class="ind-ctrl-label">最佳权重方案</span>
+            <div class="seg" id="seg-pf-strategy">
+              <button type="button" data-val="max_sharpe" class="active" title="无风险利率 2.0% 下最大化夏普比率">最大夏普</button>
+              <button type="button" data-val="min_vol" title="严格最小化组合年化方差">最小波动</button>
+              <button type="button" data-val="erc" title="每只股票贡献完全相等的组合风险">风险平价</button>
+              <button type="button" data-val="max_div" title="最大化分散化比率 DR">最大分散</button>
+              <button type="button" data-val="equal">等权</button>
+              <button type="button" data-val="custom">自定义</button>
+            </div>
+          </div>
+          <div class="ind-ctrl-group">
+            <span class="ind-ctrl-label">单股上限</span>
+            <div class="seg" id="seg-pf-cap">
+              <button type="button" data-val="0.25">≤25%</button>
+              <button type="button" data-val="0.35" class="active">≤35%</button>
+              <button type="button" data-val="0.50">≤50%</button>
+              <button type="button" data-val="1">不限</button>
+            </div>
+          </div>
+          <div class="ind-ctrl-group">
+            <span class="ind-ctrl-label">再平衡</span>
+            <div class="seg" id="seg-pf-rebal">
+              <button type="button" data-val="quarterly" class="active">季度</button>
+              <button type="button" data-val="monthly">月度</button>
+              <button type="button" data-val="buy_hold">买入持有</button>
+            </div>
+          </div>
+          <div class="ind-ctrl-actions">
+            <button id="btn-pf-csv" class="btn btn-sm" type="button">导出CSV</button>
+          </div>
+        </div>
+        <div id="pf-status-banner" class="pf-status-banner hidden"></div>
+      </div>
+
+      <!-- 4 Portfolio vs ALL_A KPIs -->
+      <div class="kpi-grid kpi-grid-4 ind-kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-title">组合年化收益（全收益）</span>
+            <span id="pf-kpi1-pill" class="status-pill pill-pass">--</span>
+          </div>
+          <div id="pf-kpi1-val" class="kpi-num mono">--</div>
+          <div id="pf-kpi1-meta" class="kpi-meta">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-title">组合最大回撤</span>
+            <span id="pf-kpi2-pill" class="status-pill pill-pass">--</span>
+          </div>
+          <div id="pf-kpi2-val" class="kpi-num mono">--</div>
+          <div id="pf-kpi2-meta" class="kpi-meta">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-title">年化波动率 &amp; 夏普</span>
+            <span id="pf-kpi3-pill" class="status-pill pill-mid">--</span>
+          </div>
+          <div id="pf-kpi3-val" class="kpi-num mono">--</div>
+          <div id="pf-kpi3-meta" class="kpi-meta">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-title">分散化比率 &amp; 行业集中</span>
+            <span id="pf-kpi4-pill" class="status-pill pill-pass">--</span>
+          </div>
+          <div id="pf-kpi4-val" class="kpi-num mono">--</div>
+          <div id="pf-kpi4-meta" class="kpi-meta">--</div>
+        </div>
+      </div>
+
+      <!-- Section 1: Cumulative NAV & Drawdown Comparison vs ALL_A -->
+      <div class="module-card">
+        <div class="mod-header">
+          <div>
+            <h2 class="mod-title">一、自选股组合 vs 全A市值加权：全收益净值与水下回撤对比</h2>
+            <span id="pf-align-note" class="mod-desc">切换至自选组合视图后自动对齐共同交易日并计算全收益净值（含分红复投）…</span>
+          </div>
+          <div class="ind-chart-legend">
+            <span class="ind-leg-item"><i style="background:#0f766e"></i>当前主方案</span>
+            <span class="ind-leg-item"><i style="background:#1d4ed8"></i>自定义权重</span>
+            <span class="ind-leg-item"><i class="is-dash" style="border-color:#d97706"></i>自选等权</span>
+            <span class="ind-leg-item"><i class="is-dash" style="border-color:#94a3b8"></i>全A市值加权</span>
+          </div>
+        </div>
+        <div class="ind-pair-grid">
+          <div class="ind-chart-box">
+            <div class="ind-chart-head">
+              <span class="ind-chart-title">全收益累计净值走势（基期 = 100 · 等比后复权含分红再投资）</span>
+            </div>
+            <div id="pf-nav-wrap" class="ind-svg-wrap">
+              <svg id="pf-nav-svg" class="ind-svg"></svg>
+              <div id="pf-nav-tip" class="chart-tooltip ind-svg-tip"></div>
+            </div>
+          </div>
+          <div class="ind-chart-box">
+            <div class="ind-chart-head">
+              <span class="ind-chart-title">水下最大回撤轨迹对比（%）</span>
+            </div>
+            <div id="pf-dd-wrap" class="ind-svg-wrap">
+              <svg id="pf-dd-svg" class="ind-svg"></svg>
+              <div id="pf-dd-tip" class="chart-tooltip ind-svg-tip"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 2: Optimal Weights Table & Shenwan Industry Exposure -->
+      <div class="module-card">
+        <div class="mod-header">
+          <div>
+            <h2 class="mod-title">二、最佳权重配置方案与申万行业暴露透视</h2>
+            <span class="mod-desc">右侧「自定义权重」可直接输入你的实际持仓占比（自动归一化至 100% 并持久保存），与最佳方案及全A同屏对比</span>
+          </div>
+          <div class="ind-ctrl-actions">
+            <button id="btn-pf-apply-opt" class="preset-btn" type="button">填入当前最佳权重</button>
+            <button id="btn-pf-reset-eq" class="preset-btn" type="button">自定义重置等权</button>
+          </div>
+        </div>
+        <div class="pf-weights-grid">
+          <div class="ind-chart-box">
+            <div class="table-wrap pf-table-wrap">
+              <table class="ind-hedge-table pf-weights-table">
+                <thead>
+                  <tr>
+                    <th>自选标的</th>
+                    <th>申万一级</th>
+                    <th class="right">最佳权重</th>
+                    <th class="right">自定义(%)</th>
+                    <th class="right">风险贡献</th>
+                    <th class="right">年化收益</th>
+                    <th class="right">年化波动</th>
+                    <th class="right">最大回撤</th>
+                    <th class="right">组内均r</th>
+                  </tr>
+                </thead>
+                <tbody id="pf-weights-tbody">
+                  <tr><td colspan="9" class="center flat" style="padding:20px;">加载中…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="ind-chart-box">
+            <div class="ind-chart-head">
+              <span class="ind-chart-title">申万一级行业暴露（竖线为等权基准）</span>
+            </div>
+            <div id="pf-industry-exposure" class="pf-exp-wrap"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 3: Stock Correlation Matrix & 6-Strategy PK vs ALL_A -->
+      <div class="module-card">
+        <div class="mod-header">
+          <div>
+            <h2 class="mod-title">三、自选股相关性矩阵与多方案绩效横向 PK</h2>
+            <span class="mod-desc">左侧识别组合内高度同涨同跌的伪分散标的；右侧点击任意策略行即可一键切换为上方主方案</span>
+          </div>
+        </div>
+        <div class="pf-bottom-grid">
+          <div class="ind-chart-box">
+            <div class="ind-chart-head">
+              <span class="ind-chart-title">自选股日收益率相关性矩阵</span>
+            </div>
+            <div id="pf-corr-matrix" class="ind-matrix-scroll"></div>
+          </div>
+          <div class="ind-chart-box">
+            <div class="ind-chart-head">
+              <span class="ind-chart-title">各权重策略 vs 全A市值加权绩效总览</span>
+            </div>
+            <div class="table-wrap pf-table-wrap">
+              <table class="ind-hedge-table pf-pk-table">
+                <thead>
+                  <tr>
+                    <th>配置方案</th>
+                    <th class="right">区间收益</th>
+                    <th class="right">年化收益</th>
+                    <th class="right">年化波动</th>
+                    <th class="right">最大回撤</th>
+                    <th class="right">夏普比</th>
+                    <th class="right">分散度DR</th>
+                  </tr>
+                </thead>
+                <tbody id="pf-pk-tbody">
+                  <tr><td colspan="7" class="center flat" style="padding:20px;">加载中…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div><!-- /#tab5-view-portfolio -->
   </section>
 
   <!-- Methodology Notes -->

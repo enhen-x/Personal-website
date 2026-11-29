@@ -6,6 +6,7 @@ export function getClientCacheTtlMs(endpoint) {
   if (endpoint === "/health") return 20000;
   if (endpoint === "/api/overview") return 60000;
   if (endpoint === "/api/screener") return 180000;
+  if (endpoint === "/api/industries/indices") return 300000;
   if (endpoint === "/api/stocks") return 300000;
   if (/\/kline$/.test(endpoint)) return 180000;
   if (/\/(financials|peers|shares)$/.test(endpoint)) return 600000;
