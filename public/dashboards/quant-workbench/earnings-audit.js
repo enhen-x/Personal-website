@@ -2844,7 +2844,7 @@ export function renderEarningsAudit() {
   renderWaterfallSvg(report);
   renderTrendSvg(report, chartMode, effSpan);
 
-  const filterMode = STATE.stock.eaFilter || "all";
+  const filterMode = STATE.stock.eaFilter || "issues";
   document.querySelectorAll("#seg-ea-filter button").forEach(b => {
     b.classList.toggle("active", b.dataset.val === filterMode);
   });

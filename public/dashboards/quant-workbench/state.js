@@ -57,7 +57,7 @@ export const STATE = {
     eaPeriod: "",
     eaChartMode: "profit_mix",
     eaTrendSpan: "auto",
-    eaFilter: "all",
+    eaFilter: "issues",
     eaWatchlistOpen: false
   },
   watchlist: [],

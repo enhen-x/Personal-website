@@ -1226,8 +1226,8 @@
       <div class="val-subhead" style="margin-bottom:8px;">
         <h3 class="val-subtitle">财报异常自查清单 (12 维度红黄绿灯)</h3>
         <div class="seg" id="seg-ea-filter">
-          <button type="button" data-val="all" class="active">全部指标</button>
-          <button type="button" data-val="issues">仅异常/关注/线索</button>
+          <button type="button" data-val="all">全部指标</button>
+          <button type="button" data-val="issues" class="active">仅异常/关注/线索</button>
         </div>
       </div>
       <div class="table-wrap" style="max-height:420px;">
@@ -1279,42 +1279,52 @@
       </div>
     </div>
 
-    <!-- Three Statements Table -->
-    <div class="module-card">
-      <div class="mod-header">
-        <div>
-          <h2 class="mod-title">六、三大财务报表历史明细</h2>
-          <span class="mod-desc">核心指标与全部原始字段切换；每项数值附带同比(同)与环比(环)，累计(YTD)列环比按单季拆解计算，悬停看原始精确元值</span>
-        </div>
-        <div class="inline-group">
-          <div class="seg" id="seg-stmt-type">
-            <button type="button" data-val="income" class="active">利润表</button>
-            <button type="button" data-val="balance">资产负债表</button>
-            <button type="button" data-val="cashflow">现金流量表</button>
+    <!-- Three Statements Table (Collapsed by Default) -->
+    <div class="module-card stmt-card">
+      <details class="stmt-details" id="stmt-details">
+        <summary class="stmt-summary">
+          <div class="stmt-summary-left">
+            <span class="stmt-caret" aria-hidden="true">▸</span>
+            <div>
+              <h2 class="mod-title">六、三大财务报表历史明细</h2>
+              <span class="mod-desc">核心指标与全部原始字段切换；每项数值附带同比(同)与环比(环)，累计(YTD)列环比按单季拆解计算，悬停看原始精确元值</span>
+            </div>
           </div>
-          <div class="seg" id="seg-stmt-cols">
-            <button type="button" data-val="core" class="active">核心指标</button>
-            <button type="button" data-val="all">全部字段</button>
+          <span class="stmt-toggle-hint">点击展开 / 收起明细</span>
+        </summary>
+        <div class="stmt-body">
+          <div class="stmt-toolbar">
+            <div class="inline-group">
+              <div class="seg" id="seg-stmt-type">
+                <button type="button" data-val="income" class="active">利润表</button>
+                <button type="button" data-val="balance">资产负债表</button>
+                <button type="button" data-val="cashflow">现金流量表</button>
+              </div>
+              <div class="seg" id="seg-stmt-cols">
+                <button type="button" data-val="core" class="active">核心指标</button>
+                <button type="button" data-val="all">全部字段</button>
+              </div>
+              <button id="btn-stmt-deltas" class="preset-btn active" type="button" aria-pressed="true">同比/环比: 开</button>
+              <select id="sel-stmt-limit" class="select mono" style="width:94px;">
+                <option value="12">近 12 期</option>
+                <option value="20">近 20 期</option>
+                <option value="40" selected>近 40 期</option>
+                <option value="80">近 80 期</option>
+              </select>
+              <button id="btn-stmt-csv" class="btn btn-sm" type="button">导出 CSV</button>
+            </div>
           </div>
-          <button id="btn-stmt-deltas" class="preset-btn active" type="button" aria-pressed="true">同比/环比: 开</button>
-          <select id="sel-stmt-limit" class="select mono" style="width:94px;">
-            <option value="12">近 12 期</option>
-            <option value="20">近 20 期</option>
-            <option value="40" selected>近 40 期</option>
-            <option value="80">近 80 期</option>
-          </select>
-          <button id="btn-stmt-csv" class="btn btn-sm" type="button">导出 CSV</button>
+          <div class="mobile-scroll-hint">← 窄屏已折叠日期列，左右滑动查看全部报表指标 →</div>
+          <div class="table-wrap tall">
+            <table>
+              <thead id="stmt-thead"></thead>
+              <tbody id="stmt-tbody">
+                <tr><td colspan="8" class="center flat">载入中…</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
-      <div class="mobile-scroll-hint">← 窄屏已折叠日期列，左右滑动查看全部报表指标 →</div>
-      <div class="table-wrap tall">
-        <table>
-          <thead id="stmt-thead"></thead>
-          <tbody id="stmt-tbody">
-            <tr><td colspan="8" class="center flat">载入中…</td></tr>
-          </tbody>
-        </table>
-      </div>
+      </details>
     </div>
   </section>
 
