@@ -84,8 +84,8 @@ function setTab5SubView(view, updateHash = true) {
   const hintEl = document.getElementById("tab5-subhint");
   if (hintEl) {
     hintEl.textContent = v === "portfolio"
-      ? "基于本地自选观察池，测算最大夏普 / 最小波动 / 风险平价 / 最大分散最佳权重，并与全A市值加权对比全收益净值与回撤"
-      : "全市场 31 个申万一级行业市值加权指数相关性、PCA 因子拆解与低波对冲筛选";
+      ? "自选观察池多策略权重优化，与全A市值加权对比全收益净值与回撤"
+      : "31 个申万一级行业市值加权相关性、PCA 因子拆解与低波对冲";
   }
   if (v === "industry") {
     syncIndustryControls();
@@ -132,13 +132,13 @@ function setTab(tab, opts = {}) {
 
   const noteEl = document.getElementById("tab-context-note");
   if (tab === "inspect") {
-    noteEl.textContent = "自动检验四库就绪度、数据新鲜度、同步任务与个股样本完整性";
+    noteEl.textContent = "全库就绪度、数据新鲜度、同步任务与个股样本交叉检验";
     if (!STATE.inspectLoaded) loadInspectData();
   } else if (tab === "screener") {
-    noteEl.textContent = "基于预计算快照的多因子选股筛选器（共 54 个返回字段，含申万行业、估值与股息率）";
+    noteEl.textContent = "54 字段全市场预计算快照筛选，含申万行业、估值与股息率";
     if (!STATE.screenerLoaded) runScreener(false);
   } else if (tab === "stock") {
-    noteEl.textContent = "个股复权日 K 线、成交量、季度/累计营收利润趋势与三大财务报表";
+    noteEl.textContent = "个股复权行情、历史分位带、多维绝对估值、财报排雷与三表";
     syncStockWatchButton();
     renderWatchlistBar();
     if (STATE.stock.loadedCode !== STATE.stock.code || !STATE.stock.klineData) {
@@ -147,7 +147,7 @@ function setTab(tab, opts = {}) {
       requestAnimationFrame(() => renderAllStockCharts());
     }
   } else if (tab === "compare") {
-    noteEl.textContent = "同一多维估值引擎测算多只同业标的的 PB-ROE / IRR / 股息增速二维性价比与横向对比矩阵";
+    noteEl.textContent = "同业多维横比：红利 / 白马质量 / 周期三模式二维性价比定位";
     renderCompareBasketTags();
     syncCompareControls();
     const anchor = STATE.compare.peerAnchorCode && STATE.compare.codes.includes(STATE.compare.peerAnchorCode)
@@ -164,7 +164,7 @@ function setTab(tab, opts = {}) {
       renderCompareResults();
     }
   } else if (tab === "industry") {
-    noteEl.textContent = "申万一级行业相关性、PCA 低波对冲筛选与自选股组合最优权重全收益回测";
+    noteEl.textContent = "申万一级行业相关性、PCA 低波对冲与自选股组合权重优化";
     setTab5SubView(subView || STATE.industry.subView || "industry", false);
   }
 

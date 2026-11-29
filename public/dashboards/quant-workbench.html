@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>A股数据检验、多维筛选与个股看板</title>
+<title>A股投研与组合工作台</title>
 <script>
 (function () {
   var map = (window.__QUANT_PRELOAD__ = Object.create(null));
@@ -67,13 +67,13 @@
   <!-- Masthead -->
   <header class="masthead">
     <div>
-      <div class="kicker">A-Share Quant Workbench · Data Inspection · Screener · Stock Dashboard</div>
-      <h1>A股数据检验、多维筛选与个股看板</h1>
+      <div class="kicker">A-Share Research Workbench · Inspect · Screen · Value · Peers · Portfolio</div>
+      <h1>A股投研与组合工作台</h1>
       <p class="subtitle">
-        覆盖标的：<span id="hdr-symbols" class="mono">--</span> 只 ·
-        最新行情日：<span id="hdr-latest-date" class="mono">--</span> ·
-        选股快照：<span id="hdr-snap-rows" class="mono">--</span> 行 ·
-        涨跌颜色采用 A 股红涨绿跌口径
+        覆盖 <span id="hdr-symbols" class="mono">--</span> 只 ·
+        最新 <span id="hdr-latest-date" class="mono">--</span> ·
+        快照 <span id="hdr-snap-rows" class="mono">--</span> 行 ·
+        红涨绿跌
       </p>
     </div>
     <div class="regime-panel">
@@ -115,7 +115,7 @@
       <button type="button" data-tab="industry">5. 行业与组合</button>
     </div>
     <div class="tab-subinfo">
-      <span id="tab-context-note">自动检验四库就绪度、数据新鲜度、同步任务与个股样本完整性</span>
+      <span id="tab-context-note">全库就绪度、数据新鲜度、同步任务与个股样本交叉检验</span>
     </div>
   </div>
 
@@ -221,7 +221,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">一、全库数据质量自动检验清单</h2>
-          <span class="mod-desc">基于 /health 与 /api/overview 实时核验存储、日线、复权、财报、股本、水位线与调度状态（共 15 项）</span>
+          <span class="mod-desc">实时核验存储、行情、复权、财报、股本与调度状态（15 项）</span>
         </div>
         <div class="inline-group">
           <span id="audit-summary" class="audit-summary"></span>
@@ -251,7 +251,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">二、选股快照全字段完整性与异常扫描</h2>
-          <span class="mod-desc">分页拉取 /api/screener 全量 54 列快照，统计字段缺失率、时效分布、口径一致性与异常值；点击样本可直接抽检</span>
+          <span class="mod-desc">全量扫描 54 列快照缺失率与口径一致性，点击样本直接抽检</span>
         </div>
         <div class="inline-group">
           <span id="snap-scan-status" class="mono" style="font-size:11.5px;color:var(--ink-muted);">等待扫描</span>
@@ -299,7 +299,7 @@
       <div class="module-card">
         <div class="mod-header">
           <h2 class="mod-title">三、各任务最新水位线 (Watermarks)</h2>
-          <span class="mod-desc">来自 meta.db 的增量同步进度游标</span>
+          <span class="mod-desc">来自 meta.db 的增量同步游标</span>
         </div>
         <div id="watermarks-box" class="wm-grid">
           <div class="wm-card"><div class="wm-val">载入中…</div></div>
@@ -309,7 +309,7 @@
       <div class="module-card">
         <div class="mod-header">
           <h2 class="mod-title">四、最近 10 次定时同步任务 (sync_runs)</h2>
-          <span class="mod-desc">排查任务失败原因、写入行数与单次执行耗时</span>
+          <span class="mod-desc">任务状态、写入行数与单次耗时</span>
         </div>
         <div class="table-wrap">
           <table>
@@ -337,7 +337,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">五、个股样本深度交叉抽检</h2>
-          <span class="mod-desc">并发请求前复权/不复权 K 线、三大财报、复权事件、历史股本与申万同行，覆盖 29 项口径交叉验证</span>
+          <span class="mod-desc">并发抽检 K 线、三表、复权、股本与同行，29 项口径交叉核验</span>
         </div>
         <div class="inline-group">
           <span id="probe-summary" class="audit-summary"></span>
@@ -374,6 +374,17 @@
         <summary>查看抽检原始 JSON 片段 (前复权 K 线最新 2 根 & 最新 1 期三大报表)</summary>
         <pre id="probe-raw-json" class="json-pre">暂无数据</pre>
       </details>
+    </div>
+
+    <!-- Methodology Notes (Tab 1 only) -->
+    <div class="notes-card">
+      <h3>接口口径与使用说明</h3>
+      <ul>
+        <li><strong>透明代理</strong>：前端请求经同源 <code>/api/quant</code> 转发至后端 FastAPI，不在浏览器暴露 <code>QUANT_API_TOKEN</code>。</li>
+        <li><strong>选股快照与行业指数</strong>：选股读取 54 字段预计算快照 <code>screener_latest_cn.parquet</code>（TTM / YTD 口径）；行业与组合模块读取前一日总市值链式加权、后复权全收益指数 <code>industry_indices_cn.parquet</code>（含全 A 基准）。</li>
+        <li><strong>行情与复权</strong>：A 股红涨绿跌；K 线默认前复权（<code>forward</code>），可切换后复权（全收益）与不复权（核对除权除息）。</li>
+        <li><strong>估值与 PIT 口径</strong>：现价与倍数为不复权口径（<code>adjust=none</code>），采用权威总股本与 PIT 披露日对齐（结合送转配股还原历史股本）；绝对估值默认纯风险 CAPM，支持周期 FCF、常态均值回归及少数股东 FCF 折算。</li>
+      </ul>
     </div>
   </section>
 
@@ -697,7 +708,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">一、历史日 K 线与成交量走势</h2>
-          <span id="stk-kline-desc" class="mod-desc">剔除休市空白的连续交易日坐标 · 红涨绿跌 · 支持拖拽缩放与复权切换</span>
+          <span id="stk-kline-desc" class="mod-desc">连续交易日坐标 · 红涨绿跌 · 支持缩放与复权切换</span>
         </div>
         <div class="inline-group">
           <div class="seg" id="seg-k-adjust">
@@ -745,7 +756,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">二、多维估值观测台（相对估值 · 历史分位带 · 绝对估值）</h2>
-          <span class="mod-desc">基于不复权现价、权威总股本（缺失时反推兜底）与 PIT 财报序列实时定价</span>
+          <span class="mod-desc">基于不复权现价、权威总股本与 PIT 财报实时定价</span>
         </div>
         <span id="val-overall-pill" class="status-pill pill-mid">计算中</span>
       </div>
@@ -1149,7 +1160,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">三、新财报透视与异常自查</h2>
-          <span id="ea-header-desc" class="mod-desc">自动拆解单季主业经营利润与非核心损益波动，排查应收压货、存货囤货、商誉减值与利润隐藏</span>
+          <span id="ea-header-desc" class="mod-desc">拆解单季经营利润与非核心损益，自查压货、囤货、减值与利润调节</span>
         </div>
         <div class="inline-group">
           <span class="ctrl-label">报告期:</span>
@@ -1290,7 +1301,7 @@
             <span class="stmt-caret" aria-hidden="true">▸</span>
             <div>
               <h2 class="mod-title">六、三大财务报表历史明细</h2>
-              <span class="mod-desc">核心指标与全部原始字段切换；每项数值附带同比(同)与环比(环)，累计(YTD)列环比按单季拆解计算，悬停看原始精确元值</span>
+              <span class="mod-desc">核心与原始字段切换，附同环比；悬停看精确元值</span>
             </div>
           </div>
           <span class="stmt-toggle-hint">点击展开 / 收起明细</span>
@@ -1441,7 +1452,7 @@
       <div class="mod-header cmp-scatter-head">
         <div>
           <h2 class="mod-title">一、同业性价比二维散点图</h2>
-          <span id="cmp-scatter-subtitle" class="mod-desc">基于同一套多维估值引擎横向测算 · 气泡大小代表总市值，绿色代表高于现价具备安全边际</span>
+          <span id="cmp-scatter-subtitle" class="mod-desc">统一估值引擎横向测算 · 气泡为市值，绿色代表具备安全边际</span>
         </div>
         <div class="seg" id="seg-cmp-scatter">
           <button type="button" data-val="div_return_stab" class="active">回报 vs 稳定性</button>
@@ -1592,7 +1603,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">二、同业估值与财务横向对比矩阵</h2>
-          <span class="mod-desc">各标的自动匹配最适基期现金流口径（金融用归母净利/分红，实业用FCF）；点击任意表头即可排序</span>
+          <span class="mod-desc">自动匹配行业口径（金融用净利/分红，实业用 FCF），点击表头排序</span>
         </div>
         <button id="btn-cmp-csv" class="btn btn-sm" type="button">导出对比 CSV</button>
       </div>
@@ -1616,7 +1627,7 @@
         <button type="button" data-val="industry" class="active">申万行业相关性与PCA对冲</button>
         <button type="button" data-val="portfolio">自选股组合透视与最佳权重</button>
       </div>
-      <span id="tab5-subhint" class="tab5-subhint">全市场 31 个申万一级行业市值加权指数相关性、PCA 因子拆解与低波对冲筛选</span>
+      <span id="tab5-subhint" class="tab5-subhint">31 个申万一级行业市值加权相关性、PCA 因子拆解与低波对冲</span>
     </div>
 
     <div id="tab5-view-industry">
@@ -1730,7 +1741,7 @@
       <div class="mod-header ind-matrix-head">
         <div>
           <h2 id="ind-matrix-title" class="mod-title">一、申万一级行业市值加权相关性热力矩阵</h2>
-          <span id="ind-matrix-desc" class="mod-desc">基于全A成分股前一日真实总市值链式加权（后复权总回报口径），切换至此标签页后自动加载…</span>
+          <span id="ind-matrix-desc" class="mod-desc">全A前一日总市值链式加权（后复权全收益），切入后自动加载…</span>
         </div>
         <div class="ind-legend-bar" aria-label="相关性色阶图例">
           <span class="ind-leg-cap mono">-0.6 对冲</span>
@@ -1753,7 +1764,7 @@
       <div class="mod-header ind-pair-head">
         <div>
           <h2 class="mod-title">二、双行业联动与滚动相关性透视</h2>
-          <span class="mod-desc">对比所选两个行业自建指数的累计净值走势（基期 = 100）及滚动相关性的历史漂移</span>
+          <span class="mod-desc">对比双行业累计净值（基期 = 100）及滚动相关性漂移</span>
         </div>
         <div class="ind-pair-controls">
           <select id="ind-pair-a" class="ind-select" aria-label="行业 A"></select>
@@ -1798,7 +1809,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">三、主成分分析（PCA）与低波对冲行业组合筛选</h2>
-          <span class="mod-desc">先用 PCA 拆解当前行业集合背后的独立风险因子，再自动筛选 K 个跨因子对冲行业以降低组合波动率与回撤</span>
+          <span class="mod-desc">PCA 拆解独立风险因子，筛选 K 个跨因子对冲行业以降低波动与回撤</span>
         </div>
       </div>
 
@@ -1965,7 +1976,7 @@
       <div class="mod-header">
         <div>
           <h2 id="ind-summary-title" class="mod-title">四、申万一级自建市值加权指数画像与分散度排行</h2>
-          <span class="mod-desc">点击表头排序；点击任意行业行，自动将其设为上方主角并配对当前窗口内相关性最低的「最佳对冲行业」</span>
+          <span class="mod-desc">点击表头排序；点击行业行自动配对当前窗口内相关性最低的对冲行业</span>
         </div>
       </div>
       <div class="table-wrap tall">
@@ -2095,7 +2106,7 @@
         <div class="mod-header">
           <div>
             <h2 class="mod-title">一、自选股组合 vs 全A市值加权：全收益净值与水下回撤对比</h2>
-            <span id="pf-align-note" class="mod-desc">切换至自选组合视图后自动对齐共同交易日并计算全收益净值（含分红复投）…</span>
+            <span id="pf-align-note" class="mod-desc">对齐共同交易日并计算含分红复投全收益净值…</span>
           </div>
           <div class="ind-chart-legend">
             <span class="ind-leg-item"><i style="background:#0f766e"></i>当前主方案</span>
@@ -2131,7 +2142,7 @@
         <div class="mod-header">
           <div>
             <h2 class="mod-title">二、最佳权重配置方案与申万行业暴露透视</h2>
-            <span class="mod-desc">右侧「自定义权重」可直接输入你的实际持仓占比（自动归一化至 100% 并持久保存），与最佳方案及全A同屏对比</span>
+            <span class="mod-desc">右侧可输入实际持仓权重（自动归一化并持久保存），与最优方案及全A对比</span>
           </div>
           <div class="ind-ctrl-actions">
             <button id="btn-pf-apply-opt" class="preset-btn" type="button">填入当前最佳权重</button>
@@ -2175,7 +2186,7 @@
         <div class="mod-header">
           <div>
             <h2 class="mod-title">三、自选股相关性矩阵与多方案绩效横向 PK</h2>
-            <span class="mod-desc">左侧识别组合内高度同涨同跌的伪分散标的；右侧点击任意策略行即可一键切换为上方主方案</span>
+            <span class="mod-desc">左侧识别高度同涨同跌的伪分散标的；右侧点击策略行切换为主方案</span>
           </div>
         </div>
         <div class="pf-bottom-grid">
@@ -2211,17 +2222,6 @@
         </div>
       </div>
     </div><!-- /#tab5-view-portfolio -->
-  </section>
-
-  <!-- Methodology Notes -->
-  <section class="notes-card">
-    <h3>接口口径与使用说明</h3>
-    <ul>
-      <li><strong>服务端透明代理</strong>：前端所有请求均经由同源路由 <code>/api/quant</code> 转发至 Quant Data FastAPI，不在浏览器中存储或暴露 <code>QUANT_API_TOKEN</code>，打开页面即可使用。</li>
-      <li><strong>选股快照与 TTM 口径</strong>：多维筛选读取服务端预计算快照 <code>screener_latest_cn.parquet</code>（共 54 个字段，含申万 2021 一/二/三级行业分类、<code>PE_TTM</code>、<code>PB</code>、<code>PS_TTM</code>、<code>股息率(TTM)</code>、<code>总市值</code> 与近 5 年 PE/PB 分位）；<code>roe_ttm_pct</code>、<code>ocf_to_np_ratio</code> 基于过去 4 季滚动 TTM 计算，<code>gross_margin_pct</code> / <code>net_margin_pct</code> / <code>rd_ratio_pct</code> 为最新报告期 YTD 口径。</li>
-      <li><strong>A 股颜色约定与复权口径</strong>：个股涨跌幅与 K 线采用 <code>红涨绿跌</code>；历史 K 线默认读取 <code>forward</code>（前复权）口径，可切换后复权与不复权以核对除权除息跳空与复权因子 <code>factor</code>。</li>
-      <li><strong>多维估值与 PIT 口径</strong>：总股本优先采用后端权威估值快照 <code>symbol.total_shares</code>，缺失时以最新有效盈利期反推兜底；历史分位带支持 <code>按披露日(PIT)</code>（采用修正比较期重述后的 <code>effective_report_date</code> 消除前视偏差）与 <code>按会计期末</code> 切换，并结合 <code>adjustment_events[]</code> 送转/配股因子还原历史未追溯股本。现价与估值倍数为不复权口径 (<code>adjust=none</code>)，绝对估值默认采用完全脱离今日现价的 <code>纯风险 CAPM</code>（可切换 <code>5年中位股息+增速</code>），并支持 <code>DCF含净现金</code> 与 <code>RIM允许破净</code> 边界开关。</li>
-    </ul>
   </section>
 </div>
 
