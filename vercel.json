@@ -1,5 +1,5 @@
 {
-  "regions": ["arn1"],
+  "regions": ["hkg1"],
   "headers": [
     {
       "source": "/dashboards/vendor/(.*)",
