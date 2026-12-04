@@ -1163,6 +1163,13 @@
           <span id="ea-header-desc" class="mod-desc">拆解单季经营利润与非核心损益，自查压货、囤货、减值与利润调节</span>
         </div>
         <div class="inline-group">
+          <span class="ctrl-label">统一窗口:</span>
+          <div class="seg" id="seg-ea-all-span" title="一键切换全部财报趋势图的时间跨度（选 40季/全期 自动拉取最长 40 年上市全史）">
+            <button type="button" data-val="8">8季</button>
+            <button type="button" data-val="20" class="active">20季</button>
+            <button type="button" data-val="40">40季</button>
+            <button type="button" data-val="all">全期</button>
+          </div>
           <span class="ctrl-label">报告期:</span>
           <select id="sel-ea-period" class="select mono" style="width:138px;"></select>
           <button id="btn-ea-watchlist-toggle" class="preset-btn" type="button" aria-pressed="false">自选新报雷达</button>
@@ -1203,7 +1210,10 @@
       <div class="two-col" style="margin-bottom:14px;">
         <div class="val-subcard ea-chart-card">
           <div class="val-subhead ea-wf-head">
-            <h3 id="ea-waterfall-title" class="val-subtitle">单季利润转化与非核心损益拆解（瀑布桥）</h3>
+            <span class="ea-title-wrap">
+              <h3 id="ea-waterfall-title" class="val-subtitle">单季利润转化与非核心损益拆解（瀑布桥）</h3>
+              <span class="ea-help-badge" data-ea-help="waterfall" tabindex="0" aria-label="图表说明">?</span>
+            </span>
             <span id="ea-waterfall-sub" style="font-size:11px;color:var(--ink-faint);">识别非核心收益撑利润</span>
           </div>
           <div id="ea-waterfall-wrap" class="ea-chart-wrap">
@@ -1214,18 +1224,20 @@
 
         <div class="val-subcard ea-chart-card">
           <div class="val-subhead ea-trend-head">
-            <h3 id="ea-trend-title" class="val-subtitle">近 8 季利润来源</h3>
+            <span class="ea-title-wrap">
+              <h3 id="ea-trend-title" class="val-subtitle">近 20 季资本开支</h3>
+              <span class="ea-help-badge" data-ea-help="main_trend" tabindex="0" aria-label="图表说明">?</span>
+            </span>
             <div class="ea-trend-ctrls">
-              <div class="seg" id="seg-ea-trend-span" title="切换近8季 / 5年(20季) / 全期历史追踪窗口">
-                <button type="button" data-val="8" class="active">8季</button>
-                <button type="button" data-val="20">20季</button>
-                <button type="button" data-val="36">全期</button>
+              <div class="seg" id="seg-ea-trend-span" title="切换近8季(2年) / 20季(5年) / 40季(10年) / 全期(上市以来)">
+                <button type="button" data-val="8">8季</button>
+                <button type="button" data-val="20" class="active">20季</button>
+                <button type="button" data-val="40">40季</button>
+                <button type="button" data-val="all">全期</button>
               </div>
               <div class="seg" id="seg-ea-chart-mode">
-                <button type="button" id="btn-ea-mode-1" data-val="profit_mix" class="active">利润来源</button>
-                <button type="button" id="btn-ea-mode-2" data-val="working_cap">压货囤货</button>
-                <button type="button" id="btn-ea-mode-3" data-val="margin_expense">毛利费用</button>
-                <button type="button" id="btn-ea-mode-4" data-val="capex_fcf">CapEx</button>
+                <button type="button" id="btn-ea-mode-capex" data-val="capex_fcf" class="active">CapEx</button>
+                <button type="button" id="btn-ea-mode-profit" data-val="profit_mix">利润来源</button>
               </div>
             </div>
           </div>
@@ -1236,6 +1248,146 @@
           </div>
         </div>
       </div>
+
+      <div class="two-col" style="margin-bottom:14px;">
+        <div class="val-subcard ea-chart-card">
+          <div class="val-subhead ea-trend-head">
+            <span class="ea-title-wrap">
+              <h3 id="ea-wc-title" class="val-subtitle">近 20 季压货囤货</h3>
+              <span class="ea-help-badge" data-ea-help="working_cap" tabindex="0" aria-label="图表说明">?</span>
+            </span>
+            <div class="ea-trend-ctrls">
+              <div class="seg" id="seg-ea-wc-span" title="切换近8季(2年) / 20季(5年) / 40季(10年) / 全期(上市以来)">
+                <button type="button" data-val="8">8季</button>
+                <button type="button" data-val="20" class="active">20季</button>
+                <button type="button" data-val="40">40季</button>
+                <button type="button" data-val="all">全期</button>
+              </div>
+            </div>
+          </div>
+          <div id="ea-wc-legend" class="chart-legend-items ea-trend-legend"></div>
+          <div id="ea-wc-wrap" class="ea-chart-wrap">
+            <svg id="ea-wc-svg" class="ea-svg"></svg>
+            <div id="ea-wc-tooltip" class="chart-tooltip"></div>
+          </div>
+        </div>
+
+        <div class="val-subcard ea-chart-card">
+          <div class="val-subhead ea-trend-head">
+            <span class="ea-title-wrap">
+              <h3 id="ea-me-title" class="val-subtitle">近 20 季毛利费用</h3>
+              <span class="ea-help-badge" data-ea-help="margin_expense" tabindex="0" aria-label="图表说明">?</span>
+            </span>
+            <div class="ea-trend-ctrls">
+              <div class="seg" id="seg-ea-me-span" title="切换近8季(2年) / 20季(5年) / 40季(10年) / 全期(上市以来)">
+                <button type="button" data-val="8">8季</button>
+                <button type="button" data-val="20" class="active">20季</button>
+                <button type="button" data-val="40">40季</button>
+                <button type="button" data-val="all">全期</button>
+              </div>
+            </div>
+          </div>
+          <div id="ea-me-legend" class="chart-legend-items ea-trend-legend"></div>
+          <div id="ea-me-wrap" class="ea-chart-wrap">
+            <svg id="ea-me-svg" class="ea-svg"></svg>
+            <div id="ea-me-tooltip" class="chart-tooltip"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="two-col" style="margin-bottom:14px;">
+        <div class="val-subcard ea-chart-card">
+          <div class="val-subhead ea-trend-head">
+            <span class="ea-title-wrap">
+              <h3 id="ea-dupont-title" class="val-subtitle">近 20 季资本回报与杜邦</h3>
+              <span class="ea-help-badge" data-ea-help="dupont" tabindex="0" aria-label="图表说明">?</span>
+            </span>
+            <div class="ea-trend-ctrls">
+              <div class="seg" id="seg-ea-dupont-span" title="切换近8季(2年) / 20季(5年) / 40季(10年) / 全期(上市以来)">
+                <button type="button" data-val="8">8季</button>
+                <button type="button" data-val="20" class="active">20季</button>
+                <button type="button" data-val="40">40季</button>
+                <button type="button" data-val="all">全期</button>
+              </div>
+            </div>
+          </div>
+          <div id="ea-dupont-legend" class="chart-legend-items ea-trend-legend"></div>
+          <div id="ea-dupont-wrap" class="ea-chart-wrap">
+            <svg id="ea-dupont-svg" class="ea-svg"></svg>
+            <div id="ea-dupont-tooltip" class="chart-tooltip"></div>
+          </div>
+        </div>
+
+        <div class="val-subcard ea-chart-card">
+          <div class="val-subhead ea-trend-head">
+            <span class="ea-title-wrap">
+              <h3 id="ea-debt-title" class="val-subtitle">近 20 季现金债务与话语权</h3>
+              <span class="ea-help-badge" data-ea-help="cash_debt" tabindex="0" aria-label="图表说明">?</span>
+            </span>
+            <div class="ea-trend-ctrls">
+              <div class="seg" id="seg-ea-debt-span" title="切换近8季(2年) / 20季(5年) / 40季(10年) / 全期(上市以来)">
+                <button type="button" data-val="8">8季</button>
+                <button type="button" data-val="20" class="active">20季</button>
+                <button type="button" data-val="40">40季</button>
+                <button type="button" data-val="all">全期</button>
+              </div>
+            </div>
+          </div>
+          <div id="ea-debt-legend" class="chart-legend-items ea-trend-legend"></div>
+          <div id="ea-debt-wrap" class="ea-chart-wrap">
+            <svg id="ea-debt-svg" class="ea-svg"></svg>
+            <div id="ea-debt-tooltip" class="chart-tooltip"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="two-col" style="margin-bottom:14px;">
+        <div class="val-subcard ea-chart-card">
+          <div class="val-subhead ea-trend-head">
+            <span class="ea-title-wrap">
+              <h3 id="ea-sh-title" class="val-subtitle">近 20 季股东回报与股本</h3>
+              <span class="ea-help-badge" data-ea-help="shareholder" tabindex="0" aria-label="图表说明">?</span>
+            </span>
+            <div class="ea-trend-ctrls">
+              <div class="seg" id="seg-ea-sh-span" title="切换近8季(2年) / 20季(5年) / 40季(10年) / 全期(上市以来)">
+                <button type="button" data-val="8">8季</button>
+                <button type="button" data-val="20" class="active">20季</button>
+                <button type="button" data-val="40">40季</button>
+                <button type="button" data-val="all">全期</button>
+              </div>
+            </div>
+          </div>
+          <div id="ea-sh-legend" class="chart-legend-items ea-trend-legend"></div>
+          <div id="ea-sh-wrap" class="ea-chart-wrap">
+            <svg id="ea-sh-svg" class="ea-svg"></svg>
+            <div id="ea-sh-tooltip" class="chart-tooltip"></div>
+          </div>
+        </div>
+
+        <div class="val-subcard ea-chart-card">
+          <div class="val-subhead ea-trend-head">
+            <span class="ea-title-wrap">
+              <h3 id="ea-growth-title" class="val-subtitle">近 20 季三增速剪刀差</h3>
+              <span class="ea-help-badge" data-ea-help="growth_leverage" tabindex="0" aria-label="图表说明">?</span>
+            </span>
+            <div class="ea-trend-ctrls">
+              <div class="seg" id="seg-ea-growth-span" title="切换近8季(2年) / 20季(5年) / 40季(10年) / 全期(上市以来)">
+                <button type="button" data-val="8">8季</button>
+                <button type="button" data-val="20" class="active">20季</button>
+                <button type="button" data-val="40">40季</button>
+                <button type="button" data-val="all">全期</button>
+              </div>
+            </div>
+          </div>
+          <div id="ea-growth-legend" class="chart-legend-items ea-trend-legend"></div>
+          <div id="ea-growth-wrap" class="ea-chart-wrap">
+            <svg id="ea-growth-svg" class="ea-svg"></svg>
+            <div id="ea-growth-tooltip" class="chart-tooltip"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="ea-help-popover" class="ea-help-popover" role="tooltip"></div>
 
       <div class="val-subhead" style="margin-bottom:8px;">
         <h3 class="val-subtitle">财报异常自查清单 (12 维度红黄绿灯)</h3>

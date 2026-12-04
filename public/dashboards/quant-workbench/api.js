@@ -94,11 +94,28 @@ export async function quantFetch(endpoint, params = {}, options = {}) {
     }
 
     if (!ok) {
-      const err = new Error(payload?.error || payload?.detail || `HTTP ${status}`);
+      const formatDetail = (d) => {
+        if (!d) return "";
+        if (typeof d === "string") return d;
+        if (Array.isArray(d)) {
+          return d.map(item => {
+            if (typeof item === "string") return item;
+            if (item && typeof item === "object") {
+              const loc = Array.isArray(item.loc) ? item.loc.join(".") : "";
+              return loc ? `${loc}: ${item.msg || JSON.stringify(item)}` : (item.msg || JSON.stringify(item));
+            }
+            return String(item);
+          }).join("; ");
+        }
+        return typeof d === "object" ? JSON.stringify(d) : String(d);
+      };
+      const detailText = formatDetail(payload?.detail);
+      const errMsg = payload?.error || detailText || `HTTP ${status}`;
+      const err = new Error(errMsg);
       err.status = status;
       err.code = payload?.code || "";
       err.hint = payload?.hint || "";
-      err.detail = payload?.detail || "";
+      err.detail = payload?.error ? detailText : "";
       throw err;
     }
 

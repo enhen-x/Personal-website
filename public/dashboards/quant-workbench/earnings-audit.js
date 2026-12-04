@@ -301,6 +301,7 @@ export function buildEarningsAuditTimeline(finData, shareData = null) {
       : ((!isFinancial && curAssets !== null && cash !== null)
         ? Math.max(0, curAssets - cash - (ar || 0))
         : null);
+    const exactDebt = bal ? numOrNull(bal.total_debt) : null;
     const totalDebt = bal ? pickField(bal, ["total_debt", "total_liabilities"]) : null;
     const equity = bal ? pickField(bal, ["parent_holder_equity_total", "holder_equity_total"]) : null;
     const totalLiab = bal
@@ -311,6 +312,9 @@ export function buildEarningsAuditTimeline(finData, shareData = null) {
       ? (numOrNull(bal.debt_to_assets_pct) ?? (assetsTotal > 0 && totalDebt !== null ? (totalDebt / assetsTotal) * 100 : null))
       : null;
     const cashToDebtPct = (cash !== null && totalDebt > 0) ? (cash / totalDebt) * 100 : null;
+    const netCash = (cash !== null && totalDebt !== null) ? (cash - totalDebt) : null;
+    const nonDebtLiabPct = (nonDebtLiab !== null && assetsTotal > 1e6) ? clamp((nonDebtLiab / assetsTotal) * 100, 0, 100) : null;
+    const equityMultiplier = (assetsTotal !== null && equity > 1e6) ? clamp(assetsTotal / equity, 0.5, 50) : null;
 
     const ytdTax = numOrNull(inc.income_tax_expense);
     const ytdPt = numOrNull(inc.profit_total);
@@ -335,7 +339,9 @@ export function buildEarningsAuditTimeline(finData, shareData = null) {
       exactGoodwill, exactContractLiab, exactShortDebt, exactDue1yDebt, shortTermDebtTotal,
       totalLiab, nonDebtLiab,
       invIsExact: exactInv !== null,
+      hasExactDebt: exactDebt !== null,
       totalDebt, equity, debtRatioPct, cashToDebtPct,
+      netCash, nonDebtLiabPct, equityMultiplier,
       ytdEffTaxPct,
       ytdProfitTotal: ytdPt,
       ytdCoreOp: (numOrNull(inc.operating_income) !== null && numOrNull(inc.operating_expenses) !== null)
@@ -347,6 +353,7 @@ export function buildEarningsAuditTimeline(finData, shareData = null) {
 
   // Compute 4-quarter rolling TTM values & turnover days (DSO / DIO-proxy)
   const qByQi = new Map(rawQuarters.map(q => [q.qi, q]));
+  const splitHelper = buildSplitMultiplierHelper(finData?.adjustment_events || []);
   const sum4 = (qi, field) => {
     let s = 0;
     for (let k = 0; k < 4; k++) {
@@ -411,16 +418,59 @@ export function buildEarningsAuditTimeline(finData, shareData = null) {
     q.ttmCapexToOcfPct = (!isFinancial && q.ttmCapex !== null && q.ttmOcf > 1e6)
       ? clamp((q.ttmCapex / q.ttmOcf) * 100, 0, 300)
       : null;
+    q.ttmCapexToRevPct = (!isFinancial && q.ttmCapex !== null && q.ttmRev > 1e6)
+      ? clamp((q.ttmCapex / q.ttmRev) * 100, 0, 150)
+      : null;
     q.ttmEbit = (q.ttmProfitTotal !== null) ? (q.ttmProfitTotal + Math.max(0, q.ttmIntExp || 0)) : null;
     q.interestCoverage = (!isFinancial && q.ttmEbit !== null && q.ttmIntExp > 1e5)
       ? clamp(q.ttmEbit / q.ttmIntExp, -20, 200)
       : null;
     q.workingCapDrain = (q.ttmNetProfit !== null && q.ttmOcf !== null) ? (q.ttmNetProfit - q.ttmOcf) : null;
 
+    // DuPont & capital return metrics (TTM ROE / ROIC / ROA / Net Margin / Asset Turnover)
+    const prev4Q = qByQi.get(q.qi - 4) || null;
+    const avgEq = (q.equity > 1e6 && prev4Q?.equity > 1e6)
+      ? ((q.equity + prev4Q.equity) / 2)
+      : (q.equity > 1e6 ? q.equity : null);
+    const avgAssets = (q.assetsTotal > 1e6 && prev4Q?.assetsTotal > 1e6)
+      ? ((q.assetsTotal + prev4Q.assetsTotal) / 2)
+      : (q.assetsTotal > 1e6 ? q.assetsTotal : null);
+    q.ttmRoePct = (q.ttmParentNp !== null && avgEq > 1e6)
+      ? clamp((q.ttmParentNp / avgEq) * 100, -100, 150)
+      : null;
+    q.ttmRoaPct = (q.ttmNetProfit !== null && avgAssets > 1e6)
+      ? clamp((q.ttmNetProfit / avgAssets) * 100, -50, 80)
+      : null;
+    q.ttmNetMarginPct = (q.ttmParentNp !== null && q.ttmRev > 1e6)
+      ? clamp((q.ttmParentNp / q.ttmRev) * 100, -100, 100)
+      : null;
+    q.ttmAssetTurnover = (q.ttmRev !== null && avgAssets > 1e6)
+      ? clamp(q.ttmRev / avgAssets, 0, 10)
+      : null;
+    if (!isFinancial && q.ttmEbit !== null && avgEq > 1e6) {
+      const effTaxRate = q.ttmEffTaxPct !== null ? clamp(q.ttmEffTaxPct / 100, 0, 0.4) : 0.15;
+      const nopat = q.ttmEbit * (1 - effTaxRate);
+      const calcIc = (rec) => {
+        if (!rec || !(rec.equity > 1e6)) return null;
+        const interestDebt = rec.hasExactDebt ? (rec.totalDebt || 0) : (rec.shortTermDebtTotal || 0);
+        const rawIc = rec.equity + interestDebt - Math.max(0, (rec.cash || 0) * 0.5);
+        return Math.max(rec.equity * 0.5, rawIc);
+      };
+      const icCurr = calcIc(q);
+      const icPrev = calcIc(prev4Q);
+      const avgIc = (icCurr > 1e6 && icPrev > 1e6) ? ((icCurr + icPrev) / 2) : icCurr;
+      q.ttmRoicPct = (avgIc > 1e6) ? clamp((nopat / avgIc) * 100, -80, 120) : null;
+    } else {
+      q.ttmRoicPct = null;
+    }
+
     // Clean-surplus Implied OCI = ΔEquity - qNetProfit + CommonDividends(ex-date in quarter)
     const prevQ = qByQi.get(q.qi - 1) || null;
     q.qEquityDelta = (q.equity !== null && prevQ != null && prevQ.equity !== null) ? (q.equity - prevQ.equity) : null;
     const estShares = resolveTotalSharesAsOf(q.periodEnd, shareData, incByQi.get(q.qi), finData?.symbol);
+    q.estShares = estShares;
+    const bonusMult = splitHelper.getBonusMultAt(q.periodEnd) || 1;
+    q.splitAdjShares = (estShares !== null && estShares > 0 && bonusMult > 0) ? (estShares / bonusMult) : null;
     q.qExactCommonDiv = calcQuarterCommonDividend(prevQ?.periodEnd || "", q.periodEnd, finData?.adjustment_events || [], estShares);
     q.qImpliedOci = q.qExactOci !== null
       ? q.qExactOci
@@ -440,6 +490,8 @@ export function buildEarningsAuditTimeline(finData, shareData = null) {
     q.ttmImpliedOci = sum4(q.qi, "qImpliedOci");
     q.ttmComprehensiveIncome = sum4(q.qi, "qComprehensiveIncome");
     q.ttmCommonDiv = sum4(q.qi, "qExactCommonDiv");
+    q.divToFcfPct = (q.ttmCommonDiv !== null && q.ttmFcf > 1e6) ? clamp((q.ttmCommonDiv / q.ttmFcf) * 100, 0, 500) : null;
+    q.divToNpPct = (q.ttmCommonDiv !== null && q.ttmParentNp > 1e6) ? clamp((q.ttmCommonDiv / q.ttmParentNp) * 100, 0, 500) : null;
     if (q.ttmIntExp !== null && q.ttmIntExp > 1e5) {
       q.ttmImpliedInt = q.ttmIntExp;
       q.impliedIntIsExact = true;
@@ -1692,8 +1744,8 @@ export function analyzeEarningsReport(finData, shareData = null, opts = {}) {
     }
   }
 
-  // Enrich up to 36 quarters (9 years) ending at target so 8Q / 20Q / 36Q views need no extra API calls
-  const enrichTrendRange = quarters.slice(Math.max(0, targetIdx - 35), targetIdx + 1);
+  // Enrich all available history ending at target (up to 160 quarters / 40 years) so 8Q / 20Q / 40Q / All views work seamlessly
+  const enrichTrendRange = quarters.slice(0, targetIdx + 1);
   const trendAll = enrichTrendRange.map(q => {
     const prev4 = byQi.get(q.qi - 4) || null;
     const dC = (q.qCoreOp !== null && prev4 != null && prev4.qCoreOp !== null) ? (q.qCoreOp - prev4.qCoreOp) : null;
@@ -1706,6 +1758,10 @@ export function analyzeEarningsReport(finData, shareData = null, opts = {}) {
       arYoY: pctYoY(q.ar, prev4?.ar ?? null),
       invYoY: pctYoY(q.invProxy, prev4?.invProxy ?? null),
       revYoY: pctYoY(q.qRev, prev4?.qRev ?? null),
+      coreOpYoY: pctYoY(q.qCoreOp, prev4?.qCoreOp ?? null),
+      opProfYoY: pctYoY(q.qOpProf, prev4?.qOpProf ?? null),
+      npYoY: pctYoY(q.qParentNp, prev4?.qParentNp ?? null),
+      ocfYoY: pctYoY(q.qOcf, prev4?.qOcf ?? null),
       dCoreOp: dC,
       dNonCore: dN,
       nonCoreSwingSharePct: ncContrib
@@ -1872,16 +1928,18 @@ function renderWaterfallSvg(report) {
   }
 }
 
-function renderTrendSvg(report, chartMode, span = 8) {
-  const wrap = document.getElementById("ea-trend-wrap");
-  const svg = document.getElementById("ea-trend-svg");
-  const tt = document.getElementById("ea-trend-tooltip");
-  const legendEl = document.getElementById("ea-trend-legend");
+function renderTrendSvg(report, chartMode, span = 8, domIds = null) {
+  const wrap = document.getElementById(domIds?.wrapId || "ea-trend-wrap");
+  const svg = document.getElementById(domIds?.svgId || "ea-trend-svg");
+  const tt = document.getElementById(domIds?.ttId || "ea-trend-tooltip");
+  const legendEl = document.getElementById(domIds?.legendId || "ea-trend-legend");
   if (!wrap || !svg) return;
   if (tt) tt.style.display = "none";
 
   const allPts = report.trendAll || report.trend8 || [];
-  const pts = allPts.slice(-Math.max(1, span));
+  const pts = (span === "all" || Number(span) <= 0 || Number(span) >= allPts.length)
+    ? allPts
+    : allPts.slice(-Math.max(1, Number(span)));
   const w = Math.max(300, wrap.clientWidth || 540);
   const h = 250;
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
@@ -1891,25 +1949,52 @@ function renderTrendSvg(report, chartMode, span = 8) {
     return;
   }
 
+  const validModes = new Set(["capex_fcf", "working_cap", "margin_expense", "profit_mix", "dupont", "cash_debt", "shareholder", "growth_leverage"]);
   const mode = (!report.isFinancial && chartMode === "capex_fcf")
     ? "capex_fcf"
-    : (chartMode === "working_cap" ? "working_cap" : (chartMode === "margin_expense" ? "margin_expense" : "profit_mix"));
+    : (validModes.has(chartMode) && chartMode !== "capex_fcf" ? chartMode : "profit_mix");
   const pad = { l: 46, r: 44, t: 18, b: 36 };
   const plotW = Math.max(120, w - pad.l - pad.r);
   const plotH = Math.max(90, h - pad.t - pad.b);
   const slotW = plotW / pts.length;
   const targetFp = report.target?.fiscalPeriod || "";
   const isLong = pts.length > 10;
+  const isUltraLong = pts.length > 44;
 
   const drawXAxisTicksAndGuides = (parts, guideColor = "rgba(107,114,128,0.18)") => {
-    const labelStep = isLong ? Math.max(1, Math.ceil(pts.length / 7)) : 1;
+    const maxLabels = Math.max(5, Math.min(9, Math.floor(plotW / 54)));
+    const sameSeasonIndices = [];
+    if (targetFp) {
+      pts.forEach((p, idx) => {
+        if (p.fiscalPeriod === targetFp) sameSeasonIndices.push(idx);
+      });
+    }
+    const seasonStep = sameSeasonIndices.length > maxLabels
+      ? Math.ceil(sameSeasonIndices.length / maxLabels)
+      : 1;
+    const shownSeasonSet = new Set();
+    if (sameSeasonIndices.length) {
+      for (let i = sameSeasonIndices.length - 1; i >= 0; i -= seasonStep) {
+        shownSeasonSet.add(sameSeasonIndices[i]);
+      }
+      // Also keep earliest season label if it does not collide with the next one
+      const firstIdx = sameSeasonIndices[0];
+      const nearestShown = Math.min(...Array.from(shownSeasonSet));
+      if ((nearestShown - firstIdx) * slotW >= 42) {
+        shownSeasonSet.add(firstIdx);
+      }
+    }
+    const labelStep = isLong ? Math.max(1, Math.ceil(pts.length / maxLabels)) : 1;
     pts.forEach((p, idx) => {
       const cx = pad.l + (idx + 0.5) * slotW;
       const isSameSeason = targetFp && p.fiscalPeriod === targetFp;
+      const showGuide = isLong && isSameSeason && (!isUltraLong || shownSeasonSet.has(idx));
       const showLbl = !isLong
         ? true
-        : (targetFp ? isSameSeason : (idx % labelStep === 0 || idx === pts.length - 1));
-      if (isLong && isSameSeason) {
+        : (sameSeasonIndices.length
+          ? shownSeasonSet.has(idx)
+          : (idx % labelStep === 0 || idx === pts.length - 1));
+      if (showGuide) {
         parts.push(`<line x1="${cx.toFixed(1)}" y1="${pad.t}" x2="${cx.toFixed(1)}" y2="${pad.t + plotH}" stroke="${guideColor}" stroke-width="1" stroke-dasharray="2 3" />`);
       }
       if (showLbl) {
@@ -1919,12 +2004,14 @@ function renderTrendSvg(report, chartMode, span = 8) {
   };
 
   if (mode === "capex_fcf") {
+    const hasCapexRev = pts.some(p => p.ttmCapexToRevPct !== null && Number.isFinite(p.ttmCapexToRevPct));
     if (legendEl) {
       legendEl.innerHTML =
         `<span class="legend-item"><span class="legend-line" style="background:#0F766E;height:2px;"></span><span>TTM OCF(左·亿)</span></span>` +
         `<span class="legend-item"><span class="legend-line" style="background:#DC2626;height:2px;"></span><span>TTM CapEx(左·亿)</span></span>` +
         `<span class="legend-item"><span class="legend-swatch" style="background:rgba(15,118,110,0.28);"></span><span>TTM FCF(左·柱)</span></span>` +
         `<span class="legend-item"><span class="legend-line" style="border-top:2px dashed #4F46E5;height:0;width:12px;background:transparent;"></span><span>CapEx/OCF(右)</span></span>` +
+        (hasCapexRev ? `<span class="legend-item"><span class="legend-line" style="border-top:2px dotted #0284C7;height:0;width:12px;background:transparent;"></span><span>CapEx/营收(右)</span></span>` : "") +
         (isLong && targetFp ? `<span class="legend-item" style="color:var(--ink-faint);">● 历年 ${esc(targetFp)} 同季</span>` : "");
     }
 
@@ -2011,6 +2098,26 @@ function renderTrendSvg(report, chartMode, span = 8) {
       }
     }
 
+    // Plot CapEx/Revenue dotted intensity line on right axis
+    if (hasCapexRev) {
+      const revSegs = [];
+      let rCur = [];
+      pts.forEach((p, idx) => {
+        if (p.ttmCapexToRevPct !== null && Number.isFinite(p.ttmCapexToRevPct)) {
+          rCur.push({ cx: pad.l + (idx + 0.5) * slotW, cy: toRY(clamp(p.ttmCapexToRevPct, 0, rMax)) });
+        } else if (rCur.length) {
+          revSegs.push(rCur);
+          rCur = [];
+        }
+      });
+      if (rCur.length) revSegs.push(rCur);
+      for (const seg of revSegs) {
+        if (seg.length >= 2) {
+          parts.push(`<polyline fill="none" stroke="#0284C7" stroke-width="1.4" stroke-dasharray="2 2.5" points="${seg.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
+        }
+      }
+    }
+
     const drawCfLine = (key, color) => {
       const segPts = [];
       pts.forEach((p, idx) => {
@@ -2021,7 +2128,8 @@ function renderTrendSvg(report, chartMode, span = 8) {
         parts.push(`<polyline fill="none" stroke="${color}" stroke-width="2.1" points="${segPts.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
       }
       for (const s of segPts) {
-        const dotR = isLong ? (s.fp === targetFp ? "3.8" : "2.0") : "3.0";
+        if (isUltraLong && targetFp && s.fp !== targetFp) continue;
+        const dotR = isUltraLong ? "2.5" : (isLong ? (s.fp === targetFp ? "3.8" : "2.0") : "3.0");
         parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${dotR}" fill="${color}" stroke="#FFFFFF" stroke-width="1.1" />`);
       }
     };
@@ -2048,6 +2156,7 @@ function renderTrendSvg(report, chartMode, span = 8) {
             <div class="tt-row"><span class="tt-lbl">TTM 资本开支(CapEx)</span><span class="tt-val">${esc(fmtMoneyShort(p.ttmCapex))} (单季 ${esc(fmtMoneyShort(p.qCapex))})</span></div>
             <div class="tt-row"><span class="tt-lbl">TTM 自由现金流(FCF)</span><span class="tt-val" style="color:${fcfColor};">${esc(fmtMoneyShort(p.ttmFcf))}</span></div>
             <div class="tt-row"><span class="tt-lbl">CapEx / OCF</span><span class="tt-val">${esc(ratioStr)}</span></div>
+            <div class="tt-row"><span class="tt-lbl">CapEx / 营收 (强度)</span><span class="tt-val" style="color:#7DD3FC;">${p.ttmCapexToRevPct != null ? p.ttmCapexToRevPct.toFixed(1) + "%" : "--"}</span></div>
             <div class="tt-row"><span class="tt-lbl">TTM 归母净利润</span><span class="tt-val">${esc(fmtMoneyShort(p.ttmParentNp))}</span></div>
           `;
           tt.style.display = "block";
@@ -2128,7 +2237,8 @@ function renderTrendSvg(report, chartMode, span = 8) {
         parts.push(`<polyline fill="none" stroke="#111827" stroke-width="2" points="${eqSegs.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
       }
       for (const s of eqSegs) {
-        const dotR = isLong ? (s.fp === targetFp ? "4.0" : "2.1") : "3.2";
+        if (isUltraLong && targetFp && s.fp !== targetFp) continue;
+        const dotR = isUltraLong ? "2.6" : (isLong ? (s.fp === targetFp ? "4.0" : "2.1") : "3.2");
         parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${dotR}" fill="#111827" stroke="#FFFFFF" stroke-width="1.2" />`);
       }
 
@@ -2236,7 +2346,8 @@ function renderTrendSvg(report, chartMode, span = 8) {
         parts.push(`<polyline fill="none" stroke="${color}" stroke-width="2" points="${segPts.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
       }
       for (const s of segPts) {
-        const dotR = isLong ? (s.fp === targetFp ? "4.0" : "2.1") : "3.2";
+        if (isUltraLong && targetFp && s.fp !== targetFp) continue;
+        const dotR = isUltraLong ? "2.6" : (isLong ? (s.fp === targetFp ? "4.0" : "2.1") : "3.2");
         parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${dotR}" fill="${color}" stroke="#FFFFFF" stroke-width="1.2" />`);
       }
     };
@@ -2328,7 +2439,8 @@ function renderTrendSvg(report, chartMode, span = 8) {
         }
         if (showDots) {
           for (const s of segPts) {
-            const dotR = isLong ? (s.fp === targetFp ? "3.8" : "2.0") : "3.0";
+            if (isUltraLong && targetFp && s.fp !== targetFp) continue;
+        const dotR = isUltraLong ? "2.5" : (isLong ? (s.fp === targetFp ? "3.8" : "2.0") : "3.0");
             parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${dotR}" fill="${color}" stroke="#FFFFFF" stroke-width="1.1" />`);
           }
         }
@@ -2366,11 +2478,13 @@ function renderTrendSvg(report, chartMode, span = 8) {
       return;
     }
 
+    const hasRd = pts.some(p => p.qRdRatioPct !== null && Number.isFinite(p.qRdRatioPct));
     if (legendEl) {
       legendEl.innerHTML =
         `<span class="legend-item"><span class="legend-line" style="background:#0F766E;height:2px;"></span><span>单季毛利率(左)</span></span>` +
         `<span class="legend-item"><span class="legend-line" style="background:#DC2626;height:2.2px;"></span><span>TTM销+管率(右·全年)</span></span>` +
         `<span class="legend-item"><span class="legend-line" style="border-top:2px dashed #D97706;height:0;width:12px;background:transparent;"></span><span>单季销+管率(右)</span></span>` +
+        (hasRd ? `<span class="legend-item"><span class="legend-line" style="border-top:2px dashed #4F46E5;height:0;width:12px;background:transparent;"></span><span>单季研发率(右)</span></span>` : "") +
         (isLong && targetFp ? `<span class="legend-item" style="color:var(--ink-faint);">● 历年 ${esc(targetFp)} 同季</span>` : "");
     }
     const gmVals = [];
@@ -2379,6 +2493,7 @@ function renderTrendSvg(report, chartMode, span = 8) {
       if (p.qGrossMarginPct !== null) gmVals.push(p.qGrossMarginPct);
       if (p.qSgaRatioPct !== null) expVals.push(p.qSgaRatioPct);
       if (p.ttmSgaRatioPct !== null) expVals.push(p.ttmSgaRatioPct);
+      if (p.qRdRatioPct !== null) expVals.push(p.qRdRatioPct);
     }
     if (!gmVals.length && !expVals.length) {
       svg.innerHTML = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="#6B7280" font-size="12">暂无毛利率与费用率数据</text>`;
@@ -2427,11 +2542,13 @@ function renderTrendSvg(report, chartMode, span = 8) {
       }
       if (showDots) {
         for (const s of segPts) {
-          const dotR = isLong ? (s.fp === targetFp ? "4.0" : "2.0") : "3.0";
+          if (isUltraLong && targetFp && s.fp !== targetFp) continue;
+          const dotR = isUltraLong ? "2.6" : (isLong ? (s.fp === targetFp ? "4.0" : "2.0") : "3.0");
           parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${dotR}" fill="${color}" stroke="#FFFFFF" stroke-width="1.1" />`);
         }
       }
     };
+    if (hasRd) drawMeLine("qRdRatioPct", toExY, "#4F46E5", 1.5, "3 2", false);
     drawMeLine("qSgaRatioPct", toExY, "#D97706", 1.4, "3 2", true);
     drawMeLine("ttmSgaRatioPct", toExY, "#DC2626", 2.2, "", false);
     drawMeLine("qGrossMarginPct", toGmY, "#0F766E", 2.0, "", true);
@@ -2470,6 +2587,557 @@ function renderTrendSvg(report, chartMode, span = 8) {
     }
     return;
   }
+
+  if (mode === "dupont") {
+    const isFin = report.isFinancial;
+    if (legendEl) {
+      legendEl.innerHTML = isFin
+        ? `<span class="legend-item"><span class="legend-line" style="background:#0F766E;height:2px;"></span><span>TTM ROE(左)</span></span>` +
+          `<span class="legend-item"><span class="legend-line" style="background:#4F46E5;height:2px;"></span><span>TTM ROA(左)</span></span>` +
+          `<span class="legend-item"><span class="legend-line" style="border-top:2px dashed #DC2626;height:0;width:12px;background:transparent;"></span><span>权益乘数(右·倍)</span></span>` +
+          (isLong && targetFp ? `<span class="legend-item" style="color:var(--ink-faint);">● 历年 ${esc(targetFp)} 同季</span>` : "")
+        : `<span class="legend-item"><span class="legend-line" style="background:#0F766E;height:2px;"></span><span>TTM ROE(左)</span></span>` +
+          `<span class="legend-item"><span class="legend-line" style="background:#4F46E5;height:2px;"></span><span>TTM ROIC(左)</span></span>` +
+          `<span class="legend-item"><span class="legend-line" style="border-top:2px dashed #D97706;height:0;width:12px;background:transparent;"></span><span>TTM净利率(左)</span></span>` +
+          `<span class="legend-item"><span class="legend-line" style="border-top:2px dotted #374151;height:0;width:12px;background:transparent;"></span><span>资产周转率(右·次)</span></span>` +
+          (isLong && targetFp ? `<span class="legend-item" style="color:var(--ink-faint);">● 历年 ${esc(targetFp)} 同季</span>` : "");
+    }
+
+    const leftVals = [];
+    const rightVals = [];
+    for (const p of pts) {
+      if (p.ttmRoePct !== null) leftVals.push(p.ttmRoePct);
+      if (isFin) {
+        if (p.ttmRoaPct !== null) leftVals.push(p.ttmRoaPct);
+        if (p.equityMultiplier !== null) rightVals.push(p.equityMultiplier);
+      } else {
+        if (p.ttmRoicPct !== null) leftVals.push(p.ttmRoicPct);
+        if (p.ttmNetMarginPct !== null) leftVals.push(p.ttmNetMarginPct);
+        if (p.ttmAssetTurnover !== null) rightVals.push(p.ttmAssetTurnover);
+      }
+    }
+    if (!leftVals.length) {
+      svg.innerHTML = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="#6B7280" font-size="12">暂无资本回报与杜邦数据</text>`;
+      return;
+    }
+
+    const lMinRaw = Math.min(...leftVals, 0);
+    const lMaxRaw = Math.max(...leftVals, 10);
+    const lPad = Math.max(3, (lMaxRaw - lMinRaw) * 0.14);
+    const lMin = lMinRaw < 0 ? lMinRaw - lPad : 0;
+    const lMax = lMaxRaw + lPad;
+    const lSpan = Math.max(1, lMax - lMin);
+
+    const rMin = 0;
+    const rMaxRaw = rightVals.length ? Math.max(...rightVals) : (isFin ? 15 : 1.5);
+    const rMax = Math.max(isFin ? 5 : 0.5, rMaxRaw * 1.18);
+
+    const toLY = (v) => pad.t + plotH - ((v - lMin) / lSpan) * plotH;
+    const toRY = (v) => pad.t + plotH - ((v - rMin) / Math.max(0.1, rMax - rMin)) * plotH;
+
+    const parts = [];
+    parts.push(`<rect x="${pad.l}" y="${pad.t}" width="${plotW}" height="${plotH}" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />`);
+    for (let i = 0; i <= 4; i++) {
+      const lv = lMin + (lSpan * i) / 4;
+      const py = toLY(lv);
+      parts.push(`<line x1="${pad.l}" y1="${py.toFixed(1)}" x2="${pad.l + plotW}" y2="${py.toFixed(1)}" stroke="#F3F4F6" stroke-width="1" />`);
+      parts.push(`<text x="${pad.l - 5}" y="${(py + 3.5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#0F766E" font-family="JetBrains Mono, monospace">${lv.toFixed(0)}%</text>`);
+      const rv = rMin + ((rMax - rMin) * i) / 4;
+      const rTxt = isFin ? `${rv.toFixed(1)}x` : `${rv.toFixed(2)}x`;
+      parts.push(`<text x="${pad.l + plotW + 5}" y="${(py + 3.5).toFixed(1)}" text-anchor="start" font-size="9" fill="${isFin ? "#DC2626" : "#4B5563"}" font-family="JetBrains Mono, monospace">${rTxt}</text>`);
+    }
+
+    drawXAxisTicksAndGuides(parts, "rgba(15,118,110,0.16)");
+
+    const zeroY = toLY(0);
+    if (zeroY >= pad.t && zeroY <= pad.t + plotH) {
+      parts.push(`<line x1="${pad.l}" y1="${zeroY.toFixed(1)}" x2="${pad.l + plotW}" y2="${zeroY.toFixed(1)}" stroke="#9CA3AF" stroke-width="1" />`);
+    }
+    if (15 >= lMin && 15 <= lMax) {
+      const refY = toLY(15);
+      parts.push(`<line x1="${pad.l}" y1="${refY.toFixed(1)}" x2="${pad.l + plotW}" y2="${refY.toFixed(1)}" stroke="rgba(15,118,110,0.38)" stroke-width="1" stroke-dasharray="4 3" />`);
+      parts.push(`<text x="${(pad.l + 4).toFixed(1)}" y="${Math.max(pad.t + 10, refY - 4).toFixed(1)}" font-size="8.6" fill="#0F766E" font-family="Noto Sans SC, sans-serif">15% 优质线</text>`);
+    }
+
+    const drawDpLine = (key, toY, color, width, dash = "", showDots = true) => {
+      const segPts = [];
+      pts.forEach((p, idx) => {
+        if (p[key] === null || !Number.isFinite(p[key])) return;
+        segPts.push({ cx: pad.l + (idx + 0.5) * slotW, cy: toY(p[key]), fp: p.fiscalPeriod });
+      });
+      if (segPts.length >= 2) {
+        parts.push(`<polyline fill="none" stroke="${color}" stroke-width="${width}" ${dash ? `stroke-dasharray="${dash}"` : ""} points="${segPts.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
+      }
+      if (showDots) {
+        for (const s of segPts) {
+          if (isUltraLong && targetFp && s.fp !== targetFp) continue;
+        const dotR = isUltraLong ? "2.5" : (isLong ? (s.fp === targetFp ? "3.8" : "2.0") : "3.0");
+          parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${dotR}" fill="${color}" stroke="#FFFFFF" stroke-width="1.1" />`);
+        }
+      }
+    };
+
+    if (isFin) {
+      drawDpLine("equityMultiplier", toRY, "#DC2626", 1.6, "3 2", false);
+      drawDpLine("ttmRoaPct", toLY, "#4F46E5", 1.8, "", true);
+      drawDpLine("ttmRoePct", toLY, "#0F766E", 2.2, "", true);
+    } else {
+      drawDpLine("ttmAssetTurnover", toRY, "#374151", 1.5, "2 2.5", false);
+      drawDpLine("ttmNetMarginPct", toLY, "#D97706", 1.5, "3 2", false);
+      drawDpLine("ttmRoicPct", toLY, "#4F46E5", 1.9, "", true);
+      drawDpLine("ttmRoePct", toLY, "#0F766E", 2.2, "", true);
+    }
+
+    pts.forEach((p, idx) => {
+      parts.push(`<rect class="ea-hover-col" data-tr-idx="${idx}" x="${(pad.l + idx * slotW).toFixed(1)}" y="${pad.t}" width="${slotW.toFixed(1)}" height="${plotH}" fill="transparent" />`);
+    });
+    svg.innerHTML = parts.join("");
+
+    if (tt) {
+      svg.querySelectorAll(".ea-hover-col[data-tr-idx]").forEach(el => {
+        const idx = Number(el.dataset.trIdx);
+        const p = pts[idx];
+        el.addEventListener("mouseenter", () => {
+          tt.innerHTML = `
+            <div class="tt-date">${esc(p.label)} (${esc(p.periodEnd)})</div>
+            <div class="tt-row"><span class="tt-lbl">TTM ROE</span><span class="tt-val" style="color:#6EE7B7;">${p.ttmRoePct != null ? p.ttmRoePct.toFixed(1) + "%" : "--"}</span></div>
+            <div class="tt-row"><span class="tt-lbl">${isFin ? "TTM ROA" : "TTM ROIC (估算)"}</span><span class="tt-val" style="color:#A5B4FC;">${isFin ? (p.ttmRoaPct != null ? p.ttmRoaPct.toFixed(2) + "%" : "--") : (p.ttmRoicPct != null ? p.ttmRoicPct.toFixed(1) + "%" : "--")}</span></div>
+            <div class="tt-row"><span class="tt-lbl">① TTM 归母净利率</span><span class="tt-val">${p.ttmNetMarginPct != null ? p.ttmNetMarginPct.toFixed(1) + "%" : "--"}</span></div>
+            <div class="tt-row"><span class="tt-lbl">② 总资产周转率</span><span class="tt-val">${p.ttmAssetTurnover != null ? p.ttmAssetTurnover.toFixed(2) + "x" : "--"}</span></div>
+            <div class="tt-row"><span class="tt-lbl">③ 权益乘数 (总资产/净资产)</span><span class="tt-val">${p.equityMultiplier != null ? p.equityMultiplier.toFixed(2) + "x" : "--"}</span></div>
+          `;
+          tt.style.display = "block";
+          const cx = pad.l + (idx + 0.5) * slotW;
+          const tw = Math.min(tt.offsetWidth || 225, w - 12);
+          const tx = clamp(cx + 12 + tw > w ? cx - tw - 12 : cx + 12, 6, Math.max(6, w - tw - 6));
+          tt.style.left = `${tx}px`;
+          tt.style.top = `${Math.max(6, pad.t + 6)}px`;
+        });
+        el.addEventListener("mouseleave", () => { tt.style.display = "none"; });
+      });
+    }
+    return;
+  }
+
+  if (mode === "cash_debt") {
+    const isFin = report.isFinancial;
+    const scale = 1e8;
+    const hasNonDebtSpread = !isFin && pts.some(p => p.nonDebtLiabPct !== null && p.nonDebtLiabPct > 0.5);
+    if (legendEl) {
+      legendEl.innerHTML = isFin
+        ? `<span class="legend-item"><span class="legend-line" style="background:#374151;height:2px;"></span><span>总资产(左·亿)</span></span>` +
+          `<span class="legend-item"><span class="legend-line" style="background:#0F766E;height:2px;"></span><span>净资产(左·亿)</span></span>` +
+          `<span class="legend-item"><span class="legend-line" style="border-top:2px dashed #4F46E5;height:0;width:12px;background:transparent;"></span><span>权益乘数(右·倍)</span></span>` +
+          (isLong && targetFp ? `<span class="legend-item" style="color:var(--ink-faint);">● 历年 ${esc(targetFp)} 同季</span>` : "")
+        : `<span class="legend-item"><span class="legend-line" style="background:#0F766E;height:2px;"></span><span>货币资金(左·亿)</span></span>` +
+          `<span class="legend-item"><span class="legend-line" style="background:#DC2626;height:2px;"></span><span>总债务(左·亿)</span></span>` +
+          `<span class="legend-item"><span class="legend-swatch" style="background:rgba(15,118,110,0.28);"></span><span>净现金(左·柱)</span></span>` +
+          `<span class="legend-item"><span class="legend-line" style="border-top:2px dashed #374151;height:0;width:12px;background:transparent;"></span><span>负债率(右)</span></span>` +
+          (hasNonDebtSpread ? `<span class="legend-item"><span class="legend-line" style="border-top:2px dotted #4F46E5;height:0;width:12px;background:transparent;"></span><span>无息负债占比(右)</span></span>` : "") +
+          (isLong && targetFp ? `<span class="legend-item" style="color:var(--ink-faint);">● 历年 ${esc(targetFp)} 同季</span>` : "");
+    }
+
+    const moneyVals = [0];
+    const rightVals = [];
+    for (const p of pts) {
+      if (isFin) {
+        if (p.assetsTotal !== null) moneyVals.push(p.assetsTotal / scale);
+        if (p.equity !== null) moneyVals.push(p.equity / scale);
+        if (p.equityMultiplier !== null) rightVals.push(p.equityMultiplier);
+      } else {
+        if (p.cash !== null) moneyVals.push(p.cash / scale);
+        if (p.totalDebt !== null) moneyVals.push(p.totalDebt / scale);
+        if (p.netCash !== null) moneyVals.push(p.netCash / scale);
+        if (p.debtRatioPct !== null) rightVals.push(p.debtRatioPct);
+        if (hasNonDebtSpread && p.nonDebtLiabPct !== null) rightVals.push(p.nonDebtLiabPct);
+      }
+    }
+    if (moneyVals.length <= 1) {
+      svg.innerHTML = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="#6B7280" font-size="12">暂无现金与债务结构数据</text>`;
+      return;
+    }
+
+    let yMin = Math.min(...moneyVals);
+    let yMax = Math.max(...moneyVals);
+    const spanY = Math.max(1e-3, yMax - yMin);
+    yMax += spanY * 0.14;
+    if (yMin < 0) yMin -= spanY * 0.14;
+
+    const rMin = 0;
+    const rMax = isFin
+      ? Math.max(5, (rightVals.length ? Math.max(...rightVals) : 12) * 1.18)
+      : Math.min(100, Math.max(60, Math.ceil(((rightVals.length ? Math.max(...rightVals) : 60) * 1.12) / 10) * 10));
+
+    const toY = (v) => pad.t + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
+    const toRY = (v) => pad.t + plotH - ((v - rMin) / Math.max(0.1, rMax - rMin)) * plotH;
+
+    const parts = [];
+    parts.push(`<rect x="${pad.l}" y="${pad.t}" width="${plotW}" height="${plotH}" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />`);
+    for (let i = 0; i <= 4; i++) {
+      const mv = yMin + ((yMax - yMin) * i) / 4;
+      const py = toY(mv);
+      parts.push(`<line x1="${pad.l}" y1="${py.toFixed(1)}" x2="${pad.l + plotW}" y2="${py.toFixed(1)}" stroke="#F3F4F6" stroke-width="1" />`);
+      const mTxt = Math.abs(mv) >= 10000 ? `${(mv / 10000).toFixed(1)}万亿` : `${Math.abs(mv) >= 100 ? mv.toFixed(0) : mv.toFixed(1)}亿`;
+      parts.push(`<text x="${pad.l - 5}" y="${(py + 3.5).toFixed(1)}" text-anchor="end" font-size="9" fill="#6B7280" font-family="JetBrains Mono, monospace">${mTxt}</text>`);
+      const rv = rMin + ((rMax - rMin) * i) / 4;
+      const rTxt = isFin ? `${rv.toFixed(1)}x` : `${rv.toFixed(0)}%`;
+      parts.push(`<text x="${pad.l + plotW + 5}" y="${(py + 3.5).toFixed(1)}" text-anchor="start" font-size="9" fill="${isFin ? "#4F46E5" : "#4B5563"}" font-family="JetBrains Mono, monospace">${rTxt}</text>`);
+    }
+
+    drawXAxisTicksAndGuides(parts, "rgba(79,70,229,0.16)");
+
+    if (!isFin) {
+      const bw = clamp(slotW * 0.48, 3, 20);
+      pts.forEach((p, idx) => {
+        if (p.netCash === null) return;
+        const v = p.netCash / scale;
+        const cx = pad.l + (idx + 0.5) * slotW;
+        const yT = toY(Math.max(0, v));
+        const yB = toY(Math.min(0, v));
+        const fill = v >= 0 ? "rgba(15,118,110,0.20)" : "rgba(220,38,38,0.18)";
+        parts.push(`<rect x="${(cx - bw / 2).toFixed(1)}" y="${yT.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, yB - yT).toFixed(1)}" rx="2" fill="${fill}" />`);
+      });
+    }
+
+    const zeroY = toY(0);
+    if (zeroY >= pad.t && zeroY <= pad.t + plotH) {
+      parts.push(`<line x1="${pad.l}" y1="${zeroY.toFixed(1)}" x2="${pad.l + plotW}" y2="${zeroY.toFixed(1)}" stroke="#9CA3AF" stroke-width="1" />`);
+    }
+
+    const drawCdLine = (getVal, toAxisY, color, width, dash = "", showDots = true) => {
+      const segPts = [];
+      pts.forEach((p, idx) => {
+        const v = getVal(p);
+        if (v === null || !Number.isFinite(v)) return;
+        segPts.push({ cx: pad.l + (idx + 0.5) * slotW, cy: toAxisY(v), fp: p.fiscalPeriod });
+      });
+      if (segPts.length >= 2) {
+        parts.push(`<polyline fill="none" stroke="${color}" stroke-width="${width}" ${dash ? `stroke-dasharray="${dash}"` : ""} points="${segPts.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
+      }
+      if (showDots) {
+        for (const s of segPts) {
+          if (isUltraLong && targetFp && s.fp !== targetFp) continue;
+        const dotR = isUltraLong ? "2.5" : (isLong ? (s.fp === targetFp ? "3.8" : "2.0") : "3.0");
+          parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${dotR}" fill="${color}" stroke="#FFFFFF" stroke-width="1.1" />`);
+        }
+      }
+    };
+
+    if (isFin) {
+      drawCdLine(p => p.equityMultiplier, toRY, "#4F46E5", 1.6, "3 2", false);
+      drawCdLine(p => p.assetsTotal !== null ? p.assetsTotal / scale : null, toY, "#374151", 2.0, "", true);
+      drawCdLine(p => p.equity !== null ? p.equity / scale : null, toY, "#0F766E", 2.0, "", true);
+    } else {
+      drawCdLine(p => p.debtRatioPct, toRY, "#374151", 1.5, "3 2", false);
+      if (hasNonDebtSpread) {
+        drawCdLine(p => p.nonDebtLiabPct, toRY, "#4F46E5", 1.6, "2 2.5", false);
+      }
+      drawCdLine(p => p.totalDebt !== null ? p.totalDebt / scale : null, toY, "#DC2626", 2.0, "", true);
+      drawCdLine(p => p.cash !== null ? p.cash / scale : null, toY, "#0F766E", 2.1, "", true);
+    }
+
+    pts.forEach((p, idx) => {
+      parts.push(`<rect class="ea-hover-col" data-tr-idx="${idx}" x="${(pad.l + idx * slotW).toFixed(1)}" y="${pad.t}" width="${slotW.toFixed(1)}" height="${plotH}" fill="transparent" />`);
+    });
+    svg.innerHTML = parts.join("");
+
+    if (tt) {
+      svg.querySelectorAll(".ea-hover-col[data-tr-idx]").forEach(el => {
+        const idx = Number(el.dataset.trIdx);
+        const p = pts[idx];
+        el.addEventListener("mouseenter", () => {
+          const ncColor = (p.netCash ?? 0) >= 0 ? "#6EE7B7" : "#FCA5A5";
+          tt.innerHTML = isFin
+            ? `
+              <div class="tt-date">${esc(p.label)} (${esc(p.periodEnd)})</div>
+              <div class="tt-row"><span class="tt-lbl">总资产</span><span class="tt-val">${esc(fmtMoneyShort(p.assetsTotal))}</span></div>
+              <div class="tt-row"><span class="tt-lbl">归母净资产</span><span class="tt-val">${esc(fmtMoneyShort(p.equity))}</span></div>
+              <div class="tt-row"><span class="tt-lbl">资产负债率</span><span class="tt-val">${p.debtRatioPct != null ? p.debtRatioPct.toFixed(1) + "%" : "--"}</span></div>
+              <div class="tt-row"><span class="tt-lbl">权益乘数</span><span class="tt-val" style="color:#A5B4FC;">${p.equityMultiplier != null ? p.equityMultiplier.toFixed(2) + "x" : "--"}</span></div>
+            `
+            : `
+              <div class="tt-date">${esc(p.label)} (${esc(p.periodEnd)})</div>
+              <div class="tt-row"><span class="tt-lbl">货币资金</span><span class="tt-val">${esc(fmtMoneyShort(p.cash))}</span></div>
+              <div class="tt-row"><span class="tt-lbl">${p.hasExactDebt ? "有息/总债务" : "总负债(债务代理)"}</span><span class="tt-val">${esc(fmtMoneyShort(p.totalDebt))}</span></div>
+              <div class="tt-row"><span class="tt-lbl">净现金 (现金−债务)</span><span class="tt-val" style="color:${ncColor};">${esc(fmtMoneyShort(p.netCash))}</span></div>
+              <div class="tt-row"><span class="tt-lbl">资产负债率 / 现金债务比</span><span class="tt-val">${p.debtRatioPct != null ? p.debtRatioPct.toFixed(1) + "%" : "--"} / ${p.cashToDebtPct != null ? p.cashToDebtPct.toFixed(0) + "%" : "--"}</span></div>
+              <div class="tt-row"><span class="tt-lbl">无息经营负债占比(OPM)</span><span class="tt-val" style="color:#A5B4FC;">${p.nonDebtLiabPct != null ? p.nonDebtLiabPct.toFixed(1) + "%" : "--"} (${esc(fmtMoneyShort(p.nonDebtLiab))})</span></div>
+              <div class="tt-row"><span class="tt-lbl">利息覆盖倍数</span><span class="tt-val">${p.interestCoverage != null ? p.interestCoverage.toFixed(1) + "x" : "--"}</span></div>
+            `;
+          tt.style.display = "block";
+          const cx = pad.l + (idx + 0.5) * slotW;
+          const tw = Math.min(tt.offsetWidth || 235, w - 12);
+          const tx = clamp(cx + 12 + tw > w ? cx - tw - 12 : cx + 12, 6, Math.max(6, w - tw - 6));
+          tt.style.left = `${tx}px`;
+          tt.style.top = `${Math.max(6, pad.t + 6)}px`;
+        });
+        el.addEventListener("mouseleave", () => { tt.style.display = "none"; });
+      });
+    }
+    return;
+  }
+
+  if (mode === "shareholder") {
+    const isFin = report.isFinancial;
+    const scale = 1e8;
+    const baseKey = isFin ? "ttmParentNp" : "ttmFcf";
+    const baseLbl = isFin ? "TTM 归母净利" : "TTM FCF";
+    const firstValidShare = pts.find(p => p.splitAdjShares !== null && p.splitAdjShares > 0)?.splitAdjShares || null;
+    const shareIdxArr = pts.map(p => (firstValidShare && p.splitAdjShares > 0) ? (p.splitAdjShares / firstValidShare) * 100 : null);
+    const hasShareIdx = shareIdxArr.some(v => v !== null);
+
+    if (legendEl) {
+      legendEl.innerHTML =
+        `<span class="legend-item"><span class="legend-swatch" style="background:rgba(15,118,110,0.28);"></span><span>${esc(baseLbl)}(左·柱)</span></span>` +
+        `<span class="legend-item"><span class="legend-line" style="background:#D97706;height:2.2px;"></span><span>TTM 现金分红(左·亿)</span></span>` +
+        (hasShareIdx ? `<span class="legend-item"><span class="legend-line" style="background:#7C3AED;height:2px;"></span><span>还原股本指数(右·首期=100)</span></span>` : "") +
+        (isLong && targetFp ? `<span class="legend-item" style="color:var(--ink-faint);">● 历年 ${esc(targetFp)} 同季</span>` : "");
+    }
+
+    const moneyVals = [0];
+    for (const p of pts) {
+      if (p[baseKey] !== null && Number.isFinite(p[baseKey])) moneyVals.push(p[baseKey] / scale);
+      if (p.ttmCommonDiv !== null && Number.isFinite(p.ttmCommonDiv)) moneyVals.push(p.ttmCommonDiv / scale);
+    }
+    if (moneyVals.length <= 1 && !hasShareIdx) {
+      svg.innerHTML = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="#6B7280" font-size="12">暂无分红与股本回报数据</text>`;
+      return;
+    }
+
+    let yMin = Math.min(...moneyVals);
+    let yMax = Math.max(...moneyVals, 1);
+    const spanY = Math.max(1e-3, yMax - yMin);
+    yMax += spanY * 0.16;
+    if (yMin < 0) yMin -= spanY * 0.16;
+
+    const validS = shareIdxArr.filter(v => v !== null);
+    const sMinRaw = validS.length ? Math.min(100, ...validS) : 95;
+    const sMaxRaw = validS.length ? Math.max(100, ...validS) : 105;
+    const sPad = Math.max(2, (sMaxRaw - sMinRaw) * 0.22);
+    const sMin = Math.max(0, sMinRaw - sPad);
+    const sMax = sMaxRaw + sPad;
+
+    const toY = (v) => pad.t + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
+    const toSY = (v) => pad.t + plotH - ((v - sMin) / Math.max(0.5, sMax - sMin)) * plotH;
+
+    const parts = [];
+    parts.push(`<rect x="${pad.l}" y="${pad.t}" width="${plotW}" height="${plotH}" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />`);
+    for (let i = 0; i <= 4; i++) {
+      const mv = yMin + ((yMax - yMin) * i) / 4;
+      const py = toY(mv);
+      parts.push(`<line x1="${pad.l}" y1="${py.toFixed(1)}" x2="${pad.l + plotW}" y2="${py.toFixed(1)}" stroke="#F3F4F6" stroke-width="1" />`);
+      const mTxt = (Math.abs(mv) >= 100 ? mv.toFixed(0) : mv.toFixed(1)) + "亿";
+      parts.push(`<text x="${pad.l - 5}" y="${(py + 3.5).toFixed(1)}" text-anchor="end" font-size="9.2" fill="#6B7280" font-family="JetBrains Mono, monospace">${mTxt}</text>`);
+      if (hasShareIdx) {
+        const sv = sMin + ((sMax - sMin) * i) / 4;
+        parts.push(`<text x="${pad.l + plotW + 5}" y="${(py + 3.5).toFixed(1)}" text-anchor="start" font-size="9" fill="#7C3AED" font-family="JetBrains Mono, monospace">${sv.toFixed(0)}</text>`);
+      }
+    }
+
+    drawXAxisTicksAndGuides(parts, "rgba(124,58,237,0.16)");
+
+    const bw = clamp(slotW * 0.48, 3, 20);
+    pts.forEach((p, idx) => {
+      if (p[baseKey] === null || !Number.isFinite(p[baseKey])) return;
+      const v = p[baseKey] / scale;
+      const cx = pad.l + (idx + 0.5) * slotW;
+      const yT = toY(Math.max(0, v));
+      const yB = toY(Math.min(0, v));
+      const fill = v >= 0 ? "rgba(15,118,110,0.24)" : "rgba(220,38,38,0.22)";
+      parts.push(`<rect x="${(cx - bw / 2).toFixed(1)}" y="${yT.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, yB - yT).toFixed(1)}" rx="2" fill="${fill}" />`);
+    });
+
+    const zeroY = toY(0);
+    if (zeroY >= pad.t && zeroY <= pad.t + plotH) {
+      parts.push(`<line x1="${pad.l}" y1="${zeroY.toFixed(1)}" x2="${pad.l + plotW}" y2="${zeroY.toFixed(1)}" stroke="#9CA3AF" stroke-width="1" />`);
+    }
+    if (hasShareIdx) {
+      const base100Y = toSY(100);
+      if (base100Y >= pad.t && base100Y <= pad.t + plotH) {
+        parts.push(`<line x1="${pad.l}" y1="${base100Y.toFixed(1)}" x2="${pad.l + plotW}" y2="${base100Y.toFixed(1)}" stroke="rgba(124,58,237,0.42)" stroke-width="1" stroke-dasharray="4 3" />`);
+      }
+    }
+
+    // TTM Common Dividend line
+    const divPts = [];
+    pts.forEach((p, idx) => {
+      if (p.ttmCommonDiv === null || !Number.isFinite(p.ttmCommonDiv)) return;
+      divPts.push({ cx: pad.l + (idx + 0.5) * slotW, cy: toY(p.ttmCommonDiv / scale), fp: p.fiscalPeriod });
+    });
+    if (divPts.length >= 2) {
+      parts.push(`<polyline fill="none" stroke="#D97706" stroke-width="2.2" points="${divPts.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
+    }
+    for (const s of divPts) {
+      const dotR = isLong ? (s.fp === targetFp ? "3.8" : "2.0") : "3.0";
+      parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${dotR}" fill="#D97706" stroke="#FFFFFF" stroke-width="1.1" />`);
+    }
+
+    // Split-adjusted share index line
+    if (hasShareIdx) {
+      const shPts = [];
+      shareIdxArr.forEach((sv, idx) => {
+        if (sv === null) return;
+        shPts.push({ cx: pad.l + (idx + 0.5) * slotW, cy: toSY(sv), fp: pts[idx].fiscalPeriod });
+      });
+      if (shPts.length >= 2) {
+        parts.push(`<polyline fill="none" stroke="#7C3AED" stroke-width="1.9" points="${shPts.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
+      }
+      for (const s of shPts) {
+        if (isUltraLong && targetFp && s.fp !== targetFp) continue;
+        const dotR = isUltraLong ? "2.4" : (isLong ? (s.fp === targetFp ? "3.4" : "1.8") : "2.6");
+        parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${dotR}" fill="#7C3AED" stroke="#FFFFFF" stroke-width="1" />`);
+      }
+    }
+
+    pts.forEach((p, idx) => {
+      parts.push(`<rect class="ea-hover-col" data-tr-idx="${idx}" x="${(pad.l + idx * slotW).toFixed(1)}" y="${pad.t}" width="${slotW.toFixed(1)}" height="${plotH}" fill="transparent" />`);
+    });
+    svg.innerHTML = parts.join("");
+
+    if (tt) {
+      svg.querySelectorAll(".ea-hover-col[data-tr-idx]").forEach(el => {
+        const idx = Number(el.dataset.trIdx);
+        const p = pts[idx];
+        const sIdx = shareIdxArr[idx];
+        el.addEventListener("mouseenter", () => {
+          const sDelta = sIdx !== null ? (sIdx - 100) : null;
+          const sTag = sDelta === null ? "--" : (sDelta <= -0.5 ? `${sDelta.toFixed(2)}% (回购收缩)` : (sDelta >= 0.5 ? `+${sDelta.toFixed(2)}% (增发稀释)` : `${sDelta >= 0 ? "+" : ""}${sDelta.toFixed(2)}% (基本稳定)`));
+          const divFcfStr = p.divToFcfPct !== null ? `${p.divToFcfPct.toFixed(0)}%` : (p.ttmFcf !== null && p.ttmFcf <= 0 && p.ttmCommonDiv > 0 ? "FCF≤0 (透支分红)" : "--");
+          tt.innerHTML = `
+            <div class="tt-date">${esc(p.label)} (${esc(p.periodEnd)})</div>
+            <div class="tt-row"><span class="tt-lbl">${esc(baseLbl)}</span><span class="tt-val">${esc(fmtMoneyShort(p[baseKey]))}</span></div>
+            <div class="tt-row"><span class="tt-lbl">TTM 现金分红 (估算)</span><span class="tt-val" style="color:#FBBF24;">${esc(fmtMoneyShort(p.ttmCommonDiv))}</span></div>
+            ${!isFin ? `<div class="tt-row"><span class="tt-lbl">分红 / FCF 覆盖</span><span class="tt-val">${esc(divFcfStr)}</span></div>` : ""}
+            <div class="tt-row"><span class="tt-lbl">分红 / 归母净利</span><span class="tt-val">${p.divToNpPct != null ? p.divToNpPct.toFixed(0) + "%" : "--"}</span></div>
+            <div class="tt-row"><span class="tt-lbl">还原股本较首期变动</span><span class="tt-val" style="color:#C4B5FD;">${esc(sTag)}</span></div>
+          `;
+          tt.style.display = "block";
+          const cx = pad.l + (idx + 0.5) * slotW;
+          const tw = Math.min(tt.offsetWidth || 235, w - 12);
+          const tx = clamp(cx + 12 + tw > w ? cx - tw - 12 : cx + 12, 6, Math.max(6, w - tw - 6));
+          tt.style.left = `${tx}px`;
+          tt.style.top = `${Math.max(6, pad.t + 6)}px`;
+        });
+        el.addEventListener("mouseleave", () => { tt.style.display = "none"; });
+      });
+    }
+    return;
+  }
+
+  if (mode === "growth_leverage") {
+    const isFin = report.isFinancial;
+    const midKey = isFin ? "opProfYoY" : "coreOpYoY";
+    const midLbl = isFin ? "单季营业利润YoY" : "单季主业利润YoY";
+    const thirdKey = isFin ? "npYoY" : "ocfYoY";
+    const thirdLbl = isFin ? "单季归母净利YoY" : "单季OCF YoY";
+    const thirdColor = isFin ? "#4F46E5" : "#D97706";
+
+    if (legendEl) {
+      legendEl.innerHTML =
+        `<span class="legend-item"><span class="legend-line" style="background:#111827;height:2px;"></span><span>单季营收YoY</span></span>` +
+        `<span class="legend-item"><span class="legend-line" style="background:#0F766E;height:2.2px;"></span><span>${esc(midLbl)}</span></span>` +
+        `<span class="legend-item"><span class="legend-line" style="border-top:2px dashed ${thirdColor};height:0;width:12px;background:transparent;"></span><span>${esc(thirdLbl)}</span></span>` +
+        (isLong && targetFp ? `<span class="legend-item" style="color:var(--ink-faint);">● 历年 ${esc(targetFp)} 同季</span>` : "");
+    }
+
+    const clampG = (v) => clamp(v, -120, 200);
+    const gVals = [0];
+    for (const p of pts) {
+      if (p.revYoY !== null) gVals.push(clampG(p.revYoY));
+      if (p[midKey] !== null) gVals.push(clampG(p[midKey]));
+      if (p[thirdKey] !== null) gVals.push(clampG(p[thirdKey]));
+    }
+    if (gVals.length <= 1) {
+      svg.innerHTML = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="#6B7280" font-size="12">暂无单季同比增速数据</text>`;
+      return;
+    }
+
+    let yMin = Math.min(...gVals, -20);
+    let yMax = Math.max(...gVals, 20);
+    const spanY = Math.max(20, yMax - yMin);
+    yMin = Math.max(-130, yMin - spanY * 0.12);
+    yMax = Math.min(220, yMax + spanY * 0.12);
+    const toY = (v) => pad.t + plotH - ((clampG(v) - yMin) / (yMax - yMin)) * plotH;
+
+    const parts = [];
+    parts.push(`<rect x="${pad.l}" y="${pad.t}" width="${plotW}" height="${plotH}" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />`);
+    for (let i = 0; i <= 4; i++) {
+      const gv = yMin + ((yMax - yMin) * i) / 4;
+      const py = pad.t + plotH - ((gv - yMin) / (yMax - yMin)) * plotH;
+      parts.push(`<line x1="${pad.l}" y1="${py.toFixed(1)}" x2="${pad.l + plotW}" y2="${py.toFixed(1)}" stroke="#F3F4F6" stroke-width="1" />`);
+      parts.push(`<text x="${pad.l - 5}" y="${(py + 3.5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#6B7280" font-family="JetBrains Mono, monospace">${gv > 0 ? "+" : ""}${gv.toFixed(0)}%</text>`);
+    }
+
+    drawXAxisTicksAndGuides(parts, "rgba(15,118,110,0.16)");
+
+    const zeroY = toY(0);
+    parts.push(`<line x1="${pad.l}" y1="${zeroY.toFixed(1)}" x2="${pad.l + plotW}" y2="${zeroY.toFixed(1)}" stroke="#9CA3AF" stroke-width="1.1" />`);
+
+    const drawGrLine = (key, color, width, dash = "", showDots = true) => {
+      const segPts = [];
+      pts.forEach((p, idx) => {
+        if (p[key] === null || !Number.isFinite(p[key])) return;
+        segPts.push({ cx: pad.l + (idx + 0.5) * slotW, cy: toY(p[key]), fp: p.fiscalPeriod });
+      });
+      if (segPts.length >= 2) {
+        parts.push(`<polyline fill="none" stroke="${color}" stroke-width="${width}" ${dash ? `stroke-dasharray="${dash}"` : ""} points="${segPts.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
+      }
+      if (showDots) {
+        for (const s of segPts) {
+          if (isUltraLong && targetFp && s.fp !== targetFp) continue;
+        const dotR = isUltraLong ? "2.5" : (isLong ? (s.fp === targetFp ? "3.8" : "2.0") : "3.0");
+          parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${dotR}" fill="${color}" stroke="#FFFFFF" stroke-width="1.1" />`);
+        }
+      }
+    };
+
+    drawGrLine(thirdKey, thirdColor, 1.5, "3 2", false);
+    drawGrLine("revYoY", "#111827", 1.9, "", true);
+    drawGrLine(midKey, "#0F766E", 2.2, "", true);
+
+    pts.forEach((p, idx) => {
+      parts.push(`<rect class="ea-hover-col" data-tr-idx="${idx}" x="${(pad.l + idx * slotW).toFixed(1)}" y="${pad.t}" width="${slotW.toFixed(1)}" height="${plotH}" fill="transparent" />`);
+    });
+    svg.innerHTML = parts.join("");
+
+    if (tt) {
+      svg.querySelectorAll(".ea-hover-col[data-tr-idx]").forEach(el => {
+        const idx = Number(el.dataset.trIdx);
+        const p = pts[idx];
+        el.addEventListener("mouseenter", () => {
+          const rv = p.revYoY;
+          const mv = p[midKey];
+          const tv = p[thirdKey];
+          let verdictTag = "基本同步";
+          if (rv !== null && mv !== null) {
+            if (rv > 0 && mv > rv + 5) verdictTag = "正经营杠杆（利润增速跑赢营收）";
+            else if (rv > 3 && mv < 0) verdictTag = "增收不增利（留意价格战/成本压力）";
+            else if (rv < 0 && mv < rv - 8) verdictTag = "负经营杠杆（利润降幅大于营收）";
+            else if (rv < 0 && mv > 0) verdictTag = "逆势控本（营收降而主业利润增）";
+          }
+          if (!isFin && mv !== null && tv !== null && mv > 10 && tv < -10) {
+            verdictTag += " · 现金流背离";
+          }
+          tt.innerHTML = `
+            <div class="tt-date">${esc(p.label)} (${esc(p.periodEnd)})</div>
+            <div class="tt-row"><span class="tt-lbl">单季营收 YoY</span><span class="tt-val">${rv != null ? fmtPct(rv, 1, true) : "--"}</span></div>
+            <div class="tt-row"><span class="tt-lbl">${esc(midLbl)}</span><span class="tt-val" style="color:#6EE7B7;">${mv != null ? fmtPct(mv, 1, true) : "--"}</span></div>
+            <div class="tt-row"><span class="tt-lbl">${esc(thirdLbl)}</span><span class="tt-val" style="color:${isFin ? "#A5B4FC" : "#FBBF24"};">${tv != null ? fmtPct(tv, 1, true) : "--"}</span></div>
+            <div class="tt-row"><span class="tt-lbl">当季剪刀差定性</span><span class="tt-val">${esc(verdictTag)}</span></div>
+          `;
+          tt.style.display = "block";
+          const cx = pad.l + (idx + 0.5) * slotW;
+          const tw = Math.min(tt.offsetWidth || 235, w - 12);
+          const tx = clamp(cx + 12 + tw > w ? cx - tw - 12 : cx + 12, 6, Math.max(6, w - tw - 6));
+          tt.style.left = `${tx}px`;
+          tt.style.top = `${Math.max(6, pad.t + 6)}px`;
+        });
+        el.addEventListener("mouseleave", () => { tt.style.display = "none"; });
+      });
+    }
+    return;
+  }
+
   if (report.isFinancial) {
     if (legendEl) {
       legendEl.innerHTML =
@@ -2531,7 +3199,8 @@ function renderTrendSvg(report, chartMode, span = 8) {
       parts.push(`<polyline fill="none" stroke="#111827" stroke-width="1.8" stroke-dasharray="4 2.5" points="${linePts.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
     }
     for (const s of linePts) {
-      const dotR = isLong ? (s.fp === targetFp ? "3.4" : "1.8") : "2.8";
+      if (isUltraLong && targetFp && s.fp !== targetFp) continue;
+      const dotR = isUltraLong ? "2.4" : (isLong ? (s.fp === targetFp ? "3.4" : "1.8") : "2.8");
       parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${dotR}" fill="#111827" stroke="#FFFFFF" stroke-width="1" />`);
     }
     pts.forEach((p, idx) => {
@@ -2627,7 +3296,8 @@ function renderTrendSvg(report, chartMode, span = 8) {
     parts.push(`<polyline fill="none" stroke="#111827" stroke-width="1.8" stroke-dasharray="4 2.5" points="${linePts.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
   }
   for (const s of linePts) {
-    const dotR = isLong ? (s.fp === targetFp ? "3.4" : "1.8") : "2.8";
+    if (isUltraLong && targetFp && s.fp !== targetFp) continue;
+    const dotR = isUltraLong ? "2.4" : (isLong ? (s.fp === targetFp ? "3.4" : "1.8") : "2.8");
     parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${dotR}" fill="#111827" stroke="#FFFFFF" stroke-width="1" />`);
   }
   pts.forEach((p, idx) => {
@@ -2661,6 +3331,221 @@ function renderTrendSvg(report, chartMode, span = 8) {
       el.addEventListener("mouseleave", () => { tt.style.display = "none"; });
     });
   }
+}
+
+// ==================== Chart Help Popover ====================
+
+let _eaHelpCtx = { isFinancial: false, chartMode: "capex_fcf" };
+let _eaHelpBound = false;
+
+function getChartHelpSpec(key, isFin, chartMode) {
+  if (key === "waterfall") {
+    return isFin
+      ? {
+          title: "单季利润转化与隐含 OCI（瀑布桥）",
+          what: "拆解当季营收→营业利润→归母净利，并对照表外隐含 OCI 与综合收益。",
+          terms: "隐含 OCI = Δ净资产 − 净利润 + 派息，衡量未进利润表的公允价值浮盈/亏。",
+          conclusions: [
+            "净利承压但隐含 OCI 大正 → 资产端有表外浮盈缓冲（常见于险企/银行）。",
+            "净利漂亮但隐含 OCI 大负 → 谨防利润表掩盖净资产真实缩水。"
+          ]
+        }
+      : {
+          title: "单季利润转化与非核心损益拆解（瀑布桥）",
+          what: "还原当季营收扣除成本费用后，主业赚了多少、非核心撑了多少、真现金收回多少。",
+          terms: "主业 = 营收 − 营业总成本；非核心 = 投资/公允变动/补助/减值等；OCF/FCF 为经营/自由现金流。",
+          conclusions: [
+            "主业高且 OCF ≈ 归母净利 → 盈利含金量高、主业扎实。",
+            "非核心柱子占比大或方向与主业相反 → 业绩靠一次性收益/炒股撑起，持续性存疑。"
+          ]
+        };
+  }
+  if (key === "main_trend") {
+    if (!isFin && chartMode === "capex_fcf") {
+      return {
+        title: "资本开支与自由现金流周期（CapEx）",
+        what: "追踪近 4 季滚动 OCF、CapEx、FCF 及扩产强度（CapEx/OCF、CapEx/营收）。",
+        terms: "TTM = 近 4 季滚动合计；CapEx = 购建固定/无形资产现金；FCF = OCF − CapEx。",
+        conclusions: [
+          "CapEx/OCF > 100% 且 FCF 转负 → 重资本扩产期，关注后续产能消化与折旧压力。",
+          "CapEx 从高位回落、FCF 转正放大 → 资本开支见顶，进入收获与高分红拐点。"
+        ]
+      };
+    }
+    return isFin
+      ? {
+          title: "单季净利润 vs 隐含 OCI（利润来源）",
+          what: "对照历季账面净利润与表外隐含 OCI，看净资产真实增值节奏。",
+          terms: "综合收益 = 净利润 + 隐含 OCI；金融业投资浮盈常在 OCI 中波动。",
+          conclusions: [
+            "综合收益长期稳步高于或匹配净利 → 账面业绩扎实。",
+            "连续多季 OCI 大幅为负 → 资产端估值承压，警惕后续传导至利润表。"
+          ]
+        }
+      : {
+          title: "核心经营利润 vs 非核心损益（利润来源）",
+          what: "拉长周期看利润总额是由主业稳步推动，还是频繁靠非核心损益起伏。",
+          terms: "核心经营利润 = 剔除投资/公允/补助/减值后的纯主业利润。",
+          conclusions: [
+            "绿色主业柱子稳健抬升、黄色非核心接近 0 → 高质量内生增长。",
+            "主业下滑但非核心反复顶高 → 靠卖资产/理财/补助粉饰业绩。"
+          ]
+        };
+  }
+  if (key === "working_cap") {
+    return isFin
+      ? {
+          title: "期末净资产与隐含 OCI 占比",
+          what: "观察金融公司净资产扩张斜率，以及单季表外 OCI 对净资产的冲击幅度。",
+          terms: "隐含 OCI / 净资产：衡量单季债市/股市波动对净资产的直接扰动比例。",
+          conclusions: [
+            "净资产平稳抬升、OCI 波动温和 → 资产负债表稳健。",
+            "OCI 连续剧烈负波动 → 权益资产或久期敞口较大，需盯紧市场利率与股市波动。"
+          ]
+        }
+      : {
+          title: "压货囤货与营运资金占用",
+          what: "监控存货周转天数(DIO)、应收周转天数(DSO)及 TTM 净利−OCF（营运吞噬）。",
+          terms: "DSO = 应收/TTM营收×365；DIO = 存货(代理)/TTM成本×365；净利−OCF > 0 表示利润被应收/存货吃掉。",
+          conclusions: [
+            "DSO 明显拉长 + 营运吞噬转正 → 警惕放宽账期、向渠道压货冲营收。",
+            "DIO 连续多季上行突破 3Y 中位 → 需核查是主动备料，还是下游滞销囤货。"
+          ]
+        };
+  }
+  if (key === "margin_expense") {
+    return isFin
+      ? {
+          title: "金融营业利润率与有效税率",
+          what: "跟踪单季营业利润率、TTM 税前利润率与有效税率的变化。",
+          terms: "有效税率 = 所得税费用 / 利润总额，可侧面反映免税国债配置或递延税变化。",
+          conclusions: [
+            "营业利润率稳定或抬升 → 息差/赔付率或费用控制向好。",
+            "利润率骤降伴随税率剧烈跳变 → 留意信用减值拨备计提或一次性税务调整。"
+          ]
+        }
+      : {
+          title: "毛利率、销管费用率与研发投入",
+          what: "对照单季毛利率与销+管费用率（TTM/单季）及单季研发费用率。",
+          terms: "销+管率 = (销售+管理费用)/营收；研发率 = 研发费用/营收；毛销差体现真实定价权。",
+          conclusions: [
+            "毛利率抬升 + 销管率下行 → 品牌定价权强、规模效应释放。",
+            "毛利率下滑且靠砍研发/砍销售撑利润 → 竞争力受损信号；反之研发稳增代表长期投入。"
+          ]
+        };
+  }
+  if (key === "dupont") {
+    return isFin
+      ? {
+          title: "资本回报与杜邦拆解（金融）",
+          what: "拆解 TTM ROE、ROA 与权益乘数，判断回报来自资产盈利能力还是高杠杆。",
+          terms: "ROE ≈ ROA × 权益乘数；权益乘数 = 总资产 / 归母净资产。",
+          conclusions: [
+            "ROA 稳健抬升带动 ROE → 资产质量与息差/承保盈利真正改善。",
+            "ROA 下滑仅靠拉高权益乘数保 ROE → 杠杆偏高，安全边际收窄。"
+          ]
+        }
+      : {
+          title: "资本回报与杜邦三因子拆解",
+          what: "追踪 TTM ROE、ROIC 与净利率、总资产周转率，看赚钱效率的真实驱动力。",
+          terms: "ROE = 净利率 × 资产周转率 × 权益乘数；ROIC 剔除杠杆干扰，衡量投入资本真实回报。",
+          conclusions: [
+            "ROIC/ROE 长期 ≥ 15% 且与净利率/周转率共振 → 具备强护城河的优质复利生意。",
+            "ROIC 从谷底拐头 + CapEx 收缩 → 周期出清、业绩反转的高赔率信号。"
+          ]
+        };
+  }
+  if (key === "cash_debt") {
+    return isFin
+      ? {
+          title: "资产扩张与杠杆倍数（金融）",
+          what: "观察总资产、净资产扩张节奏以及权益乘数的长期趋势。",
+          terms: "权益乘数 = 总资产 / 归母净资产，反映金融机构的资本杠杆水平。",
+          conclusions: [
+            "净资产增速跟上总资产、杠杆稳定 → 内生资本充足，无需频繁融资稀释。",
+            "资产猛扩但杠杆持续攀升 → 关注资本充足率与再融资压力。"
+          ]
+        }
+      : {
+          title: "现金债务安全与产业链话语权",
+          what: "对照货币资金、债务、净现金，以及资产负债率与无息经营负债占比。",
+          terms: "净现金 = 现金 − 债务；无息经营负债(OPM) = 总负债 − 有息债务，含应付账款/预收款。",
+          conclusions: [
+            "净现金持续抬升 → 资产负债表极安全，具备提分红/回购潜力。",
+            "负债率偏高但无息负债占比高 → 靠占用上下游资金运转，反而是强话语权；若现金与有息债同暴增则警惕存贷双高。"
+          ]
+        };
+  }
+  if (key === "shareholder") {
+    return {
+      title: "股东回报、真分红与股本变化",
+      what: `对比 ${isFin ? "TTM 归母净利" : "TTM FCF"} 与 TTM 现金分红，并叠加剔除送转后的还原股本指数。`,
+      terms: "还原股本指数(首期=100)已剥离送转拆股影响：<100 代表回购注销，>100 代表定增/转债稀释。",
+      conclusions: [
+        isFin
+          ? "分红稳定且股本不扩张 → 扎实的红利回报型标的。"
+          : "分红 ≤ FCF 且还原股本下降 → 真金白银回馈股东（真红利+回购注销）。",
+        isFin
+          ? "股本持续上行 → 留意频繁融资对每股价值的摊薄。"
+          : "分红长期大于 FCF 或股本不断上行 → 谨防借钱分红、吃老本或高频增发稀释。"
+      ]
+    };
+  }
+  return {
+    title: "成长质量与经营杠杆（三增速剪刀差）",
+    what: isFin
+      ? "对比单季营收、营业利润与归母净利的同比增速剪刀差（纵轴钳位 -120%~+200%，悬停看真值）。"
+      : "对比单季营收、主业利润与 OCF 的同比增速剪刀差（纵轴钳位 -120%~+200%，悬停看真值）。",
+    terms: "经营杠杆 = 利润增速相对营收增速的弹性；正剪刀差代表固定成本摊薄带来利润加速。",
+    conclusions: isFin
+      ? [
+          "营业利润增速跑赢营收 → 成本/拨备压力减轻，盈利弹性释放。",
+          "营收增长但利润转负 → 关注资产减值计提或投资损益拖累。"
+        ]
+      : [
+          "营收加速 + 主业利润增速 > 营收增速 → 正经营杠杆主升浪。",
+          "营收涨但主业利润掉头向下 → 增收不增利（价格战/内卷）；OCF 长期跑输利润 → 谨防纸面富贵。"
+        ]
+  };
+}
+
+function initEarningsHelpPopovers() {
+  if (_eaHelpBound) return;
+  const pop = document.getElementById("ea-help-popover");
+  if (!pop) return;
+  _eaHelpBound = true;
+
+  const showPop = (badge) => {
+    const key = badge.dataset.eaHelp || "";
+    const spec = getChartHelpSpec(key, _eaHelpCtx.isFinancial, _eaHelpCtx.chartMode);
+    pop.innerHTML = `
+      <div class="ehp-title">${esc(spec.title)}</div>
+      <div class="ehp-sec"><strong>看什么：</strong>${esc(spec.what)}</div>
+      <div class="ehp-sec"><strong>术语：</strong>${esc(spec.terms)}</div>
+      <div class="ehp-sec"><strong>结论参考：</strong><ul>${spec.conclusions.map(c => `<li>${esc(c)}</li>`).join("")}</ul></div>
+    `;
+    pop.style.display = "block";
+    const rect = badge.getBoundingClientRect();
+    const pw = pop.offsetWidth || 320;
+    const ph = pop.offsetHeight || 160;
+    let left = rect.left + rect.width / 2 - pw / 2;
+    left = clamp(left, 10, Math.max(10, window.innerWidth - pw - 10));
+    let top = rect.bottom + 8;
+    if (top + ph > window.innerHeight - 10) {
+      top = Math.max(10, rect.top - ph - 8);
+    }
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+  };
+  const hidePop = () => { pop.style.display = "none"; };
+
+  document.querySelectorAll(".ea-help-badge[data-ea-help]").forEach(badge => {
+    badge.addEventListener("mouseenter", () => showPop(badge));
+    badge.addEventListener("mouseleave", hidePop);
+    badge.addEventListener("focus", () => showPop(badge));
+    badge.addEventListener("blur", hidePop);
+  });
+  window.addEventListener("scroll", hidePop, { passive: true });
 }
 
 // ==================== DOM Controller ====================
@@ -2704,16 +3589,12 @@ export function renderEarningsAudit() {
 
   const wfTitleEl = document.getElementById("ea-waterfall-title");
   const wfSubEl = document.getElementById("ea-waterfall-sub");
-  const mode1Btn = document.getElementById("btn-ea-mode-1");
-  const mode2Btn = document.getElementById("btn-ea-mode-2");
-  const mode3Btn = document.getElementById("btn-ea-mode-3");
-  const mode4Btn = document.getElementById("btn-ea-mode-4");
+  const capexBtn = document.getElementById("btn-ea-mode-capex");
+  const profitBtn = document.getElementById("btn-ea-mode-profit");
   if (wfTitleEl) wfTitleEl.textContent = report.isFinancial ? "单季利润转化与表外隐含 OCI 对照（瀑布桥）" : "单季利润转化与非核心损益拆解（瀑布桥）";
   if (wfSubEl) wfSubEl.textContent = report.isFinancial ? "对比账面净利与净资产真实增值" : "识别非核心收益撑利润";
-  if (mode1Btn) mode1Btn.textContent = report.isFinancial ? "净利vsOCI" : "利润来源";
-  if (mode2Btn) mode2Btn.textContent = report.isFinancial ? "净资产OCI" : "压货囤货";
-  if (mode3Btn) mode3Btn.textContent = report.isFinancial ? "营业利润率" : "毛利费用";
-  if (mode4Btn) mode4Btn.classList.toggle("hidden", report.isFinancial);
+  if (capexBtn) capexBtn.classList.toggle("hidden", report.isFinancial);
+  if (profitBtn) profitBtn.textContent = report.isFinancial ? "净利vsOCI" : "利润来源";
 
   const { fail, warn, clue = 0, pass } = report.counts;
   const scopeNote = report.isInsurance
@@ -2812,37 +3693,131 @@ export function renderEarningsAudit() {
     `;
   }
 
-  let chartMode = STATE.stock.eaChartMode || "profit_mix";
-  if (report.isFinancial && chartMode === "capex_fcf") {
+  let chartMode = STATE.stock.eaChartMode === "profit_mix" ? "profit_mix" : "capex_fcf";
+  if (report.isFinancial) {
     chartMode = "profit_mix";
-    STATE.stock.eaChartMode = "profit_mix";
   }
-  const rawSpan = String(STATE.stock.eaTrendSpan || "auto");
-  const effSpan = (rawSpan === "8" || rawSpan === "20" || rawSpan === "36")
-    ? Number(rawSpan)
-    : ((chartMode === "working_cap" || chartMode === "margin_expense" || chartMode === "capex_fcf") ? 20 : 8);
-  const shownLen = Math.min(effSpan, (report.trendAll || report.trend8 || []).length || effSpan);
+  const allTrendLen = (report.trendAll || report.trend8 || []).length;
+  const resolveSpan = (val, fallback = "20") => {
+    const s = String(val || "");
+    if (s === "8" || s === "20" || s === "40" || s === "all") return s;
+    if (s === "36") return "40";
+    return String(fallback);
+  };
+  const spanCount = (spanVal) => (spanVal === "all" ? allTrendLen : Math.min(Number(spanVal), allTrendLen || Number(spanVal)));
+  const spanPrefix = (spanVal) => {
+    const n = spanCount(spanVal);
+    return spanVal === "all" ? `全期 ${n} 季` : `近 ${n} 季`;
+  };
+  const syncSpanSeg = (segId, spanVal) => {
+    document.querySelectorAll(`#${segId} button`).forEach(b => {
+      b.classList.toggle("active", b.dataset.val === String(spanVal));
+    });
+  };
+
+  const mainFallback = chartMode === "capex_fcf" ? "20" : "8";
+  const effSpan = resolveSpan(STATE.stock.eaTrendSpan, mainFallback);
 
   const trendTitleEl = document.getElementById("ea-trend-title");
   if (trendTitleEl) {
     if (chartMode === "capex_fcf") {
-      trendTitleEl.textContent = `近 ${shownLen} 季资本开支`;
-    } else if (chartMode === "working_cap") {
-      trendTitleEl.textContent = report.isFinancial ? `近 ${shownLen} 季净资产OCI` : `近 ${shownLen} 季压货囤货`;
-    } else if (chartMode === "margin_expense") {
-      trendTitleEl.textContent = report.isFinancial ? `近 ${shownLen} 季营业利润率` : `近 ${shownLen} 季毛利费用`;
+      trendTitleEl.textContent = `${spanPrefix(effSpan)}资本开支`;
     } else {
-      trendTitleEl.textContent = report.isFinancial ? `近 ${shownLen} 季净利OCI` : `近 ${shownLen} 季利润来源`;
+      trendTitleEl.textContent = report.isFinancial ? `${spanPrefix(effSpan)}净利OCI` : `${spanPrefix(effSpan)}利润来源`;
     }
   }
-  document.querySelectorAll("#seg-ea-trend-span button").forEach(b => {
-    b.classList.toggle("active", b.dataset.val === String(effSpan));
-  });
+  syncSpanSeg("seg-ea-trend-span", effSpan);
   document.querySelectorAll("#seg-ea-chart-mode button").forEach(b => {
     b.classList.toggle("active", b.dataset.val === chartMode);
   });
+
+  _eaHelpCtx = { isFinancial: report.isFinancial, chartMode };
+  initEarningsHelpPopovers();
+
+  const wcSpan = resolveSpan(STATE.stock.eaWcSpan, "20");
+  const wcTitleEl = document.getElementById("ea-wc-title");
+  if (wcTitleEl) {
+    wcTitleEl.textContent = report.isFinancial ? `${spanPrefix(wcSpan)}净资产OCI` : `${spanPrefix(wcSpan)}压货囤货`;
+  }
+  syncSpanSeg("seg-ea-wc-span", wcSpan);
+
+  const meSpan = resolveSpan(STATE.stock.eaMeSpan, "20");
+  const meTitleEl = document.getElementById("ea-me-title");
+  if (meTitleEl) {
+    meTitleEl.textContent = report.isFinancial ? `${spanPrefix(meSpan)}营业利润率` : `${spanPrefix(meSpan)}毛利费用`;
+  }
+  syncSpanSeg("seg-ea-me-span", meSpan);
+
+  const dupontSpan = resolveSpan(STATE.stock.eaDupontSpan, "20");
+  const dupontTitleEl = document.getElementById("ea-dupont-title");
+  if (dupontTitleEl) {
+    dupontTitleEl.textContent = `${spanPrefix(dupontSpan)}资本回报与杜邦`;
+  }
+  syncSpanSeg("seg-ea-dupont-span", dupontSpan);
+
+  const debtSpan = resolveSpan(STATE.stock.eaDebtSpan, "20");
+  const debtTitleEl = document.getElementById("ea-debt-title");
+  if (debtTitleEl) {
+    debtTitleEl.textContent = report.isFinancial ? `${spanPrefix(debtSpan)}资产与杠杆` : `${spanPrefix(debtSpan)}现金债务与话语权`;
+  }
+  syncSpanSeg("seg-ea-debt-span", debtSpan);
+
+  const shSpan = resolveSpan(STATE.stock.eaShareholderSpan, "20");
+  const shTitleEl = document.getElementById("ea-sh-title");
+  if (shTitleEl) {
+    shTitleEl.textContent = `${spanPrefix(shSpan)}股东回报与股本`;
+  }
+  syncSpanSeg("seg-ea-sh-span", shSpan);
+
+  const growthSpan = resolveSpan(STATE.stock.eaGrowthSpan, "20");
+  const growthTitleEl = document.getElementById("ea-growth-title");
+  if (growthTitleEl) {
+    growthTitleEl.textContent = `${spanPrefix(growthSpan)}三增速剪刀差`;
+  }
+  syncSpanSeg("seg-ea-growth-span", growthSpan);
+
+  const allSevenSpans = [effSpan, wcSpan, meSpan, dupontSpan, debtSpan, shSpan, growthSpan];
+  const unifiedSpan = allSevenSpans.every(v => v === allSevenSpans[0]) ? allSevenSpans[0] : "";
+  syncSpanSeg("seg-ea-all-span", unifiedSpan);
+
   renderWaterfallSvg(report);
   renderTrendSvg(report, chartMode, effSpan);
+  renderTrendSvg(report, "working_cap", wcSpan, {
+    wrapId: "ea-wc-wrap",
+    svgId: "ea-wc-svg",
+    ttId: "ea-wc-tooltip",
+    legendId: "ea-wc-legend"
+  });
+  renderTrendSvg(report, "margin_expense", meSpan, {
+    wrapId: "ea-me-wrap",
+    svgId: "ea-me-svg",
+    ttId: "ea-me-tooltip",
+    legendId: "ea-me-legend"
+  });
+  renderTrendSvg(report, "dupont", dupontSpan, {
+    wrapId: "ea-dupont-wrap",
+    svgId: "ea-dupont-svg",
+    ttId: "ea-dupont-tooltip",
+    legendId: "ea-dupont-legend"
+  });
+  renderTrendSvg(report, "cash_debt", debtSpan, {
+    wrapId: "ea-debt-wrap",
+    svgId: "ea-debt-svg",
+    ttId: "ea-debt-tooltip",
+    legendId: "ea-debt-legend"
+  });
+  renderTrendSvg(report, "shareholder", shSpan, {
+    wrapId: "ea-sh-wrap",
+    svgId: "ea-sh-svg",
+    ttId: "ea-sh-tooltip",
+    legendId: "ea-sh-legend"
+  });
+  renderTrendSvg(report, "growth_leverage", growthSpan, {
+    wrapId: "ea-growth-wrap",
+    svgId: "ea-growth-svg",
+    ttId: "ea-growth-tooltip",
+    legendId: "ea-growth-legend"
+  });
 
   const filterMode = STATE.stock.eaFilter || "issues";
   document.querySelectorAll("#seg-ea-filter button").forEach(b => {

@@ -371,15 +371,62 @@ async function loadFullHistoryValuation() {
     STATE.stock.valFinData = finAll;
     if (shareAll) STATE.stock.shareData = shareAll;
     STATE.stock.valAllLoadedCode = code;
+    STATE.stock.eaFullFinLoadedCode = code;
     clearGlobalAlert();
     if (STATE.stock.valWindow === "all") {
       renderStockValuation();
     }
+    renderEarningsAudit();
   } catch (err) {
     showGlobalAlert(err);
     if (STATE.stock.code === code && (STATE.stock.valFinData || STATE.stock.finData)) {
       renderStockValuation();
     }
+  }
+}
+
+let _eaFullFinLoadingCode = "";
+function needsFullEarningsHistory() {
+  const spans = [
+    STATE.stock.eaTrendSpan,
+    STATE.stock.eaWcSpan,
+    STATE.stock.eaMeSpan,
+    STATE.stock.eaDupontSpan,
+    STATE.stock.eaDebtSpan,
+    STATE.stock.eaShareholderSpan,
+    STATE.stock.eaGrowthSpan
+  ];
+  return spans.some(v => v === "40" || v === "all");
+}
+
+async function ensureFullEarningsHistory() {
+  const code = STATE.stock.code;
+  if (!code) return;
+  if (STATE.stock.eaFullFinLoadedCode === code || STATE.stock.valAllLoadedCode === code) return;
+  if (_eaFullFinLoadingCode === code) return;
+  _eaFullFinLoadingCode = code;
+
+  const descEl = document.getElementById("ea-header-desc");
+  if (descEl) descEl.textContent = "正在拉取全上市历史财报（最长覆盖 40 年）…";
+
+  try {
+    const needShares = STATE.stock.shareData?.symbol?.thscode !== code || ((STATE.stock.shareData?.items?.length || 0) >= 200);
+    const [finAll, shareAll] = await Promise.all([
+      fetchFinancialsChecked(code, 160),
+      needShares ? fetchSharesSafe(code, 500) : Promise.resolve(STATE.stock.shareData)
+    ]);
+    if (STATE.stock.code !== code) return;
+    STATE.stock.valFinData = finAll;
+    if (shareAll) STATE.stock.shareData = shareAll;
+    STATE.stock.eaFullFinLoadedCode = code;
+    clearGlobalAlert();
+    renderEarningsAudit();
+    renderStockValuation();
+  } catch (err) {
+    showGlobalAlert(err);
+    if (STATE.stock.code === code) renderEarningsAudit();
+  } finally {
+    if (_eaFullFinLoadingCode === code) _eaFullFinLoadingCode = "";
   }
 }
 
@@ -389,6 +436,7 @@ async function loadStockDashboard(code) {
   STATE.stock.loadedCode = clean;
   STATE.stock.dcfAutoFittedCode = "";
   STATE.stock.valAllLoadedCode = "";
+  STATE.stock.eaFullFinLoadedCode = "";
   STATE.stock.shareData = null;
   STATE.stock.valFwdKlineData = null;
   STATE.stock.valFwdLoadedCode = "";
@@ -402,10 +450,11 @@ async function loadStockDashboard(code) {
 
   try {
     const wantAll = STATE.stock.valWindow === "all";
+    const wantFullEaFin = wantAll || needsFullEarningsHistory();
     const valKlineLimit = wantAll ? 6000 : 1250;
     const needExtraValKline = !(STATE.stock.adjust === "none" && STATE.stock.klineLimit >= valKlineLimit);
     const hasFwdInMain = STATE.stock.adjust !== "none" && STATE.stock.klineLimit >= 250;
-    const valFinLimit = wantAll ? 160 : Math.max(40, STATE.stock.stmtLimit);
+    const valFinLimit = wantFullEaFin ? 160 : Math.max(40, STATE.stock.stmtLimit);
     const reqs = [
       quantFetch(`/api/stocks/${encodeURIComponent(clean)}/kline`, {
         adjust: STATE.stock.adjust,
@@ -430,7 +479,7 @@ async function loadStockDashboard(code) {
       }));
     }
     const shareIdx = reqs.length;
-    reqs.push(fetchSharesSafe(clean, 200));
+    reqs.push(fetchSharesSafe(clean, wantFullEaFin ? 500 : 200));
 
     const results = await Promise.all(reqs);
     const kData = results[0];
@@ -447,6 +496,7 @@ async function loadStockDashboard(code) {
     STATE.stock.valFinData = finData;
     STATE.stock.shareData = shareData;
     STATE.stock.valAllLoadedCode = wantAll ? clean : "";
+    STATE.stock.eaFullFinLoadedCode = wantFullEaFin ? clean : "";
     if (STATE.stock.stmtLimit < valFinLimit) {
       STATE.stock.finData = {
         symbol: finData.symbol,
@@ -751,8 +801,9 @@ function bindEvents() {
     if (STATE.stock.valSnap?.isFinancial) return;
     const yrsRef = STATE.stock.dcfBase === "norm_rev" ? STATE.stock.dcfNormYears : STATE.stock.dcfCycleYears;
     STATE.stock.eaChartMode = "capex_fcf";
-    STATE.stock.eaTrendSpan = yrsRef >= 7 ? "36" : "20";
+    STATE.stock.eaTrendSpan = yrsRef >= 7 ? "40" : "20";
     renderEarningsAudit();
+    if (STATE.stock.eaTrendSpan === "40") ensureFullEarningsHistory();
     document.getElementById("earnings-audit-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   document.getElementById("val-dcf-warn")?.addEventListener("click", handleValAction);
@@ -850,16 +901,49 @@ function bindEvents() {
     STATE.stock.eaPeriod = e.target.value || "";
     renderEarningsAudit();
   });
+  document.querySelectorAll("#seg-ea-all-span button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const val = btn.dataset.val || "20";
+      STATE.stock.eaTrendSpan = val;
+      STATE.stock.eaWcSpan = val;
+      STATE.stock.eaMeSpan = val;
+      STATE.stock.eaDupontSpan = val;
+      STATE.stock.eaDebtSpan = val;
+      STATE.stock.eaShareholderSpan = val;
+      STATE.stock.eaGrowthSpan = val;
+      renderEarningsAudit();
+      if (val === "40" || val === "all") ensureFullEarningsHistory();
+    });
+  });
   document.querySelectorAll("#seg-ea-trend-span button").forEach(btn => {
     btn.addEventListener("click", () => {
-      STATE.stock.eaTrendSpan = btn.dataset.val || "auto";
+      const val = btn.dataset.val || "auto";
+      STATE.stock.eaTrendSpan = val;
       renderEarningsAudit();
+      if (val === "40" || val === "all") ensureFullEarningsHistory();
     });
   });
   document.querySelectorAll("#seg-ea-chart-mode button").forEach(btn => {
     btn.addEventListener("click", () => {
-      STATE.stock.eaChartMode = btn.dataset.val || "profit_mix";
+      STATE.stock.eaChartMode = btn.dataset.val || "capex_fcf";
       renderEarningsAudit();
+    });
+  });
+  [
+    ["seg-ea-wc-span", "eaWcSpan"],
+    ["seg-ea-me-span", "eaMeSpan"],
+    ["seg-ea-dupont-span", "eaDupontSpan"],
+    ["seg-ea-debt-span", "eaDebtSpan"],
+    ["seg-ea-sh-span", "eaShareholderSpan"],
+    ["seg-ea-growth-span", "eaGrowthSpan"]
+  ].forEach(([segId, stateKey]) => {
+    document.querySelectorAll(`#${segId} button`).forEach(btn => {
+      btn.addEventListener("click", () => {
+        const val = btn.dataset.val || "20";
+        STATE.stock[stateKey] = val;
+        renderEarningsAudit();
+        if (val === "40" || val === "all") ensureFullEarningsHistory();
+      });
     });
   });
   document.querySelectorAll("#seg-ea-filter button").forEach(btn => {
