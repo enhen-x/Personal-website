@@ -63,6 +63,7 @@ export const STATE = {
     eaDupontSpan: "20",
     eaDebtSpan: "20",
     eaShareholderSpan: "20",
+    eaShareholderMode: "cash_shares",
     eaGrowthSpan: "20",
     eaFilter: "issues",
     eaWatchlistOpen: false

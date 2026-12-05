@@ -399,25 +399,35 @@ function needsFullEarningsHistory() {
   return spans.some(v => v === "40" || v === "all");
 }
 
-async function ensureFullEarningsHistory() {
+async function ensureFullEarningsHistory(needFullKline = false) {
   const code = STATE.stock.code;
   if (!code) return;
-  if (STATE.stock.eaFullFinLoadedCode === code || STATE.stock.valAllLoadedCode === code) return;
+  const hasFullFin = STATE.stock.eaFullFinLoadedCode === code || STATE.stock.valAllLoadedCode === code;
+  const hasFullKline = STATE.stock.valAllLoadedCode === code;
+  const wantKline = needFullKline || STATE.stock.eaShareholderMode === "annual_return";
+  if (hasFullFin && (!wantKline || hasFullKline)) return;
   if (_eaFullFinLoadingCode === code) return;
   _eaFullFinLoadingCode = code;
 
   const descEl = document.getElementById("ea-header-desc");
-  if (descEl) descEl.textContent = "正在拉取全上市历史财报（最长覆盖 40 年）…";
+  if (descEl) descEl.textContent = wantKline ? "正在拉取全上市历史财报与行情（最长覆盖 40 年）…" : "正在拉取全上市历史财报（最长覆盖 40 年）…";
 
   try {
     const needShares = STATE.stock.shareData?.symbol?.thscode !== code || ((STATE.stock.shareData?.items?.length || 0) >= 200);
-    const [finAll, shareAll] = await Promise.all([
-      fetchFinancialsChecked(code, 160),
-      needShares ? fetchSharesSafe(code, 500) : Promise.resolve(STATE.stock.shareData)
+    const [finAll, shareAll, kAll] = await Promise.all([
+      hasFullFin ? Promise.resolve(STATE.stock.valFinData) : fetchFinancialsChecked(code, 160),
+      needShares ? fetchSharesSafe(code, 500) : Promise.resolve(STATE.stock.shareData),
+      (wantKline && !hasFullKline)
+        ? quantFetch(`/api/stocks/${encodeURIComponent(code)}/kline`, { adjust: "none", limit: 6000 })
+        : Promise.resolve(null)
     ]);
     if (STATE.stock.code !== code) return;
-    STATE.stock.valFinData = finAll;
+    if (finAll) STATE.stock.valFinData = finAll;
     if (shareAll) STATE.stock.shareData = shareAll;
+    if (kAll) {
+      STATE.stock.valKlineData = kAll;
+      STATE.stock.valAllLoadedCode = code;
+    }
     STATE.stock.eaFullFinLoadedCode = code;
     clearGlobalAlert();
     renderEarningsAudit();
@@ -451,7 +461,8 @@ async function loadStockDashboard(code) {
   try {
     const wantAll = STATE.stock.valWindow === "all";
     const wantFullEaFin = wantAll || needsFullEarningsHistory();
-    const valKlineLimit = wantAll ? 6000 : 1250;
+    const wantFullEaKline = wantAll || (STATE.stock.eaShareholderMode === "annual_return" && (STATE.stock.eaShareholderSpan === "40" || STATE.stock.eaShareholderSpan === "all"));
+    const valKlineLimit = wantFullEaKline ? 6000 : 1250;
     const needExtraValKline = !(STATE.stock.adjust === "none" && STATE.stock.klineLimit >= valKlineLimit);
     const hasFwdInMain = STATE.stock.adjust !== "none" && STATE.stock.klineLimit >= 250;
     const valFinLimit = wantFullEaFin ? 160 : Math.max(40, STATE.stock.stmtLimit);
@@ -495,7 +506,7 @@ async function loadStockDashboard(code) {
     STATE.stock.valFwdLoadedCode = clean;
     STATE.stock.valFinData = finData;
     STATE.stock.shareData = shareData;
-    STATE.stock.valAllLoadedCode = wantAll ? clean : "";
+    STATE.stock.valAllLoadedCode = wantFullEaKline ? clean : "";
     STATE.stock.eaFullFinLoadedCode = wantFullEaFin ? clean : "";
     if (STATE.stock.stmtLimit < valFinLimit) {
       STATE.stock.finData = {
@@ -927,6 +938,16 @@ function bindEvents() {
     btn.addEventListener("click", () => {
       STATE.stock.eaChartMode = btn.dataset.val || "capex_fcf";
       renderEarningsAudit();
+    });
+  });
+  document.querySelectorAll("#seg-ea-sh-mode button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.val === "annual_return" ? "annual_return" : "cash_shares";
+      STATE.stock.eaShareholderMode = mode;
+      renderEarningsAudit();
+      if (mode === "annual_return" && (STATE.stock.eaShareholderSpan === "40" || STATE.stock.eaShareholderSpan === "all")) {
+        ensureFullEarningsHistory(true);
+      }
     });
   });
   [

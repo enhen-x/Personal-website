@@ -525,6 +525,252 @@ export function buildEarningsAuditTimeline(finData, shareData = null) {
   };
 }
 
+function buildAnnualShareholderReturns(finData, shareData, klineUnadj, quarters) {
+  const adjEvents = finData?.adjustment_events || [];
+  const splitHelper = buildSplitMultiplierHelper(adjEvents);
+  const kItems = (klineUnadj?.items || [])
+    .filter(b => b && (b.date || b.trade_date) && numOrNull(b.close) > 0)
+    .map(b => ({ date: String(b.date || b.trade_date).slice(0, 10), close: Number(b.close) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const yearFirstBar = new Map();
+  const yearLastBar = new Map();
+  for (const b of kItems) {
+    const y = Number(b.date.slice(0, 4));
+    if (!Number.isFinite(y)) continue;
+    if (!yearFirstBar.has(y)) yearFirstBar.set(y, b);
+    yearLastBar.set(y, b);
+  }
+  const latestBarDate = kItems.length ? kItems[kItems.length - 1].date : "";
+
+  const incByYearQ4 = new Map();
+  const latestQByYear = new Map();
+  const yearQDivSum = new Map();
+  const yearQFcfSum = new Map();
+  for (const q of (quarters || [])) {
+    const y = q.fiscalYear;
+    if (!Number.isFinite(y)) continue;
+    const curLatest = latestQByYear.get(y);
+    if (!curLatest || q.qi > curLatest.qi) latestQByYear.set(y, q);
+    if (q.fiscalPeriod === "Q4") incByYearQ4.set(y, q);
+    if (q.qExactCommonDiv !== null && Number.isFinite(q.qExactCommonDiv)) {
+      yearQDivSum.set(y, (yearQDivSum.get(y) || 0) + q.qExactCommonDiv);
+    }
+    if (q.qFcf !== null && Number.isFinite(q.qFcf)) {
+      yearQFcfSum.set(y, (yearQFcfSum.get(y) || 0) + q.qFcf);
+    }
+  }
+
+  const rawIncYtdByYear = new Map();
+  const rawEpsYtdByYear = new Map();
+  for (const r of (finData?.income_statements || [])) {
+    const y = Number(r.fiscal_year);
+    const fp = String(r.fiscal_period || "").toUpperCase();
+    const np = numOrNull(r.parent_holder_net_profit);
+    const eps = numOrNull(r.basic_eps);
+    if (Number.isFinite(y) && fp === "Q4") {
+      if (np !== null) rawIncYtdByYear.set(y, np);
+      if (eps !== null) rawEpsYtdByYear.set(y, eps);
+    }
+  }
+
+  const eventsByYear = new Map();
+  for (const e of adjEvents) {
+    if (!e || !e.ex_date) continue;
+    const exDate = String(e.ex_date).slice(0, 10);
+    const dps = numOrNull(e.dividend_per_share);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(exDate) || !(dps > 0)) continue;
+    const y = Number(exDate.slice(0, 4));
+    if (!eventsByYear.has(y)) eventsByYear.set(y, []);
+    eventsByYear.get(y).push({ exDate, dps });
+  }
+
+  // Strictly build annual share timeline from real shareData records only (never NP/EPS noisy estimates)
+  const realShareRows = (Array.isArray(shareData?.items) ? shareData.items : [])
+    .map(it => ({
+      date: String(it.change_date || it.announce_date || "").slice(0, 10),
+      shares: numOrNull(it.total_shares),
+      reason: String(it.change_reason || "")
+    }))
+    .filter(it => /^\d{4}-\d{2}-\d{2}$/.test(it.date) && it.shares > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const getShareRowAsOf = (dateStr) => {
+    let hit = null;
+    for (let i = 0; i < realShareRows.length; i++) {
+      if (realShareRows[i].date <= dateStr) hit = realShareRows[i];
+      else break;
+    }
+    return hit;
+  };
+
+  const yearSet = new Set();
+  for (const y of latestQByYear.keys()) yearSet.add(y);
+  for (const y of yearLastBar.keys()) yearSet.add(y);
+  for (const y of eventsByYear.keys()) yearSet.add(y);
+  const years = Array.from(yearSet).filter(y => y >= 1990).sort((a, b) => a - b);
+  if (!years.length) return [];
+
+  const maxDataYear = Math.max(
+    latestQByYear.size ? Math.max(...latestQByYear.keys()) : 0,
+    yearLastBar.size ? Math.max(...yearLastBar.keys()) : 0
+  );
+  const latestQ = quarters && quarters.length ? quarters[quarters.length - 1] : null;
+  const refNowDate = latestBarDate || latestQ?.periodEnd || `${maxDataYear}-12-31`;
+  const multNow = splitHelper.getMultAt(refNowDate) || 1;
+
+  const out = [];
+  for (const y of years) {
+    if (y > maxDataYear) continue;
+    const bar = yearLastBar.get(y) || null;
+    const prevBar = yearLastBar.get(y - 1) || null;
+    const firstBar = yearFirstBar.get(y) || null;
+    const qLast = latestQByYear.get(y) || null;
+    const isYtd = y === maxDataYear && (
+      (bar && Number(bar.date.slice(5, 7)) < 12) ||
+      (qLast && qLast.fiscalPeriod !== "Q4")
+    );
+    const refDate = bar ? bar.date : (qLast?.periodEnd || `${y}-12-31`);
+    const multAtYearEnd = splitHelper.getMultAt(refDate) || 1;
+
+    const evs = eventsByYear.get(y) || [];
+    let adjDpsYear = 0;
+    let fwdDpsYear = 0;
+    let divCashFromEvs = 0;
+    let hasEvShares = false;
+    for (const ev of evs) {
+      const mBefore = splitHelper.getMultBefore(ev.exDate) || 1;
+      const toYearEndFactor = mBefore > 0 ? (multAtYearEnd / mBefore) : 1;
+      adjDpsYear += ev.dps / (toYearEndFactor > 0 ? toYearEndFactor : 1);
+      const toNowFactor = mBefore > 0 ? (multNow / mBefore) : 1;
+      fwdDpsYear += ev.dps / (toNowFactor > 0 ? toNowFactor : 1);
+      const shAtEx = resolveTotalSharesAsOf(ev.exDate, shareData, null, finData?.symbol);
+      if (shAtEx && shAtEx > 0) {
+        divCashFromEvs += ev.dps * shAtEx;
+        hasEvShares = true;
+      }
+    }
+    const divCashYear = hasEvShares
+      ? divCashFromEvs
+      : (evs.length === 0 ? 0 : (yearQDivSum.get(y) ?? null));
+
+    const divYieldPct = (bar && bar.close > 0)
+      ? clamp((adjDpsYear / bar.close) * 100, 0, 50)
+      : null;
+
+    // Strict calendar-year net buyback / dilution yield using (y-1)-12-31 -> refDate
+    let buybackYieldPct = null;
+    let buybackNote = "";
+    const curShRow = getShareRowAsOf(refDate);
+    const prevShRow = getShareRowAsOf(`${y - 1}-12-31`);
+    if (curShRow && prevShRow && prevShRow.shares > 0) {
+      if (curShRow.date === prevShRow.date) {
+        buybackYieldPct = 0;
+      } else {
+        const prevEndDate = `${y - 1}-12-31`;
+        const bPrev = splitHelper.getBonusMultAt(prevEndDate) || 1;
+        const bCurr = splitHelper.getBonusMultAt(refDate) || 1;
+        let bonusFactor = bPrev > 0 ? (bCurr / bPrev) : 1;
+        const between = realShareRows.filter(r => r.date > prevEndDate && r.date <= refDate);
+        const reasons = [];
+        for (const r of between) {
+          if (r.reason && r.reason !== "定期报告" && !reasons.includes(r.reason)) reasons.push(r.reason);
+        }
+        // Fallback: if share change reason explicitly says pure bonus split while adjustment_events missed it
+        if (bonusFactor <= 1.0001 && between.length) {
+          let prevS = prevShRow.shares;
+          for (const r of between) {
+            if (/送股|转增/.test(r.reason) && !/增发|配股|回购|激励|转债/.test(r.reason)) {
+              const step = r.shares / prevS;
+              if (step >= 1.05 && step <= 10) bonusFactor *= step;
+            }
+            prevS = r.shares;
+          }
+        }
+        const adjPrev = prevShRow.shares * bonusFactor;
+        const rawBb = adjPrev > 0 ? ((adjPrev - curShRow.shares) / adjPrev) * 100 : 0;
+        buybackYieldPct = Math.abs(rawBb) < 0.05 ? 0 : clamp(rawBb, -35, 25);
+        buybackNote = reasons.slice(0, 2).join("/");
+      }
+    }
+
+    const shareholderYieldPct = divYieldPct !== null
+      ? (divYieldPct + (buybackYieldPct ?? 0))
+      : null;
+
+    let annualTsrPct = null;
+    const baseBar = prevBar || (firstBar && bar && firstBar.date < bar.date ? firstBar : null);
+    if (bar && baseBar && bar.close > 0 && baseBar.close > 0) {
+      const mCurr = splitHelper.getMultAt(bar.date) || 1;
+      const mBase = splitHelper.getMultAt(baseBar.date) || 1;
+      const splitRatio = mBase > 0 ? (mCurr / mBase) : 1;
+      const baseAdj = baseBar.close / (splitRatio > 0 ? splitRatio : 1);
+      if (baseAdj > 0) {
+        annualTsrPct = clamp(((bar.close + adjDpsYear - baseAdj) / baseAdj) * 100, -95, 500);
+      }
+    }
+
+    const annualNp = rawIncYtdByYear.get(y) ?? incByYearQ4.get(y)?.ttmParentNp ?? qLast?.ttmParentNp ?? null;
+    const annualFcf = incByYearQ4.get(y)?.ttmFcf ?? qLast?.ttmFcf ?? (yearQFcfSum.has(y) ? yearQFcfSum.get(y) : null);
+    const yearEndEquity = incByYearQ4.get(y)?.equity ?? qLast?.equity ?? null;
+
+    // Forward-adjusted per-share metrics (normalized to latest share split basis so all years are apples-to-apples)
+    const toNowFromYearEnd = multAtYearEnd > 0 ? (multNow / multAtYearEnd) : 1;
+    const shYearEnd = curShRow?.shares ?? resolveTotalSharesAsOf(refDate, shareData, null, finData?.symbol);
+    let fwdEpsYear = null;
+    if (annualNp !== null && shYearEnd > 0 && toNowFromYearEnd > 0) {
+      fwdEpsYear = (annualNp / shYearEnd) / toNowFromYearEnd;
+    } else if (rawEpsYtdByYear.has(y) && toNowFromYearEnd > 0) {
+      fwdEpsYear = rawEpsYtdByYear.get(y) / toNowFromYearEnd;
+    }
+    const fwdFcfPerShare = (annualFcf !== null && shYearEnd > 0 && toNowFromYearEnd > 0)
+      ? ((annualFcf / shYearEnd) / toNowFromYearEnd)
+      : null;
+    const fwdBvpsYear = (yearEndEquity !== null && shYearEnd > 0 && toNowFromYearEnd > 0)
+      ? ((yearEndEquity / shYearEnd) / toNowFromYearEnd)
+      : null;
+    const fwdRetainedEps = (fwdEpsYear !== null) ? (fwdEpsYear - fwdDpsYear) : null;
+
+    const payoutPct = (fwdEpsYear !== null && fwdEpsYear > 1e-4)
+      ? clamp((fwdDpsYear / fwdEpsYear) * 100, 0, 300)
+      : ((divCashYear !== null && annualNp > 1e6) ? clamp((divCashYear / annualNp) * 100, 0, 300) : null);
+
+    if (fwdEpsYear === null && !(fwdDpsYear > 0) && divYieldPct === null) continue;
+    out.push({
+      year: y,
+      label: isYtd ? `${y}*` : String(y),
+      isYtd,
+      endDate: refDate,
+      endClose: bar?.close ?? null,
+      adjDpsYear,
+      fwdDpsYear,
+      fwdEpsYear,
+      fwdRetainedEps,
+      fwdFcfPerShare,
+      fwdBvpsYear,
+      divCashYear,
+      divYieldPct,
+      buybackYieldPct,
+      buybackNote,
+      shareholderYieldPct,
+      annualTsrPct,
+      annualNp,
+      payoutPct
+    });
+  }
+  for (let i = 0; i < out.length; i++) {
+    const cur = out[i];
+    const prev = i > 0 && out[i - 1].year === cur.year - 1 ? out[i - 1] : null;
+    cur.epsYoYPct = (prev && prev.fwdEpsYear !== null && Math.abs(prev.fwdEpsYear) > 1e-4 && cur.fwdEpsYear !== null)
+      ? ((cur.fwdEpsYear - prev.fwdEpsYear) / Math.abs(prev.fwdEpsYear)) * 100
+      : null;
+    cur.intrinsicRoePct = (prev && prev.fwdBvpsYear > 1e-4 && cur.fwdBvpsYear !== null)
+      ? clamp((((cur.fwdBvpsYear - prev.fwdBvpsYear) + cur.fwdDpsYear) / prev.fwdBvpsYear) * 100, -100, 150)
+      : null;
+  }
+  return out;
+}
+
 /**
  * Pure audit engine for a selected quarter (defaults to latest).
  * Returns KPI summary, waterfall bridge items, 8-quarter trend points, and sorted red/yellow/clue/green checks.
@@ -1768,6 +2014,7 @@ export function analyzeEarningsReport(finData, shareData = null, opts = {}) {
     };
   });
   const trend8 = trendAll.slice(-8);
+  const annualReturns = buildAnnualShareholderReturns(finData, shareData, opts.klineData || null, quarters);
 
   return {
     ready: true,
@@ -1805,6 +2052,7 @@ export function analyzeEarningsReport(finData, shareData = null, opts = {}) {
     waterfall,
     trend8,
     trendAll,
+    annualReturns,
     checks
   };
 }
@@ -3333,12 +3581,207 @@ function renderTrendSvg(report, chartMode, span = 8, domIds = null) {
   }
 }
 
+function renderAnnualReturnSvg(report, span = "20", domIds = null) {
+  const wrap = document.getElementById(domIds?.wrapId || "ea-sh-wrap");
+  const svg = document.getElementById(domIds?.svgId || "ea-sh-svg");
+  const tt = document.getElementById(domIds?.ttId || "ea-sh-tooltip");
+  const legendEl = document.getElementById(domIds?.legendId || "ea-sh-legend");
+  if (!wrap || !svg) return;
+  if (tt) tt.style.display = "none";
+
+  const isFin = report.isFinancial;
+  const allYears = (report.annualReturns || []).filter(p => p.fwdEpsYear !== null || p.fwdDpsYear > 0);
+  const spanMap = { "8": 3, "20": 5, "40": 10 };
+  const maxYears = span === "all" ? allYears.length : (spanMap[String(span)] || 5);
+  const pts = (span === "all" || maxYears >= allYears.length)
+    ? allYears
+    : allYears.slice(-Math.max(1, maxYears));
+
+  const w = Math.max(300, wrap.clientWidth || 540);
+  const h = 250;
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+
+  if (!pts.length) {
+    svg.innerHTML = `<text x="${w / 2}" y="${h / 2}" text-anchor="middle" fill="#6B7280" font-size="12">暂无历年每股收益与分红数据</text>`;
+    return;
+  }
+
+  const hasFcf = !isFin && pts.some(p => p.fwdFcfPerShare !== null && Number.isFinite(p.fwdFcfPerShare));
+  const hasPayout = pts.some(p => p.payoutPct !== null && Number.isFinite(p.payoutPct));
+  if (legendEl) {
+    legendEl.innerHTML =
+      `<span class="legend-item"><span class="legend-swatch" style="background:rgba(15,118,110,0.82);"></span><span>每股分红DPS(左·元)</span></span>` +
+      `<span class="legend-item"><span class="legend-swatch" style="background:rgba(15,118,110,0.24);"></span><span>每股留存(合计=EPS)</span></span>` +
+      (hasFcf ? `<span class="legend-item"><span class="legend-line" style="background:#4F46E5;height:2px;"></span><span>每股FCF(左·元)</span></span>` : "") +
+      (hasPayout ? `<span class="legend-item"><span class="legend-line" style="border-top:2px dashed #D97706;height:0;width:12px;background:transparent;"></span><span>派息率(右·%)</span></span>` : "");
+  }
+
+  const pad = { l: 48, r: 44, t: 18, b: 36 };
+  const plotW = Math.max(120, w - pad.l - pad.r);
+  const plotH = Math.max(90, h - pad.t - pad.b);
+  const slotW = plotW / pts.length;
+
+  const leftVals = [0];
+  const rightVals = [];
+  for (const p of pts) {
+    if (p.fwdEpsYear !== null && Number.isFinite(p.fwdEpsYear)) leftVals.push(p.fwdEpsYear);
+    if (p.fwdDpsYear > 0) leftVals.push(p.fwdDpsYear);
+    if (hasFcf && p.fwdFcfPerShare !== null && Number.isFinite(p.fwdFcfPerShare)) leftVals.push(p.fwdFcfPerShare);
+    if (p.payoutPct !== null && Number.isFinite(p.payoutPct)) rightVals.push(clamp(p.payoutPct, 0, 150));
+  }
+
+  let lMin = Math.min(...leftVals, 0);
+  let lMax = Math.max(...leftVals, 0.5);
+  const lSpanRaw = Math.max(0.2, lMax - lMin);
+  lMax += lSpanRaw * 0.16;
+  if (lMin < 0) lMin -= lSpanRaw * 0.16;
+
+  const rMin = 0;
+  const rPeak = rightVals.length ? Math.max(60, ...rightVals) : 100;
+  const rMax = Math.max(100, Math.min(160, Math.ceil((rPeak * 1.1) / 20) * 20));
+
+  const toLY = (v) => pad.t + plotH - ((v - lMin) / Math.max(1e-4, lMax - lMin)) * plotH;
+  const toRY = (v) => pad.t + plotH - ((clamp(v, 0, rMax) - rMin) / Math.max(1, rMax - rMin)) * plotH;
+
+  const fmtPerShareTick = (v) => {
+    const abs = Math.abs(v);
+    if (abs >= 10) return v.toFixed(0);
+    if (abs >= 1) return v.toFixed(1);
+    return v.toFixed(2);
+  };
+
+  const parts = [];
+  parts.push(`<rect x="${pad.l}" y="${pad.t}" width="${plotW}" height="${plotH}" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />`);
+  for (let i = 0; i <= 4; i++) {
+    const lv = lMin + ((lMax - lMin) * i) / 4;
+    const py = toLY(lv);
+    parts.push(`<line x1="${pad.l}" y1="${py.toFixed(1)}" x2="${pad.l + plotW}" y2="${py.toFixed(1)}" stroke="#F3F4F6" stroke-width="1" />`);
+    parts.push(`<text x="${pad.l - 5}" y="${(py + 3.5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#0F766E" font-family="JetBrains Mono, monospace">¥${fmtPerShareTick(lv)}</text>`);
+    if (hasPayout) {
+      const rv = rMin + ((rMax - rMin) * i) / 4;
+      parts.push(`<text x="${pad.l + plotW + 5}" y="${(py + 3.5).toFixed(1)}" text-anchor="start" font-size="9" fill="#D97706" font-family="JetBrains Mono, monospace">${rv.toFixed(0)}%</text>`);
+    }
+  }
+
+  const maxLabels = Math.max(5, Math.min(10, Math.floor(plotW / 44)));
+  const step = pts.length > maxLabels ? Math.ceil(pts.length / maxLabels) : 1;
+  pts.forEach((p, idx) => {
+    const cx = pad.l + (idx + 0.5) * slotW;
+    const showLbl = idx === pts.length - 1 || (idx % step === 0 && (pts.length - 1 - idx) * slotW >= 34);
+    if (showLbl) {
+      parts.push(`<text x="${cx.toFixed(1)}" y="${(pad.t + plotH + 16).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#4B5563" font-family="JetBrains Mono, monospace">${esc(p.label)}</text>`);
+    }
+  });
+
+  const zeroLY = toLY(0);
+  parts.push(`<line x1="${pad.l}" y1="${zeroLY.toFixed(1)}" x2="${pad.l + plotW}" y2="${zeroLY.toFixed(1)}" stroke="#9CA3AF" stroke-width="1" />`);
+
+  const bw = clamp(slotW * 0.52, 4, 28);
+  const fcfLinePts = [];
+  const payoutLinePts = [];
+
+  pts.forEach((p, idx) => {
+    const cx = pad.l + (idx + 0.5) * slotW;
+    const eps = p.fwdEpsYear;
+    const dps = Math.max(0, p.fwdDpsYear || 0);
+
+    if (eps !== null && Number.isFinite(eps)) {
+      if (eps >= 0) {
+        const divPart = Math.min(dps, eps);
+        const retainedPart = Math.max(0, eps - dps);
+        const overDivPart = Math.max(0, dps - eps);
+        if (divPart > 1e-4) {
+          const yT = toLY(divPart);
+          parts.push(`<rect x="${(cx - bw / 2).toFixed(1)}" y="${yT.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, zeroLY - yT).toFixed(1)}" rx="1.5" fill="rgba(15,118,110,0.82)" />`);
+        }
+        if (retainedPart > 1e-4) {
+          const yT = toLY(eps);
+          const yB = toLY(divPart);
+          parts.push(`<rect x="${(cx - bw / 2).toFixed(1)}" y="${yT.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, yB - yT).toFixed(1)}" rx="1.5" fill="rgba(15,118,110,0.24)" />`);
+        }
+        if (overDivPart > 1e-4) {
+          const yT = toLY(dps);
+          const yB = toLY(eps);
+          parts.push(`<rect x="${(cx - bw / 2).toFixed(1)}" y="${yT.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, yB - yT).toFixed(1)}" rx="1.5" fill="rgba(217,119,6,0.72)" />`);
+        }
+      } else {
+        const yB = toLY(eps);
+        parts.push(`<rect x="${(cx - bw / 2).toFixed(1)}" y="${zeroLY.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, yB - zeroLY).toFixed(1)}" rx="1.5" fill="rgba(220,38,38,0.62)" />`);
+        if (dps > 1e-4) {
+          const yT = toLY(dps);
+          parts.push(`<rect x="${(cx - bw / 2).toFixed(1)}" y="${yT.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, zeroLY - yT).toFixed(1)}" rx="1.5" fill="rgba(217,119,6,0.72)" />`);
+        }
+      }
+    } else if (dps > 1e-4) {
+      const yT = toLY(dps);
+      parts.push(`<rect x="${(cx - bw / 2).toFixed(1)}" y="${yT.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1.5, zeroLY - yT).toFixed(1)}" rx="1.5" fill="rgba(15,118,110,0.82)" />`);
+    }
+
+    if (hasFcf && p.fwdFcfPerShare !== null && Number.isFinite(p.fwdFcfPerShare)) {
+      fcfLinePts.push({ cx, cy: toLY(p.fwdFcfPerShare) });
+    }
+    if (hasPayout && p.payoutPct !== null && Number.isFinite(p.payoutPct)) {
+      payoutLinePts.push({ cx, cy: toRY(p.payoutPct) });
+    }
+  });
+
+  if (payoutLinePts.length >= 2) {
+    parts.push(`<polyline fill="none" stroke="#D97706" stroke-width="1.6" stroke-dasharray="3 2" points="${payoutLinePts.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
+  }
+  for (const s of payoutLinePts) {
+    parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${pts.length > 15 ? "1.9" : "2.6"}" fill="#D97706" stroke="#FFFFFF" stroke-width="1" />`);
+  }
+
+  if (fcfLinePts.length >= 2) {
+    parts.push(`<polyline fill="none" stroke="#4F46E5" stroke-width="1.9" points="${fcfLinePts.map(s => `${s.cx.toFixed(1)},${s.cy.toFixed(1)}`).join(" ")}" />`);
+  }
+  for (const s of fcfLinePts) {
+    parts.push(`<circle cx="${s.cx.toFixed(1)}" cy="${s.cy.toFixed(1)}" r="${pts.length > 15 ? "2.1" : "2.9"}" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1" />`);
+  }
+
+  parts.push(`<text x="${pad.l + 4}" y="${pad.t + 11}" font-size="8.8" fill="#9CA3AF" font-family="Noto Sans SC, sans-serif">前复权口径(元/股)</text>`);
+  pts.forEach((p, idx) => {
+    parts.push(`<rect class="ea-hover-col" data-ar-idx="${idx}" x="${(pad.l + idx * slotW).toFixed(1)}" y="${pad.t}" width="${slotW.toFixed(1)}" height="${plotH}" fill="transparent" />`);
+  });
+  svg.innerHTML = parts.join("");
+
+  if (tt) {
+    svg.querySelectorAll(".ea-hover-col[data-ar-idx]").forEach(el => {
+      const idx = Number(el.dataset.arIdx);
+      const p = pts[idx];
+      el.addEventListener("mouseenter", () => {
+        const epsColor = (p.fwdEpsYear ?? 0) >= 0 ? "#6EE7B7" : "#FCA5A5";
+        const epsYoYStr = p.epsYoYPct !== null ? ` (${fmtPct(p.epsYoYPct, 1, true)})` : "";
+        const bbTag = p.buybackYieldPct === null
+          ? "--"
+          : `${p.buybackYieldPct > 0 ? "+" : ""}${p.buybackYieldPct.toFixed(2)}%${p.buybackNote ? ` (${p.buybackNote})` : ""}`;
+        tt.innerHTML = `
+          <div class="tt-date">${esc(p.year)}年${p.isYtd ? " (TTM口径)" : ""} · 前复权每股回报</div>
+          <div class="tt-row"><span class="tt-lbl">每股净收益 (EPS)</span><span class="tt-val" style="color:${epsColor};">${p.fwdEpsYear != null ? "¥" + p.fwdEpsYear.toFixed(2) : "--"}${esc(epsYoYStr)}</span></div>
+          <div class="tt-row"><span class="tt-lbl">每股分红 (DPS) / 派息率</span><span class="tt-val" style="color:#FBBF24;">¥${p.fwdDpsYear.toFixed(2)} / ${p.payoutPct != null ? p.payoutPct.toFixed(0) + "%" : "--"}</span></div>
+          <div class="tt-row"><span class="tt-lbl">每股留存收益 (EPS−DPS)</span><span class="tt-val">${p.fwdRetainedEps != null ? "¥" + p.fwdRetainedEps.toFixed(2) : "--"}</span></div>
+          ${!isFin ? `<div class="tt-row"><span class="tt-lbl">每股自由现金流 (FCF/股)</span><span class="tt-val" style="color:#A5B4FC;">${p.fwdFcfPerShare != null ? "¥" + p.fwdFcfPerShare.toFixed(2) : "--"}</span></div>` : ""}
+          <div class="tt-row"><span class="tt-lbl">每股净资产 / 账面含息回报</span><span class="tt-val">${p.fwdBvpsYear != null ? "¥" + p.fwdBvpsYear.toFixed(2) : "--"} / ${p.intrinsicRoePct != null ? fmtPct(p.intrinsicRoePct, 1, true) : "--"}</span></div>
+          <div class="tt-row"><span class="tt-lbl">参考：当年股息率 / 净回购</span><span class="tt-val">${p.divYieldPct != null ? p.divYieldPct.toFixed(2) + "%" : "--"} / ${esc(bbTag)}</span></div>
+        `;
+        tt.style.display = "block";
+        const cx = pad.l + (idx + 0.5) * slotW;
+        const tw = Math.min(tt.offsetWidth || 255, w - 12);
+        const tx = clamp(cx + 12 + tw > w ? cx - tw - 12 : cx + 12, 6, Math.max(6, w - tw - 6));
+        tt.style.left = `${tx}px`;
+        tt.style.top = `${Math.max(6, pad.t + 6)}px`;
+      });
+      el.addEventListener("mouseleave", () => { tt.style.display = "none"; });
+    });
+  }
+}
+
 // ==================== Chart Help Popover ====================
 
-let _eaHelpCtx = { isFinancial: false, chartMode: "capex_fcf" };
+let _eaHelpCtx = { isFinancial: false, chartMode: "capex_fcf", shMode: "cash_shares" };
 let _eaHelpBound = false;
 
-function getChartHelpSpec(key, isFin, chartMode) {
+function getChartHelpSpec(key, isFin, chartMode, shMode = "cash_shares") {
   if (key === "waterfall") {
     return isFin
       ? {
@@ -3477,6 +3920,17 @@ function getChartHelpSpec(key, isFin, chartMode) {
         };
   }
   if (key === "shareholder") {
+    if (shMode === "annual_return") {
+      return {
+        title: "股东历年回报（前复权每股收益 EPS / 分红 DPS / FCF）",
+        what: "剔除股价估值波动，按统一前复权股本看每年每一股赚了多少钱(EPS)、分给股东多少(DPS)、留存再投资多少，并对照每股 FCF 与派息率。",
+        terms: "EPS = 每股分红(DPS) + 每股留存收益；前复权口径已剥离送转拆股，自然体现回购增厚与增发稀释。",
+        conclusions: [
+          "EPS 柱子年年拔高且深绿分红层变厚、每股 FCF 紧跟或高于 EPS → 顶级真复利印钞机。",
+          "利润总额在涨但前复权 EPS 停滞 → 频繁增发稀释吃掉了每股价值；若橙色超额分红或 FCF 远低于 EPS，警惕吃老本。"
+        ]
+      };
+    }
     return {
       title: "股东回报、真分红与股本变化",
       what: `对比 ${isFin ? "TTM 归母净利" : "TTM FCF"} 与 TTM 现金分红，并叠加剔除送转后的还原股本指数。`,
@@ -3517,7 +3971,7 @@ function initEarningsHelpPopovers() {
 
   const showPop = (badge) => {
     const key = badge.dataset.eaHelp || "";
-    const spec = getChartHelpSpec(key, _eaHelpCtx.isFinancial, _eaHelpCtx.chartMode);
+    const spec = getChartHelpSpec(key, _eaHelpCtx.isFinancial, _eaHelpCtx.chartMode, _eaHelpCtx.shMode);
     pop.innerHTML = `
       <div class="ehp-title">${esc(spec.title)}</div>
       <div class="ehp-sec"><strong>看什么：</strong>${esc(spec.what)}</div>
@@ -3561,7 +4015,8 @@ export function renderEarningsAudit() {
   if (!summaryEl || !kpiGrid || !tbody) return;
 
   const report = analyzeEarningsReport(finData, shareData, {
-    periodLabel: STATE.stock.eaPeriod || ""
+    periodLabel: STATE.stock.eaPeriod || "",
+    klineData: STATE.stock.valKlineData || STATE.stock.klineData || null
   });
 
   if (!report.ready) {
@@ -3731,7 +4186,8 @@ export function renderEarningsAudit() {
     b.classList.toggle("active", b.dataset.val === chartMode);
   });
 
-  _eaHelpCtx = { isFinancial: report.isFinancial, chartMode };
+  const shMode = STATE.stock.eaShareholderMode === "annual_return" ? "annual_return" : "cash_shares";
+  _eaHelpCtx = { isFinancial: report.isFinancial, chartMode, shMode };
   initEarningsHelpPopovers();
 
   const wcSpan = resolveSpan(STATE.stock.eaWcSpan, "20");
@@ -3765,9 +4221,26 @@ export function renderEarningsAudit() {
   const shSpan = resolveSpan(STATE.stock.eaShareholderSpan, "20");
   const shTitleEl = document.getElementById("ea-sh-title");
   if (shTitleEl) {
-    shTitleEl.textContent = `${spanPrefix(shSpan)}股东回报与股本`;
+    if (shMode === "annual_return") {
+      const totalYrs = (report.annualReturns || []).filter(p => p.fwdEpsYear !== null || p.fwdDpsYear > 0).length;
+      const yrMap = { "8": 3, "20": 5, "40": 10 };
+      const shownYrs = shSpan === "all" ? totalYrs : Math.min(yrMap[shSpan] || 5, totalYrs || (yrMap[shSpan] || 5));
+      shTitleEl.textContent = shSpan === "all" ? `全期 ${shownYrs} 年股东历年回报` : `近 ${shownYrs} 年股东历年回报`;
+    } else {
+      shTitleEl.textContent = `${spanPrefix(shSpan)}股东回报与股本`;
+    }
   }
-  syncSpanSeg("seg-ea-sh-span", shSpan);
+  const shSpanLabels = shMode === "annual_return"
+    ? { "8": "3年", "20": "5年", "40": "10年", "all": "全期" }
+    : { "8": "8季", "20": "20季", "40": "40季", "all": "全期" };
+  document.querySelectorAll("#seg-ea-sh-span button").forEach(b => {
+    const v = b.dataset.val;
+    if (shSpanLabels[v]) b.textContent = shSpanLabels[v];
+    b.classList.toggle("active", v === String(shSpan));
+  });
+  document.querySelectorAll("#seg-ea-sh-mode button").forEach(b => {
+    b.classList.toggle("active", b.dataset.val === shMode);
+  });
 
   const growthSpan = resolveSpan(STATE.stock.eaGrowthSpan, "20");
   const growthTitleEl = document.getElementById("ea-growth-title");
@@ -3806,12 +4279,21 @@ export function renderEarningsAudit() {
     ttId: "ea-debt-tooltip",
     legendId: "ea-debt-legend"
   });
-  renderTrendSvg(report, "shareholder", shSpan, {
-    wrapId: "ea-sh-wrap",
-    svgId: "ea-sh-svg",
-    ttId: "ea-sh-tooltip",
-    legendId: "ea-sh-legend"
-  });
+  if (shMode === "annual_return") {
+    renderAnnualReturnSvg(report, shSpan, {
+      wrapId: "ea-sh-wrap",
+      svgId: "ea-sh-svg",
+      ttId: "ea-sh-tooltip",
+      legendId: "ea-sh-legend"
+    });
+  } else {
+    renderTrendSvg(report, "shareholder", shSpan, {
+      wrapId: "ea-sh-wrap",
+      svgId: "ea-sh-svg",
+      ttId: "ea-sh-tooltip",
+      legendId: "ea-sh-legend"
+    });
+  }
   renderTrendSvg(report, "growth_leverage", growthSpan, {
     wrapId: "ea-growth-wrap",
     svgId: "ea-growth-svg",
