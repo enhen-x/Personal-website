@@ -1522,8 +1522,13 @@ export async function runSnapshotScan(forceFresh = false) {
     }
 
     let cursor = 0;
+    let paused = false;
     const workers = Array.from({ length: Math.min(3, offsets.length) }, async () => {
       while (cursor < offsets.length) {
+        if (STATE.activeTab !== "inspect") {
+          paused = true;
+          return;
+        }
         const off = offsets[cursor++];
         const res = await quantFetch("/api/screener", { ...baseParams, offset: off }, { fresh: forceFresh });
         if (Array.isArray(res?.items)) allRows.push(...res.items);
@@ -1531,6 +1536,14 @@ export async function runSnapshotScan(forceFresh = false) {
       }
     });
     if (workers.length) await Promise.all(workers);
+
+    if (paused) {
+      if (statusEl) {
+        statusEl.style.color = "var(--ink-muted)";
+        statusEl.textContent = `已暂停（切离页面，已扫 ${fmtInt(allRows.length)} / ${fmtInt(total)}，可重新扫描）`;
+      }
+      return;
+    }
 
     const today = new Date().toISOString().slice(0, 10);
     const audited = auditSnapshotRows(allRows, {
@@ -1673,14 +1686,18 @@ export async function loadInspectData(forceFresh = false) {
     renderOverview(overview);
     STATE.inspectLoaded = true;
 
-    if (forceFresh || !SNAP.loaded) {
-      runSnapshotScan(forceFresh);
+    if (!SNAP.loaded) {
+      const statusEl = document.getElementById("snap-scan-status");
+      if (statusEl) {
+        statusEl.style.color = "var(--ink-muted)";
+        statusEl.textContent = "按需扫描（点击右侧按钮扫描全库 5,500+ 只快照）";
+      }
     }
 
     if (!STATE.screenerLoaded && !window.__SCR_PREFETCHED__) {
       window.__SCR_PREFETCHED__ = true;
       setTimeout(() => {
-        if (!STATE.screenerLoaded) {
+        if (!STATE.screenerLoaded && STATE.activeTab === "inspect") {
           quantFetch("/api/screener", {
             sort_by: "avg_turnover_20d",
             sort_dir: "desc",
@@ -1688,7 +1705,7 @@ export async function loadInspectData(forceFresh = false) {
             offset: 0
           }).catch(() => {});
         }
-      }, 150);
+      }, 300);
     }
   } catch (err) {
     showGlobalAlert(err);
