@@ -1,6 +1,6 @@
 import { esc, fmtNum, fmtPct, fmtMoneyShort, clamp, downloadCsv } from "./utils.js";
 import { STATE, initPersistedLists, saveWatchlist, saveCompareList } from "./state.js";
-import { quantFetch, fetchFinancialsChecked, fetchSharesSafe, showGlobalAlert, clearGlobalAlert } from "./api.js";
+import { quantFetch, fetchFinancialsChecked, fetchSharesSafe, fetchStockBundle, unpackBundleKline, showGlobalAlert, clearGlobalAlert } from "./api.js";
 import { renderHealthAndStatus, renderOverview, runSnapshotScan, runStockProbe, exportInspectReportCsv, loadInspectData } from "./inspect.js";
 import {
   setScreenerHandlers,
@@ -296,6 +296,17 @@ function renderStockKPIs() {
 
 async function loadStockKlineOnly() {
   const code = STATE.stock.code;
+  const bundle = STATE.stock.bundleCode === code ? STATE.stock.bundleRaw : null;
+  const bRows = Array.isArray(bundle?.kline_rows) ? bundle.kline_rows : null;
+  if (bRows && (bRows.length >= STATE.stock.klineLimit || bRows.length < (bundle._requestedKlineLimit || 0))) {
+    const kData = unpackBundleKline(bundle, STATE.stock.adjust, STATE.stock.klineLimit);
+    clearGlobalAlert();
+    STATE.stock.klineData = kData;
+    renderStockKPIs();
+    renderStockKlineCharts();
+    return;
+  }
+
   document.getElementById("chart-stk-price").innerHTML = `<div class="chart-empty">加载 ${esc(code)} 日 K 线中…</div>`;
   document.getElementById("chart-stk-vol").innerHTML = `<div class="chart-empty">加载成交量中…</div>`;
 
@@ -304,6 +315,7 @@ async function loadStockKlineOnly() {
       adjust: STATE.stock.adjust,
       limit: STATE.stock.klineLimit
     });
+    if (STATE.stock.code !== code) return;
     clearGlobalAlert();
     STATE.stock.klineData = kData;
     let shouldReval = false;
@@ -360,12 +372,26 @@ async function loadFullHistoryValuation() {
   if (box) box.innerHTML = `<div class="chart-empty">正在载入全历史估值分位带…</div>`;
 
   try {
-    const needShares = STATE.stock.shareData?.symbol?.thscode !== code || ((STATE.stock.shareData?.items?.length || 0) >= 200);
-    const [kAll, finAll, shareAll] = await Promise.all([
-      quantFetch(`/api/stocks/${encodeURIComponent(code)}/kline`, { adjust: "none", limit: 6000 }),
-      fetchFinancialsChecked(code, 160),
-      needShares ? fetchSharesSafe(code, 500) : Promise.resolve(STATE.stock.shareData)
-    ]);
+    let kAll = null;
+    let finAll = null;
+    let shareAll = STATE.stock.shareData;
+    try {
+      const bundle = await fetchStockBundle(code, { klineLimit: 6000, finLimit: 160, sharesLimit: 500 });
+      if (STATE.stock.code !== code) return;
+      STATE.stock.bundleRaw = bundle;
+      STATE.stock.bundleCode = code;
+      kAll = unpackBundleKline(bundle, "none", 6000);
+      finAll = bundle.financials;
+      shareAll = bundle.shares || shareAll;
+    } catch (bundleErr) {
+      if (bundleErr?.status !== 404 && bundleErr?.status !== 400) throw bundleErr;
+      const needShares = STATE.stock.shareData?.symbol?.thscode !== code || ((STATE.stock.shareData?.items?.length || 0) >= 200);
+      [kAll, finAll, shareAll] = await Promise.all([
+        quantFetch(`/api/stocks/${encodeURIComponent(code)}/kline`, { adjust: "none", limit: 6000 }),
+        fetchFinancialsChecked(code, 160),
+        needShares ? fetchSharesSafe(code, 500) : Promise.resolve(STATE.stock.shareData)
+      ]);
+    }
     if (STATE.stock.code !== code) return;
     STATE.stock.valKlineData = kAll;
     STATE.stock.valFinData = finAll;
@@ -413,14 +439,34 @@ async function ensureFullEarningsHistory(needFullKline = false) {
   if (descEl) descEl.textContent = wantKline ? "正在拉取全上市历史财报与行情（最长覆盖 40 年）…" : "正在拉取全上市历史财报（最长覆盖 40 年）…";
 
   try {
-    const needShares = STATE.stock.shareData?.symbol?.thscode !== code || ((STATE.stock.shareData?.items?.length || 0) >= 200);
-    const [finAll, shareAll, kAll] = await Promise.all([
-      hasFullFin ? Promise.resolve(STATE.stock.valFinData) : fetchFinancialsChecked(code, 160),
-      needShares ? fetchSharesSafe(code, 500) : Promise.resolve(STATE.stock.shareData),
-      (wantKline && !hasFullKline)
-        ? quantFetch(`/api/stocks/${encodeURIComponent(code)}/kline`, { adjust: "none", limit: 6000 })
-        : Promise.resolve(null)
-    ]);
+    let finAll = hasFullFin ? STATE.stock.valFinData : null;
+    let shareAll = STATE.stock.shareData;
+    let kAll = null;
+    if (wantKline && !hasFullKline) {
+      try {
+        const bundle = await fetchStockBundle(code, { klineLimit: 6000, finLimit: 160, sharesLimit: 500 });
+        if (STATE.stock.code !== code) return;
+        STATE.stock.bundleRaw = bundle;
+        STATE.stock.bundleCode = code;
+        kAll = unpackBundleKline(bundle, "none", 6000);
+        finAll = bundle.financials || finAll;
+        shareAll = bundle.shares || shareAll;
+      } catch (bundleErr) {
+        if (bundleErr?.status !== 404 && bundleErr?.status !== 400) throw bundleErr;
+        const needShares = STATE.stock.shareData?.symbol?.thscode !== code || ((STATE.stock.shareData?.items?.length || 0) >= 200);
+        [finAll, shareAll, kAll] = await Promise.all([
+          hasFullFin ? Promise.resolve(STATE.stock.valFinData) : fetchFinancialsChecked(code, 160),
+          needShares ? fetchSharesSafe(code, 500) : Promise.resolve(STATE.stock.shareData),
+          quantFetch(`/api/stocks/${encodeURIComponent(code)}/kline`, { adjust: "none", limit: 6000 })
+        ]);
+      }
+    } else {
+      const needShares = STATE.stock.shareData?.symbol?.thscode !== code || ((STATE.stock.shareData?.items?.length || 0) >= 200);
+      [finAll, shareAll] = await Promise.all([
+        hasFullFin ? Promise.resolve(STATE.stock.valFinData) : fetchFinancialsChecked(code, 160),
+        needShares ? fetchSharesSafe(code, 500) : Promise.resolve(STATE.stock.shareData)
+      ]);
+    }
     if (STATE.stock.code !== code) return;
     if (finAll) STATE.stock.valFinData = finAll;
     if (shareAll) STATE.stock.shareData = shareAll;
@@ -463,41 +509,73 @@ async function loadStockDashboard(code) {
     const wantFullEaFin = wantAll || needsFullEarningsHistory();
     const wantFullEaKline = wantAll || (STATE.stock.eaShareholderMode === "annual_return" && (STATE.stock.eaShareholderSpan === "40" || STATE.stock.eaShareholderSpan === "all"));
     const valKlineLimit = wantFullEaKline ? 6000 : 1250;
-    const needExtraValKline = !(STATE.stock.adjust === "none" && STATE.stock.klineLimit >= valKlineLimit);
-    const hasFwdInMain = STATE.stock.adjust !== "none" && STATE.stock.klineLimit >= 250;
     const valFinLimit = wantFullEaFin ? 160 : Math.max(40, STATE.stock.stmtLimit);
-    const reqs = [
-      quantFetch(`/api/stocks/${encodeURIComponent(clean)}/kline`, {
-        adjust: STATE.stock.adjust,
-        limit: STATE.stock.klineLimit
-      }),
-      fetchFinancialsChecked(clean, valFinLimit)
-    ];
-    let valKIdx = -1;
-    if (needExtraValKline) {
-      valKIdx = reqs.length;
-      reqs.push(quantFetch(`/api/stocks/${encodeURIComponent(clean)}/kline`, {
-        adjust: "none",
-        limit: valKlineLimit
-      }));
-    }
-    let fwdKIdx = -1;
-    if (!hasFwdInMain) {
-      fwdKIdx = reqs.length;
-      reqs.push(quantFetch(`/api/stocks/${encodeURIComponent(clean)}/kline`, {
-        adjust: "forward",
-        limit: 260
-      }));
-    }
-    const shareIdx = reqs.length;
-    reqs.push(fetchSharesSafe(clean, wantFullEaFin ? 500 : 200));
+    const sharesLimit = wantFullEaFin ? 500 : 200;
+    const bundleKlineLimit = Math.max(STATE.stock.klineLimit, valKlineLimit);
 
-    const results = await Promise.all(reqs);
-    const kData = results[0];
-    const finData = results[1];
-    const valKData = valKIdx >= 0 ? results[valKIdx] : kData;
-    const fwdKData = fwdKIdx >= 0 ? results[fwdKIdx] : kData;
-    const shareData = results[shareIdx] || null;
+    let kData = null;
+    let finData = null;
+    let valKData = null;
+    let fwdKData = null;
+    let shareData = null;
+
+    try {
+      const bundle = await fetchStockBundle(clean, {
+        klineLimit: bundleKlineLimit,
+        finLimit: valFinLimit,
+        sharesLimit
+      });
+      if (STATE.stock.code !== clean) return;
+      STATE.stock.bundleRaw = bundle;
+      STATE.stock.bundleCode = clean;
+      kData = unpackBundleKline(bundle, STATE.stock.adjust, STATE.stock.klineLimit);
+      valKData = unpackBundleKline(bundle, "none", valKlineLimit);
+      fwdKData = STATE.stock.adjust === "forward" && STATE.stock.klineLimit >= 260
+        ? kData
+        : unpackBundleKline(bundle, "forward", Math.max(260, STATE.stock.klineLimit));
+      finData = bundle.financials;
+      shareData = bundle.shares || null;
+    } catch (bundleErr) {
+      // Fallback to legacy 4-endpoint loading if backend has not yet deployed /bundle
+      if (bundleErr?.status !== 404 && bundleErr?.status !== 400) throw bundleErr;
+      STATE.stock.bundleRaw = null;
+      STATE.stock.bundleCode = "";
+      const needExtraValKline = !(STATE.stock.adjust === "none" && STATE.stock.klineLimit >= valKlineLimit);
+      const hasFwdInMain = STATE.stock.adjust !== "none" && STATE.stock.klineLimit >= 250;
+      const reqs = [
+        quantFetch(`/api/stocks/${encodeURIComponent(clean)}/kline`, {
+          adjust: STATE.stock.adjust,
+          limit: STATE.stock.klineLimit
+        }),
+        fetchFinancialsChecked(clean, valFinLimit)
+      ];
+      let valKIdx = -1;
+      if (needExtraValKline) {
+        valKIdx = reqs.length;
+        reqs.push(quantFetch(`/api/stocks/${encodeURIComponent(clean)}/kline`, {
+          adjust: "none",
+          limit: valKlineLimit
+        }));
+      }
+      let fwdKIdx = -1;
+      if (!hasFwdInMain) {
+        fwdKIdx = reqs.length;
+        reqs.push(quantFetch(`/api/stocks/${encodeURIComponent(clean)}/kline`, {
+          adjust: "forward",
+          limit: 260
+        }));
+      }
+      const shareIdx = reqs.length;
+      reqs.push(fetchSharesSafe(clean, sharesLimit));
+
+      const results = await Promise.all(reqs);
+      if (STATE.stock.code !== clean) return;
+      kData = results[0];
+      finData = results[1];
+      valKData = valKIdx >= 0 ? results[valKIdx] : kData;
+      fwdKData = fwdKIdx >= 0 ? results[fwdKIdx] : kData;
+      shareData = results[shareIdx] || null;
+    }
 
     clearGlobalAlert();
     STATE.stock.klineData = kData;
@@ -520,16 +598,25 @@ async function loadStockDashboard(code) {
       STATE.stock.finData = finData;
     }
 
+    // Progressive render: paint KPIs + primary K-line chart on the first frame, then valuation/audit/tables
     renderStockKPIs();
-    renderStockValuation();
-    renderAllStockCharts();
-    renderStatementTable();
-    if (STATE.stock.eaWatchlistOpen) {
-      loadWatchlistEarningsRadar((c) => {
-        setTab("stock", { stockCode: c });
-        loadStockDashboard(c);
-      });
-    }
+    renderStockKlineCharts();
+    requestAnimationFrame(() => {
+      if (STATE.stock.code !== clean) return;
+      renderStockValuation();
+      if (STATE.activeTab === "stock" && STATE.stock.valSnap) {
+        renderValuationBandChart(STATE.stock.valSnap);
+      }
+      renderEarningsAudit();
+      renderStockFinCharts();
+      renderStatementTable();
+      if (STATE.stock.eaWatchlistOpen) {
+        loadWatchlistEarningsRadar((c) => {
+          setTab("stock", { stockCode: c });
+          loadStockDashboard(c);
+        });
+      }
+    });
   } catch (err) {
     document.getElementById("chart-stk-price").innerHTML = `<div class="chart-empty">标的数据加载失败：${esc(err.message)}</div>`;
     document.getElementById("chart-stk-valband").innerHTML = `<div class="chart-empty">--</div>`;

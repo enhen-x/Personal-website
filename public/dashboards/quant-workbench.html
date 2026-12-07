@@ -11,7 +11,7 @@
     var u = new URL('/api/quant', window.location.origin);
     u.searchParams.set('endpoint', ep);
     var merged = Object.assign({}, params || {});
-    if (ep === '/api/screener' || ep === '/api/stocks' || /\/(financials|peers|shares)$/.test(ep)) {
+    if (ep === '/api/screener' || ep === '/api/stocks' || /\/(financials|peers|shares|bundle)$/.test(ep)) {
       merged.v = '3';
     }
     Object.keys(merged).sort().forEach(function (k) {
@@ -41,10 +41,7 @@
   } else if (h === 'stock' || h.indexOf('stock/') === 0) {
     var code = h.indexOf('stock/') === 0 ? decodeURIComponent(h.slice(6)).trim().toUpperCase() : '600519.SH';
     if (!code) code = '600519.SH';
-    kick('/api/stocks/' + encodeURIComponent(code) + '/kline', { adjust: 'forward', limit: 250 });
-    kick('/api/stocks/' + encodeURIComponent(code) + '/kline', { adjust: 'none', limit: 1250 });
-    kick('/api/stocks/' + encodeURIComponent(code) + '/financials', { limit: 40 });
-    kick('/api/stocks/' + encodeURIComponent(code) + '/shares', { limit: 200 });
+    kick('/api/stocks/' + encodeURIComponent(code) + '/bundle', { kline_limit: 1250, fin_limit: 40, shares_limit: 200 });
   }
 })();
 </script>

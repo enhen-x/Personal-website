@@ -9,6 +9,7 @@ export function getClientCacheTtlMs(endpoint) {
   if (endpoint === "/api/industries/indices") return 300000;
   if (endpoint === "/api/stocks") return 300000;
   if (/\/kline$/.test(endpoint)) return 180000;
+  if (/\/bundle$/.test(endpoint)) return 180000;
   if (/\/(financials|peers|shares)$/.test(endpoint)) return 600000;
   return 60000;
 }
@@ -17,7 +18,7 @@ export function buildQuantUrl(endpoint, params = {}, fresh = false) {
   const url = new URL("/api/quant", window.location.origin);
   url.searchParams.set("endpoint", endpoint);
   const merged = { ...params };
-  if (endpoint === "/api/screener" || endpoint === "/api/stocks" || /\/(financials|peers|shares)$/.test(endpoint)) {
+  if (endpoint === "/api/screener" || endpoint === "/api/stocks" || /\/(financials|peers|shares|bundle)$/.test(endpoint)) {
     merged.v = API_SCHEMA_VER;
   }
   const keys = Object.keys(merged).sort();
@@ -159,6 +160,60 @@ export async function fetchSharesSafe(code, limit = 200, fresh = false) {
   } catch {
     return null;
   }
+}
+
+export function unpackBundleKline(bundle, adjust = "forward", limit = 0) {
+  const rows = Array.isArray(bundle?.kline_rows) ? bundle.kline_rows : [];
+  const slice = limit > 0 && rows.length > limit ? rows.slice(rows.length - limit) : rows;
+  const items = new Array(slice.length);
+  for (let i = 0; i < slice.length; i++) {
+    const r = slice[i];
+    const factor = adjust === "none" ? 1.0 : Number(adjust === "backward" ? (r[8] ?? 1.0) : (r[7] ?? 1.0));
+    const apply = (val) => {
+      if (val === null || val === undefined) return null;
+      return adjust === "none" ? val : Math.round(val * factor * 10000) / 10000;
+    };
+    items[i] = {
+      date: r[0],
+      open: apply(r[1]),
+      high: apply(r[2]),
+      low: apply(r[3]),
+      close: apply(r[4]),
+      volume: r[5],
+      turnover: r[6],
+      factor
+    };
+  }
+  return {
+    symbol: bundle?.symbol || {},
+    adjust,
+    count: items.length,
+    items
+  };
+}
+
+export async function fetchStockBundle(code, { klineLimit = 1250, finLimit = 40, sharesLimit = 200 } = {}, options = {}) {
+  const ep = `/api/stocks/${encodeURIComponent(code)}/bundle`;
+  const bundle = await quantFetch(
+    ep,
+    { kline_limit: klineLimit, fin_limit: finLimit, shares_limit: sharesLimit },
+    options
+  );
+  if (bundle && typeof bundle === "object") {
+    bundle._requestedKlineLimit = klineLimit;
+    bundle._requestedFinLimit = finLimit;
+    bundle._requestedSharesLimit = sharesLimit;
+    const now = Date.now();
+    if (bundle.financials) {
+      const finKey = buildQuantUrl(`/api/stocks/${encodeURIComponent(code)}/financials`, { limit: finLimit }, false);
+      API_CACHE.set(finKey, { data: bundle.financials, latencyMs: 0, expiresAt: now + 600000 });
+    }
+    if (bundle.shares) {
+      const shKey = buildQuantUrl(`/api/stocks/${encodeURIComponent(code)}/shares`, { limit: sharesLimit }, false);
+      API_CACHE.set(shKey, { data: bundle.shares, latencyMs: 0, expiresAt: now + 600000 });
+    }
+  }
+  return bundle;
 }
 
 export function updateLatencyBadge(ms, fromCache = false) {

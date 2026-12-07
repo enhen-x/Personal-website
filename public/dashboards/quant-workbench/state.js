@@ -28,6 +28,8 @@ export const STATE = {
     stmtShowDeltas: true,
     stmtLimit: 40,
     klineData: null,
+    bundleRaw: null,
+    bundleCode: "",
     valKlineData: null,
     valFwdKlineData: null,
     valFwdLoadedCode: "",

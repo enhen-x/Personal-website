@@ -4,7 +4,7 @@ const ALLOWED_ENDPOINT_PATTERNS = [
   /^\/api\/stocks$/,
   /^\/api\/screener$/,
   /^\/api\/industries\/indices$/,
-  /^\/api\/stocks\/[A-Za-z0-9._-]+\/(kline|financials|peers|shares)$/,
+  /^\/api\/stocks\/[A-Za-z0-9._-]+\/(kline|financials|peers|shares|bundle)$/,
 ];
 
 function isAllowedEndpoint(endpoint) {
@@ -34,14 +34,17 @@ function getCacheControl(endpoint, isFresh) {
   if (/^\/api\/stocks\/[A-Za-z0-9._-]+\/kline$/.test(endpoint)) {
     return 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600';
   }
+  if (/^\/api\/stocks\/[A-Za-z0-9._-]+\/bundle$/.test(endpoint)) {
+    return 'public, max-age=120, s-maxage=600, stale-while-revalidate=3600';
+  }
   if (/^\/api\/stocks\/[A-Za-z0-9._-]+\/financials$/.test(endpoint)) {
-    return 'public, max-age=300, s-maxage=1800, stale-while-revalidate=86400';
+    return 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';
   }
   if (/^\/api\/stocks\/[A-Za-z0-9._-]+\/peers$/.test(endpoint)) {
-    return 'public, max-age=120, s-maxage=1800, stale-while-revalidate=86400';
+    return 'public, max-age=120, s-maxage=3600, stale-while-revalidate=86400';
   }
   if (/^\/api\/stocks\/[A-Za-z0-9._-]+\/shares$/.test(endpoint)) {
-    return 'public, max-age=300, s-maxage=1800, stale-while-revalidate=86400';
+    return 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';
   }
   return 'no-store';
 }
