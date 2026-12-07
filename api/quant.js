@@ -2,6 +2,8 @@ const ALLOWED_ENDPOINT_PATTERNS = [
   /^\/health$/,
   /^\/api\/overview$/,
   /^\/api\/stocks$/,
+  /^\/api\/stocks\/bundles$/,
+  /^\/api\/portfolio\/series$/,
   /^\/api\/screener$/,
   /^\/api\/industries\/indices$/,
   /^\/api\/stocks\/[A-Za-z0-9._-]+\/(kline|financials|peers|shares|bundle)$/,
@@ -26,6 +28,9 @@ function getCacheControl(endpoint, isFresh) {
     return 'public, max-age=60, s-maxage=300, stale-while-revalidate=1800';
   }
   if (endpoint === '/api/industries/indices') {
+    return 'public, max-age=180, s-maxage=1800, stale-while-revalidate=7200';
+  }
+  if (endpoint === '/api/stocks/bundles' || endpoint === '/api/portfolio/series') {
     return 'public, max-age=120, s-maxage=600, stale-while-revalidate=3600';
   }
   if (endpoint === '/api/stocks') {

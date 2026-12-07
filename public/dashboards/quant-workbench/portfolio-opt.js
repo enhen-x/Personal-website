@@ -22,6 +22,9 @@ const STRATEGY_LABELS = {
 };
 
 let _lastComputed = null;
+let _pfStage1Cache = { key: "", benchRef: null, val: null };
+let _pfStage2Cache = { s1Ref: null, cap: "", val: null };
+let _pfStage3Cache = { s2Ref: null, rebalance: "", val: null };
 let _handlers = {
   onOpenStock: null,
   onWatchlistChanged: null
@@ -44,27 +47,46 @@ function saveCustomWeights() {
 
 // ==================== Math & Optimizers ====================
 
-function projBoxSimplex(v, hi) {
+function projBoxSimplex(v, hi, outBuf = null) {
   const n = v.length;
   const effHi = Math.max(hi, 1 / n + 1e-6);
-  let loT = Math.min(...v) - effHi;
-  let hiT = Math.max(...v);
-  for (let it = 0; it < 48; it++) {
+  let loT = v[0];
+  let hiT = v[0];
+  for (let i = 1; i < n; i++) {
+    if (v[i] < loT) loT = v[i];
+    if (v[i] > hiT) hiT = v[i];
+  }
+  loT -= effHi;
+  for (let it = 0; it < 28; it++) {
     const mid = 0.5 * (loT + hiT);
     let sum = 0;
-    for (let i = 0; i < n; i++) sum += Math.min(effHi, Math.max(0, v[i] - mid));
+    for (let i = 0; i < n; i++) {
+      let x = v[i] - mid;
+      if (x > effHi) x = effHi;
+      else if (x < 0) x = 0;
+      sum += x;
+    }
+    if (Math.abs(sum - 1) < 1e-7) {
+      loT = hiT = mid;
+      break;
+    }
     if (sum > 1) loT = mid;
     else hiT = mid;
   }
   const tau = 0.5 * (loT + hiT);
-  const out = new Array(n);
+  const out = outBuf || new Array(n);
   let sum = 0;
   for (let i = 0; i < n; i++) {
-    const val = Math.min(effHi, Math.max(0, v[i] - tau));
+    let val = v[i] - tau;
+    if (val > effHi) val = effHi;
+    else if (val < 0) val = 0;
     out[i] = val;
     sum += val;
   }
-  if (sum > 0) for (let i = 0; i < n; i++) out[i] /= sum;
+  if (sum > 0) {
+    const inv = 1 / sum;
+    for (let i = 0; i < n; i++) out[i] *= inv;
+  }
   return out;
 }
 
@@ -372,48 +394,135 @@ export async function loadPortfolioData(forceFresh = false) {
   const activeCodes = wl.map(x => x.code).filter(c => !st.excludedCodes.includes(c));
   const toFetch = activeCodes.length ? activeCodes : wl.map(x => x.code);
 
+  if (forceFresh) {
+    for (const c of toFetch) delete st.cache[c];
+    st.benchData = null;
+  }
+
+  // Reuse ALL_A benchmark from Tab 5 Industry Correlation if same window & daily
+  if (
+    !st.benchData ||
+    st.benchData.window !== st.window ||
+    !st.benchData.benchmark?.nav?.length
+  ) {
+    const ind = STATE.industry.data;
+    if (
+      !forceFresh &&
+      ind &&
+      ind.meta?.window === st.window &&
+      ind.meta?.freq === "daily" &&
+      Array.isArray(ind.dates) &&
+      Array.isArray(ind.benchmark?.nav)
+    ) {
+      st.benchData = {
+        window: st.window,
+        dates: ind.dates,
+        benchmark: ind.benchmark
+      };
+    }
+  }
+
+  const missingCodes = toFetch.filter((code) => {
+    const existing = st.cache[code];
+    return !(existing && existing.items.length >= minBars * 0.92 && existing.metaLoaded);
+  });
+  const needBench = !(st.benchData && st.benchData.window === st.window && st.benchData.benchmark?.nav?.length);
+
+  if (!missingCodes.length && !needBench) {
+    st.loaded = true;
+    st.loadedKey = `${st.window}|${toFetch.join(",")}`;
+    if (statusEl) statusEl.classList.add("hidden");
+    st.loading = false;
+    renderPortfolioAll();
+    return;
+  }
+
   if (statusEl) {
     statusEl.classList.remove("hidden");
-    statusEl.textContent = `正在加载 ${toFetch.length} 只自选股全收益日线与全A市值加权基准…`;
+    statusEl.textContent = `正在批量加载 ${missingCodes.length || toFetch.length} 只自选股全收益日线与全A基准…`;
   }
 
   try {
-    // 1. Fetch ALL_A benchmark for the requested window
-    const benchPromise = quantFetch(
-      "/api/industries/indices",
-      { window: st.window, freq: "daily", weighting: "mcap" },
-      forceFresh ? { fresh: true } : undefined
-    );
-
-    // 2. Fetch watchlist stocks in batches of 4 to avoid saturating backend DuckDB
-    if (forceFresh) {
-      for (const c of toFetch) delete st.cache[c];
-    }
-    let doneCount = 0;
-    const batchSize = 4;
-    for (let i = 0; i < toFetch.length; i += batchSize) {
-      const slice = toFetch.slice(i, i + batchSize);
-      await Promise.all(slice.map(async c => {
-        try {
-          await fetchStockBundle(c, minBars);
-        } catch (err) {
-          console.warn(`[portfolio] failed to load ${c}:`, err);
-        } finally {
-          doneCount++;
-          if (statusEl) {
-            statusEl.textContent = `正在加载自选股全收益日线 (${doneCount}/${toFetch.length})…`;
-          }
+    // Fast path: 1 single batch HTTP request for all uncached stocks + ALL_A benchmark
+    let batchOk = false;
+    try {
+      const reqCodes = missingCodes.length ? missingCodes : toFetch.slice(0, 1);
+      const res = await quantFetch(
+        "/api/portfolio/series",
+        {
+          codes: reqCodes.join(","),
+          window: st.window,
+          limit: minBars,
+          include_benchmark: needBench ? 1 : 0
+        },
+        forceFresh ? { fresh: true } : undefined
+      );
+      if (res && res.stocks) {
+        for (const c of missingCodes) {
+          const item = res.stocks[c];
+          if (!item) continue;
+          const rows = Array.isArray(item.rows) ? item.rows : [];
+          st.cache[c] = {
+            code: c,
+            name: item.name || STATE.watchlist.find(x => x.code === c)?.name || c,
+            sw1: item.sw1 || "未分类",
+            sw2: item.sw2 || "",
+            totalMcap: item.totalMcap ?? null,
+            items: rows.map(r => ({ date: r[0], close: r[1] })),
+            metaLoaded: true
+          };
         }
-      }));
+        if (needBench && res.benchmark && Array.isArray(res.benchmark.dates)) {
+          st.benchData = {
+            window: st.window,
+            dates: res.benchmark.dates,
+            benchmark: { code: "ALL_A", name: "全A市值加权", nav: res.benchmark.nav || [] }
+          };
+        }
+        batchOk = true;
+      }
+    } catch (batchErr) {
+      console.warn("[portfolio] /api/portfolio/series fallback:", batchErr?.message);
     }
 
-    const indData = await benchPromise;
+    // Legacy fallback if batch endpoint not yet available
+    if (!batchOk) {
+      const benchPromise = needBench
+        ? quantFetch(
+            "/api/industries/indices",
+            { window: st.window, freq: "daily", weighting: "mcap" },
+            forceFresh ? { fresh: true } : undefined
+          )
+        : Promise.resolve(null);
+
+      let doneCount = 0;
+      const batchSize = 4;
+      for (let i = 0; i < missingCodes.length; i += batchSize) {
+        const slice = missingCodes.slice(i, i + batchSize);
+        await Promise.all(slice.map(async c => {
+          try {
+            await fetchStockBundle(c, minBars);
+          } catch (err) {
+            console.warn(`[portfolio] failed to load ${c}:`, err);
+          } finally {
+            doneCount++;
+            if (statusEl) {
+              statusEl.textContent = `正在加载自选股全收益日线 (${doneCount}/${missingCodes.length})…`;
+            }
+          }
+        }));
+      }
+      const indData = await benchPromise;
+      if (indData) {
+        st.benchData = {
+          window: st.window,
+          dates: indData?.dates || [],
+          benchmark: indData?.benchmark || null
+        };
+      }
+    }
+
     clearGlobalAlert();
-    st.benchData = {
-      window: st.window,
-      dates: indData?.dates || [],
-      benchmark: indData?.benchmark || null
-    };
     st.loaded = true;
     st.loadedKey = `${st.window}|${toFetch.join(",")}`;
     if (statusEl) statusEl.classList.add("hidden");
@@ -431,6 +540,22 @@ export async function loadPortfolioData(forceFresh = false) {
 
 // ==================== Core Computation ====================
 
+function buildStrategyResult(key, w, commonDates, retMatrix, covAnn, rebalance) {
+  const n = w.length;
+  const diag = simulatePortfolio(commonDates, retMatrix, w, rebalance);
+  const pV = portVar(covAnn, w);
+  let wSig = 0;
+  for (let i = 0; i < n; i++) wSig += w[i] * Math.sqrt(Math.max(covAnn[i][i], 1e-12));
+  const dr = wSig / Math.sqrt(pV);
+  const effN = 1 / (w.reduce((s, x) => s + x * x, 0) || 1);
+  const riskContrib = w.map((wi, i) => {
+    let cw = 0;
+    for (let j = 0; j < n; j++) cw += covAnn[i][j] * w[j];
+    return (wi * cw / pV) * 100;
+  });
+  return { key, label: STRATEGY_LABELS[key], w, diag, dr, effN, riskContrib };
+}
+
 function computePortfolioAnalysis() {
   const st = STATE.portfolio;
   const wl = STATE.watchlist || [];
@@ -444,110 +569,187 @@ function computePortfolioAnalysis() {
     return null;
   }
 
-  // Align common trading dates across ALL active stocks & ALL_A benchmark
-  const bDates = st.benchData.dates || [];
-  const bNavRaw = st.benchData.benchmark.nav || [];
-  const benchMap = new Map();
-  for (let i = 0; i < bDates.length; i++) {
-    if (Number.isFinite(bNavRaw[i]) && bNavRaw[i] > 0) benchMap.set(bDates[i], bNavRaw[i]);
-  }
-
-  const stockMaps = activeList.map(b => {
-    const m = new Map();
-    for (const it of b.items) {
-      if (it.date && Number.isFinite(it.close) && it.close > 0) m.set(it.date, it.close);
-    }
-    return m;
-  });
-
-  const commonDates = [];
-  for (const d of bDates) {
-    if (!benchMap.has(d)) continue;
-    let allHave = true;
-    for (let i = 0; i < stockMaps.length; i++) {
-      if (!stockMaps[i].has(d)) { allHave = false; break; }
-    }
-    if (allHave) commonDates.push(d);
-  }
-
-  if (commonDates.length < 15) {
-    _lastComputed = null;
-    return null;
-  }
-
   const n = activeList.length;
-  const T = commonDates.length;
-  const retMatrix = Array.from({ length: n }, () => new Float64Array(T));
-  const benchNav = new Array(T);
-  const benchRets = new Array(T - 1);
-  const b0 = benchMap.get(commonDates[0]);
-  benchNav[0] = 100.0;
 
-  for (let t = 1; t < T; t++) {
-    const dPrev = commonDates[t - 1];
-    const dCur = commonDates[t];
-    const bp = benchMap.get(dPrev);
-    const bc = benchMap.get(dCur);
-    benchNav[t] = (bc / b0) * 100.0;
-    benchRets[t - 1] = bp > 0 ? (bc / bp - 1) : 0;
-
-    for (let i = 0; i < n; i++) {
-      const p0 = stockMaps[i].get(dPrev);
-      const p1 = stockMaps[i].get(dCur);
-      retMatrix[i][t] = p0 > 0 ? (p1 / p0 - 1) : 0;
+  // Stage 1 cache: date alignment + return/cov/corr matrices + per-stock & benchmark stats
+  const s1Key = `${st.window}|${activeList.map(b => `${b.code}:${b.items.length}`).join(",")}`;
+  let s1;
+  if (_pfStage1Cache.key === s1Key && _pfStage1Cache.benchRef === st.benchData && _pfStage1Cache.val) {
+    s1 = _pfStage1Cache.val;
+  } else {
+    const bDates = st.benchData.dates || [];
+    const bNavRaw = st.benchData.benchmark.nav || [];
+    const benchMap = new Map();
+    for (let i = 0; i < bDates.length; i++) {
+      if (Number.isFinite(bNavRaw[i]) && bNavRaw[i] > 0) benchMap.set(bDates[i], bNavRaw[i]);
     }
-  }
 
-  // Per-stock stats, annualized mean & annualized covariance
-  const M = T - 1;
-  const muDaily = new Float64Array(n);
-  const stockStats = [];
-  for (let i = 0; i < n; i++) {
-    let s = 0;
-    const obs = new Array(M);
-    const navS = new Array(T);
-    const pStart = stockMaps[i].get(commonDates[0]);
-    navS[0] = 100.0;
-    for (let t = 1; t < T; t++) {
-      const r = retMatrix[i][t];
-      obs[t - 1] = r;
-      s += r;
-      navS[t] = (stockMaps[i].get(commonDates[t]) / pStart) * 100.0;
-    }
-    muDaily[i] = s / M;
-    stockStats.push(computeSeriesDiagnostics(commonDates, navS, obs));
-  }
-
-  const covDaily = Array.from({ length: n }, () => new Float64Array(n));
-  const covAnn = Array.from({ length: n }, () => new Float64Array(n));
-  const corrMat = Array.from({ length: n }, () => new Float64Array(n));
-  const denom = Math.max(1, M - 1);
-  for (let i = 0; i < n; i++) {
-    for (let j = i; j < n; j++) {
-      let s = 0;
-      for (let t = 1; t < T; t++) {
-        s += (retMatrix[i][t] - muDaily[i]) * (retMatrix[j][t] - muDaily[j]);
+    const stockMaps = activeList.map(b => {
+      const m = new Map();
+      for (const it of b.items) {
+        if (it.date && Number.isFinite(it.close) && it.close > 0) m.set(it.date, it.close);
       }
-      const c = s / denom;
-      covDaily[i][j] = covDaily[j][i] = c;
-      covAnn[i][j] = covAnn[j][i] = c * 252;
+      return m;
+    });
+
+    const commonDates = [];
+    for (const d of bDates) {
+      if (!benchMap.has(d)) continue;
+      let allHave = true;
+      for (let i = 0; i < stockMaps.length; i++) {
+        if (!stockMaps[i].has(d)) { allHave = false; break; }
+      }
+      if (allHave) commonDates.push(d);
     }
-  }
-  for (let i = 0; i < n; i++) {
-    corrMat[i][i] = 1;
-    const si = Math.sqrt(Math.max(covDaily[i][i], 1e-16));
-    for (let j = i + 1; j < n; j++) {
-      const sj = Math.sqrt(Math.max(covDaily[j][j], 1e-16));
-      const r = clamp(covDaily[i][j] / (si * sj), -1, 1);
-      corrMat[i][j] = corrMat[j][i] = r;
+
+    if (commonDates.length < 15) {
+      _lastComputed = null;
+      return null;
     }
+
+    const T = commonDates.length;
+    const retMatrix = Array.from({ length: n }, () => new Float64Array(T));
+    const benchNav = new Array(T);
+    const benchRets = new Array(T - 1);
+    const b0 = benchMap.get(commonDates[0]);
+    benchNav[0] = 100.0;
+
+    for (let t = 1; t < T; t++) {
+      const dPrev = commonDates[t - 1];
+      const dCur = commonDates[t];
+      const bp = benchMap.get(dPrev);
+      const bc = benchMap.get(dCur);
+      benchNav[t] = (bc / b0) * 100.0;
+      benchRets[t - 1] = bp > 0 ? (bc / bp - 1) : 0;
+
+      for (let i = 0; i < n; i++) {
+        const p0 = stockMaps[i].get(dPrev);
+        const p1 = stockMaps[i].get(dCur);
+        retMatrix[i][t] = p0 > 0 ? (p1 / p0 - 1) : 0;
+      }
+    }
+
+    const M = T - 1;
+    const muDaily = new Float64Array(n);
+    const stockStats = [];
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      const obs = new Array(M);
+      const navS = new Array(T);
+      const pStart = stockMaps[i].get(commonDates[0]);
+      navS[0] = 100.0;
+      for (let t = 1; t < T; t++) {
+        const r = retMatrix[i][t];
+        obs[t - 1] = r;
+        s += r;
+        navS[t] = (stockMaps[i].get(commonDates[t]) / pStart) * 100.0;
+      }
+      muDaily[i] = s / M;
+      stockStats.push(computeSeriesDiagnostics(commonDates, navS, obs));
+    }
+
+    const covDaily = Array.from({ length: n }, () => new Float64Array(n));
+    const covAnn = Array.from({ length: n }, () => new Float64Array(n));
+    const corrMat = Array.from({ length: n }, () => new Float64Array(n));
+    const denom = Math.max(1, M - 1);
+    for (let i = 0; i < n; i++) {
+      for (let j = i; j < n; j++) {
+        let s = 0;
+        for (let t = 1; t < T; t++) {
+          s += (retMatrix[i][t] - muDaily[i]) * (retMatrix[j][t] - muDaily[j]);
+        }
+        const c = s / denom;
+        covDaily[i][j] = covDaily[j][i] = c;
+        covAnn[i][j] = covAnn[j][i] = c * 252;
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      corrMat[i][i] = 1;
+      const si = Math.sqrt(Math.max(covDaily[i][i], 1e-16));
+      for (let j = i + 1; j < n; j++) {
+        const sj = Math.sqrt(Math.max(covDaily[j][j], 1e-16));
+        const r = clamp(covDaily[i][j] / (si * sj), -1, 1);
+        corrMat[i][j] = corrMat[j][i] = r;
+      }
+    }
+
+    const muAnn = Array.from({ length: n }, (_, i) => muDaily[i] * 252);
+    const benchDiag = computeSeriesDiagnostics(commonDates, benchNav, benchRets);
+
+    let pairSum = 0, pairCnt = 0;
+    const avgCorrPerStock = new Array(n).fill(0);
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      for (let j = 0; j < n; j++) {
+        if (i === j) continue;
+        s += corrMat[i][j];
+        if (j > i) { pairSum += corrMat[i][j]; pairCnt++; }
+      }
+      avgCorrPerStock[i] = n > 1 ? s / (n - 1) : 0;
+    }
+    const meanCorr = pairCnt ? pairSum / pairCnt : 0;
+
+    let shortestStock = null;
+    if (commonDates.length < bDates.length * 0.85) {
+      let minLen = Infinity;
+      for (let i = 0; i < activeList.length; i++) {
+        const firstD = activeList[i].items[0]?.date || "";
+        if (firstD > bDates[0] && activeList[i].items.length < minLen) {
+          minLen = activeList[i].items.length;
+          shortestStock = { name: activeList[i].name, code: activeList[i].code, start: firstD };
+        }
+      }
+    }
+
+    s1 = {
+      commonDates,
+      retMatrix,
+      stockStats,
+      covAnn,
+      corrMat,
+      muAnn,
+      benchDiag,
+      avgCorrPerStock,
+      meanCorr,
+      shortestStock
+    };
+    _pfStage1Cache = { key: s1Key, benchRef: st.benchData, val: s1 };
+    _pfStage2Cache = { s1Ref: null, cap: "", val: null };
+    _pfStage3Cache = { s2Ref: null, rebalance: "", val: null };
   }
 
-  // Annualized expected return vector for Max-Sharpe (geometric/arithmetic blend -> arithmetic annual mean)
-  const muAnn = Array.from({ length: n }, (_, i) => muDaily[i] * 252);
+  // Stage 2 cache: solved optimal weights (only depends on Stage 1 + weightCap)
+  const capStr = String(Number(st.weightCap) || 0.35);
+  let s2;
+  if (_pfStage2Cache.s1Ref === s1 && _pfStage2Cache.cap === capStr && _pfStage2Cache.val) {
+    s2 = _pfStage2Cache.val;
+  } else {
+    const cap = Number(capStr);
+    s2 = {
+      max_sharpe: solveMaxSharpe(s1.muAnn, s1.covAnn, cap),
+      min_vol: solveMinVol(s1.covAnn, cap),
+      erc: solveErc(s1.covAnn, cap),
+      max_div: solveMaxDiv(s1.covAnn, cap),
+      equal: new Array(n).fill(1 / n)
+    };
+    _pfStage2Cache = { s1Ref: s1, cap: capStr, val: s2 };
+    _pfStage3Cache = { s2Ref: null, rebalance: "", val: null };
+  }
 
-  // Normalized custom weights (if user edited them; default to equal)
-  let rawCustom = activeList.map(b => {
+  // Stage 3 cache: backtest simulations for the 5 fixed strategies (only depends on Stage 2 + rebalance)
+  let fixedResults;
+  if (_pfStage3Cache.s2Ref === s2 && _pfStage3Cache.rebalance === st.rebalance && _pfStage3Cache.val) {
+    fixedResults = _pfStage3Cache.val;
+  } else {
+    fixedResults = {};
+    for (const [key, w] of Object.entries(s2)) {
+      fixedResults[key] = buildStrategyResult(key, w, s1.commonDates, s1.retMatrix, s1.covAnn, st.rebalance);
+    }
+    _pfStage3Cache = { s2Ref: s2, rebalance: st.rebalance, val: fixedResults };
+  }
+
+  // Custom weights (fast, only re-simulates custom when edited)
+  const rawCustom = activeList.map(b => {
     const v = Number(st.customWeights[b.code]);
     return Number.isFinite(v) && v >= 0 ? v : null;
   });
@@ -556,55 +758,17 @@ function computePortfolioAnalysis() {
   if (hasCustom) {
     const filled = rawCustom.map(v => v ?? 0);
     const sumC = filled.reduce((s, x) => s + x, 0);
-    wCustom = sumC > 1e-6 ? filled.map(x => x / sumC) : new Array(n).fill(1 / n);
+    wCustom = sumC > 1e-6 ? filled.map(x => x / sumC) : s2.equal;
   } else {
-    wCustom = new Array(n).fill(1 / n);
+    wCustom = s2.equal;
   }
+  const customRes = hasCustom
+    ? buildStrategyResult("custom", wCustom, s1.commonDates, s1.retMatrix, s1.covAnn, st.rebalance)
+    : { ...fixedResults.equal, key: "custom", label: STRATEGY_LABELS.custom };
 
-  // Solve all strategies
-  const cap = Number(st.weightCap) || 0.35;
-  const strategies = {
-    max_sharpe: solveMaxSharpe(muAnn, covAnn, cap),
-    min_vol: solveMinVol(covAnn, cap),
-    erc: solveErc(covAnn, cap),
-    max_div: solveMaxDiv(covAnn, cap),
-    equal: new Array(n).fill(1 / n),
-    custom: wCustom
-  };
-
-  const benchDiag = computeSeriesDiagnostics(commonDates, benchNav, benchRets);
-  const stratResults = {};
-  for (const [key, w] of Object.entries(strategies)) {
-    const diag = simulatePortfolio(commonDates, retMatrix, w, st.rebalance);
-    const pV = portVar(covAnn, w);
-    let wSig = 0;
-    for (let i = 0; i < n; i++) wSig += w[i] * Math.sqrt(Math.max(covAnn[i][i], 1e-12));
-    const dr = wSig / Math.sqrt(pV);
-    const effN = 1 / (w.reduce((s, x) => s + x * x, 0) || 1);
-    const riskContrib = w.map((wi, i) => {
-      let cw = 0;
-      for (let j = 0; j < n; j++) cw += covAnn[i][j] * w[j];
-      return (wi * cw / pV) * 100;
-    });
-    stratResults[key] = { key, label: STRATEGY_LABELS[key], w, diag, dr, effN, riskContrib };
-  }
-
-  const activeKey = strategies[st.strategy] ? st.strategy : "max_sharpe";
+  const stratResults = { ...fixedResults, custom: customRes };
+  const activeKey = stratResults[st.strategy] ? st.strategy : "max_sharpe";
   const activeRes = stratResults[activeKey];
-
-  // Intra-stock average correlation & matrix mean correlation
-  let pairSum = 0, pairCnt = 0;
-  const avgCorrPerStock = new Array(n).fill(0);
-  for (let i = 0; i < n; i++) {
-    let s = 0;
-    for (let j = 0; j < n; j++) {
-      if (i === j) continue;
-      s += corrMat[i][j];
-      if (j > i) { pairSum += corrMat[i][j]; pairCnt++; }
-    }
-    avgCorrPerStock[i] = n > 1 ? s / (n - 1) : 0;
-  }
-  const meanCorr = pairCnt ? pairSum / pairCnt : 0;
 
   // Shenwan L1 industry exposure under active weights & equal weights
   const indMap = new Map();
@@ -619,33 +783,20 @@ function computePortfolioAnalysis() {
   }
   const industryExposure = [...indMap.values()].sort((a, b) => b.optPct - a.optPct);
 
-  // Check if any stock shortened the window noticeably (< 85% of benchmark dates)
-  let shortestStock = null;
-  if (commonDates.length < bDates.length * 0.85) {
-    let minLen = Infinity;
-    for (let i = 0; i < activeList.length; i++) {
-      const firstD = activeList[i].items[0]?.date || "";
-      if (firstD > bDates[0] && activeList[i].items.length < minLen) {
-        minLen = activeList[i].items.length;
-        shortestStock = { name: activeList[i].name, code: activeList[i].code, start: firstD };
-      }
-    }
-  }
-
   _lastComputed = {
-    dates: commonDates,
+    dates: s1.commonDates,
     stocks: activeList,
-    stockStats,
-    corrMat,
-    avgCorrPerStock,
-    meanCorr,
-    benchDiag,
+    stockStats: s1.stockStats,
+    corrMat: s1.corrMat,
+    avgCorrPerStock: s1.avgCorrPerStock,
+    meanCorr: s1.meanCorr,
+    benchDiag: s1.benchDiag,
     stratResults,
     activeKey,
     activeRes,
     hasCustom,
     industryExposure,
-    shortestStock
+    shortestStock: s1.shortestStock
   };
   return _lastComputed;
 }

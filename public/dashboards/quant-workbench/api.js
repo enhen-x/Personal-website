@@ -8,6 +8,7 @@ export function getClientCacheTtlMs(endpoint) {
   if (endpoint === "/api/screener") return 180000;
   if (endpoint === "/api/industries/indices") return 300000;
   if (endpoint === "/api/stocks") return 300000;
+  if (endpoint === "/api/stocks/bundles" || endpoint === "/api/portfolio/series") return 180000;
   if (/\/kline$/.test(endpoint)) return 180000;
   if (/\/bundle$/.test(endpoint)) return 180000;
   if (/\/(financials|peers|shares)$/.test(endpoint)) return 600000;
@@ -18,7 +19,13 @@ export function buildQuantUrl(endpoint, params = {}, fresh = false) {
   const url = new URL("/api/quant", window.location.origin);
   url.searchParams.set("endpoint", endpoint);
   const merged = { ...params };
-  if (endpoint === "/api/screener" || endpoint === "/api/stocks" || /\/(financials|peers|shares|bundle)$/.test(endpoint)) {
+  if (
+    endpoint === "/api/screener" ||
+    endpoint === "/api/stocks" ||
+    endpoint === "/api/stocks/bundles" ||
+    endpoint === "/api/portfolio/series" ||
+    /\/(financials|peers|shares|bundle)$/.test(endpoint)
+  ) {
     merged.v = API_SCHEMA_VER;
   }
   const keys = Object.keys(merged).sort();
@@ -214,6 +221,95 @@ export async function fetchStockBundle(code, { klineLimit = 1250, finLimit = 40,
     }
   }
   return bundle;
+}
+
+function seedPerStockBundleCache(code, bundle, { klineLimit, finLimit, sharesLimit }) {
+  if (!bundle || typeof bundle !== "object") return;
+  bundle._requestedKlineLimit = klineLimit;
+  bundle._requestedFinLimit = finLimit;
+  bundle._requestedSharesLimit = sharesLimit;
+  const now = Date.now();
+  const enc = encodeURIComponent(code);
+  const bKey = buildQuantUrl(`/api/stocks/${enc}/bundle`, { kline_limit: klineLimit, fin_limit: finLimit, shares_limit: sharesLimit }, false);
+  API_CACHE.set(bKey, { data: bundle, latencyMs: 0, expiresAt: now + 180000 });
+  if (bundle.financials) {
+    const finKey = buildQuantUrl(`/api/stocks/${enc}/financials`, { limit: finLimit }, false);
+    API_CACHE.set(finKey, { data: bundle.financials, latencyMs: 0, expiresAt: now + 600000 });
+  }
+  if (bundle.shares) {
+    const shKey = buildQuantUrl(`/api/stocks/${enc}/shares`, { limit: sharesLimit }, false);
+    API_CACHE.set(shKey, { data: bundle.shares, latencyMs: 0, expiresAt: now + 600000 });
+  }
+}
+
+export async function fetchStockBundlesBatch(
+  codes,
+  { klineLimit = 1250, finLimit = 40, sharesLimit = 200 } = {},
+  options = {}
+) {
+  const fresh = Boolean(options?.fresh);
+  const items = {};
+  const errors = {};
+  const missing = [];
+  const now = Date.now();
+
+  for (const rawCode of codes) {
+    const code = String(rawCode || "").trim().toUpperCase();
+    if (!code) continue;
+    if (!fresh) {
+      const bKey = buildQuantUrl(
+        `/api/stocks/${encodeURIComponent(code)}/bundle`,
+        { kline_limit: klineLimit, fin_limit: finLimit, shares_limit: sharesLimit },
+        false
+      );
+      const cached = API_CACHE.get(bKey);
+      if (cached && now < cached.expiresAt && cached.data) {
+        items[code] = cached.data;
+        continue;
+      }
+    }
+    missing.push(code);
+  }
+
+  if (!missing.length) {
+    return { count: Object.keys(items).length, items, errors };
+  }
+
+  try {
+    const res = await quantFetch(
+      "/api/stocks/bundles",
+      {
+        codes: missing.join(","),
+        kline_limit: klineLimit,
+        fin_limit: finLimit,
+        shares_limit: sharesLimit
+      },
+      options
+    );
+    const batchItems = res?.items || {};
+    for (const c of missing) {
+      if (batchItems[c]) {
+        seedPerStockBundleCache(c, batchItems[c], { klineLimit, finLimit, sharesLimit });
+        items[c] = batchItems[c];
+      } else if (res?.errors?.[c]) {
+        errors[c] = res.errors[c];
+      }
+    }
+    return { count: Object.keys(items).length, items, errors };
+  } catch (batchErr) {
+    // Graceful fallback to per-stock /bundle if batch endpoint unavailable
+    await Promise.all(
+      missing.map(async (c) => {
+        try {
+          const b = await fetchStockBundle(c, { klineLimit, finLimit, sharesLimit }, options);
+          if (b) items[c] = b;
+        } catch (err) {
+          errors[c] = err?.message || batchErr?.message || "请求失败";
+        }
+      })
+    );
+    return { count: Object.keys(items).length, items, errors };
+  }
 }
 
 export function updateLatencyBadge(ms, fromCache = false) {

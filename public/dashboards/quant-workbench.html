@@ -11,7 +11,7 @@
     var u = new URL('/api/quant', window.location.origin);
     u.searchParams.set('endpoint', ep);
     var merged = Object.assign({}, params || {});
-    if (ep === '/api/screener' || ep === '/api/stocks' || /\/(financials|peers|shares|bundle)$/.test(ep)) {
+    if (ep === '/api/screener' || ep === '/api/stocks' || ep === '/api/stocks/bundles' || ep === '/api/portfolio/series' || /\/(financials|peers|shares|bundle)$/.test(ep)) {
       merged.v = '3';
     }
     Object.keys(merged).sort().forEach(function (k) {
@@ -37,7 +37,7 @@
   } else if (h === 'screener') {
     kick('/api/screener', { limit: 50, offset: 0, sort_by: 'avg_turnover_20d', sort_dir: 'desc' });
   } else if (h === 'industry') {
-    kick('/api/industries/indices', { window: '750d', freq: 'daily', weighting: 'mcap' });
+    kick('/api/industries/indices', { window: '750d', freq: 'daily', weighting: 'mcap', compact: 1 });
   } else if (h === 'stock' || h.indexOf('stock/') === 0) {
     var code = h.indexOf('stock/') === 0 ? decodeURIComponent(h.slice(6)).trim().toUpperCase() : '600519.SH';
     if (!code) code = '600519.SH';

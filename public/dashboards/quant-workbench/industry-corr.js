@@ -35,68 +35,69 @@ const SCOPE_GROUP_FILTER = {
 
 // ==================== Math & Statistics ====================
 
-function pearsonCorr(a, b) {
-  if (!a || !b) return null;
+function toFloatSeries(arr) {
+  const n = arr?.length || 0;
+  const out = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const v = arr[i];
+    out[i] = (v !== null && v !== undefined && Number.isFinite(v)) ? v : NaN;
+  }
+  return out;
+}
+
+function pearsonCorrFast(a, b) {
   const n = Math.min(a.length, b.length);
-  let sx = 0, sy = 0, cnt = 0;
+  let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, cnt = 0;
   for (let i = 0; i < n; i++) {
     const x = a[i], y = b[i];
-    if (x !== null && x !== undefined && y !== null && y !== undefined && Number.isFinite(x) && Number.isFinite(y)) {
+    if (x === x && y === y) {
       sx += x;
       sy += y;
+      sxx += x * x;
+      syy += y * y;
+      sxy += x * y;
       cnt++;
     }
   }
   if (cnt < 5) return null;
-  const mx = sx / cnt;
-  const my = sy / cnt;
-  let cov = 0, vx = 0, vy = 0;
-  for (let i = 0; i < n; i++) {
-    const x = a[i], y = b[i];
-    if (x !== null && x !== undefined && y !== null && y !== undefined && Number.isFinite(x) && Number.isFinite(y)) {
-      const dx = x - mx;
-      const dy = y - my;
-      cov += dx * dy;
-      vx += dx * dx;
-      vy += dy * dy;
-    }
-  }
-  const denom = Math.sqrt(vx * vy);
+  const vx = sxx - (sx * sx) / cnt;
+  const vy = syy - (sy * sy) / cnt;
+  const denom = Math.sqrt(Math.max(vx, 0) * Math.max(vy, 0));
   if (denom < 1e-12) return null;
+  const cov = sxy - (sx * sy) / cnt;
   return clamp(cov / denom, -1, 1);
 }
 
-function computeResiduals(rets, benchRets) {
-  if (!rets || !benchRets) return rets ? rets.slice() : [];
+function computeResidualsFast(rets, benchRets) {
   const n = Math.min(rets.length, benchRets.length);
-  let sx = 0, sy = 0, cnt = 0;
+  const out = new Float64Array(n);
+  out.fill(NaN);
+  let sx = 0, sy = 0, syy = 0, sxy = 0, cnt = 0;
   for (let i = 0; i < n; i++) {
     const x = rets[i], y = benchRets[i];
-    if (x !== null && x !== undefined && y !== null && y !== undefined && Number.isFinite(x) && Number.isFinite(y)) {
+    if (x === x && y === y) {
       sx += x;
       sy += y;
+      syy += y * y;
+      sxy += x * y;
       cnt++;
     }
   }
-  if (cnt < 5) return rets.slice();
+  if (cnt < 5) {
+    out.set(rets.subarray(0, n));
+    return out;
+  }
   const mx = sx / cnt;
   const my = sy / cnt;
-  let cov = 0, vb = 0;
-  for (let i = 0; i < n; i++) {
-    const x = rets[i], y = benchRets[i];
-    if (x !== null && x !== undefined && y !== null && y !== undefined && Number.isFinite(x) && Number.isFinite(y)) {
-      cov += (x - mx) * (y - my);
-      vb += (y - my) * (y - my);
-    }
-  }
+  const vb = syy - cnt * my * my;
+  const cov = sxy - cnt * mx * my;
   const beta = vb > 1e-12 ? cov / vb : 0;
   const alpha = mx - beta * my;
-  const out = new Array(n);
   for (let i = 0; i < n; i++) {
     const x = rets[i], y = benchRets[i];
-    out[i] = (x !== null && x !== undefined && y !== null && y !== undefined && Number.isFinite(x) && Number.isFinite(y))
-      ? (x - alpha - beta * y)
-      : null;
+    if (x === x && y === y) {
+      out[i] = x - alpha - beta * y;
+    }
   }
   return out;
 }
@@ -105,35 +106,65 @@ function computeRollingCorr(a, b, win) {
   const n = Math.min(a?.length || 0, b?.length || 0);
   const out = new Array(n).fill(null);
   if (n < win || win < 5) return out;
-  for (let end = win - 1; end < n; end++) {
-    let sx = 0, sy = 0, cnt = 0;
-    const start = end - win + 1;
-    for (let i = start; i <= end; i++) {
-      const x = a[i], y = b[i];
-      if (x !== null && x !== undefined && y !== null && y !== undefined && Number.isFinite(x) && Number.isFinite(y)) {
-        sx += x;
-        sy += y;
-        cnt++;
+  const minValid = Math.max(5, Math.floor(win * 0.7));
+  let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, cnt = 0;
+  for (let i = 0; i < n; i++) {
+    const x = a[i], y = b[i];
+    if (x !== null && x !== undefined && y !== null && y !== undefined && x === x && y === y) {
+      sx += x;
+      sy += y;
+      sxx += x * x;
+      syy += y * y;
+      sxy += x * y;
+      cnt++;
+    }
+    if (i >= win) {
+      const ox = a[i - win], oy = b[i - win];
+      if (ox !== null && ox !== undefined && oy !== null && oy !== undefined && ox === ox && oy === oy) {
+        sx -= ox;
+        sy -= oy;
+        sxx -= ox * ox;
+        syy -= oy * oy;
+        sxy -= ox * oy;
+        cnt--;
       }
     }
-    if (cnt < Math.max(5, Math.floor(win * 0.7))) continue;
-    const mx = sx / cnt;
-    const my = sy / cnt;
-    let cov = 0, vx = 0, vy = 0;
-    for (let i = start; i <= end; i++) {
-      const x = a[i], y = b[i];
-      if (x !== null && x !== undefined && y !== null && y !== undefined && Number.isFinite(x) && Number.isFinite(y)) {
-        const dx = x - mx;
-        const dy = y - my;
-        cov += dx * dy;
-        vx += dx * dx;
-        vy += dy * dy;
+    if (i >= win - 1 && cnt >= minValid) {
+      const vx = sxx - (sx * sx) / cnt;
+      const vy = syy - (sy * sy) / cnt;
+      const denom = Math.sqrt(Math.max(vx, 0) * Math.max(vy, 0));
+      if (denom > 1e-12) {
+        const cov = sxy - (sx * sy) / cnt;
+        out[i] = clamp(cov / denom, -1, 1);
       }
     }
-    const denom = Math.sqrt(vx * vy);
-    if (denom > 1e-12) out[end] = clamp(cov / denom, -1, 1);
   }
   return out;
+}
+
+function hydrateCompactIndices(data) {
+  if (!data || typeof data !== "object") return data;
+  const fillNav = (obj) => {
+    if (!obj || Array.isArray(obj.nav)) return;
+    const rets = obj.returns || [];
+    const nav = new Array(rets.length);
+    let cur = 100.0;
+    for (let i = 0; i < rets.length; i++) {
+      if (i > 0) {
+        const r = rets[i];
+        if (r !== null && r !== undefined && Number.isFinite(r)) {
+          cur *= (1.0 + r);
+        }
+      }
+      nav[i] = Math.round(cur * 10000) / 10000;
+    }
+    obj.nav = nav;
+  };
+  fillNav(data.benchmark);
+  if (Array.isArray(data.industries)) {
+    for (const ind of data.industries) fillNav(ind);
+  }
+  return data;
 }
 
 /**
@@ -269,6 +300,8 @@ function getEffectiveRollWin() {
 // ==================== Computation Cache for Active View ====================
 
 let _lastComputed = null;
+let _corrStage1Cache = { dataRef: null, scopeKey: "", val: null };
+let _corrStage2Cache = { stage1Ref: null, viewKey: "", val: null };
 
 function getScopedIndustries(allInds) {
   const st = STATE.industry;
@@ -300,7 +333,6 @@ function computeActiveAnalysis() {
   }
 
   const st = STATE.industry;
-  const benchRets = data.benchmark?.returns || [];
   const scoped = getScopedIndustries(data.industries);
   const n = scoped.length;
   if (n < 2) {
@@ -308,108 +340,142 @@ function computeActiveAnalysis() {
     return null;
   }
 
-  // Precompute residuals for each scoped industry
-  const rawSeries = scoped.map(ind => ind.returns || []);
-  const resSeries = scoped.map(ind => computeResiduals(ind.returns || [], benchRets));
+  // Stage 1 cache: raw & residual matrices keyed by (data, scoped codes)
+  const scopeKey = `${st.scope}|${scoped.map(x => x.code).join(",")}`;
+  let s1;
+  if (_corrStage1Cache.dataRef === data && _corrStage1Cache.scopeKey === scopeKey && _corrStage1Cache.val) {
+    s1 = _corrStage1Cache.val;
+  } else {
+    const benchF = toFloatSeries(data.benchmark?.returns || []);
+    const rawSeries = scoped.map(ind => toFloatSeries(ind.returns || []));
+    const resSeries = rawSeries.map(rs => computeResidualsFast(rs, benchF));
 
-  const rawMat = Array.from({ length: n }, () => new Array(n).fill(null));
-  const resMat = Array.from({ length: n }, () => new Array(n).fill(null));
-  for (let i = 0; i < n; i++) {
-    rawMat[i][i] = 1;
-    resMat[i][i] = 1;
-    for (let j = i + 1; j < n; j++) {
-      const rr = pearsonCorr(rawSeries[i], rawSeries[j]);
-      const nr = pearsonCorr(resSeries[i], resSeries[j]);
-      rawMat[i][j] = rr;
-      rawMat[j][i] = rr;
-      resMat[i][j] = nr;
-      resMat[j][i] = nr;
-    }
-  }
-
-  const activeMatRaw = st.corrMode === "residual" ? resMat : rawMat;
-  const rawAvgCorrs = [];
-  for (let i = 0; i < n; i++) {
-    let sum = 0, cnt = 0;
-    for (let j = 0; j < n; j++) {
-      if (i === j) continue;
-      const v = activeMatRaw[i][j];
-      if (v !== null && Number.isFinite(v)) { sum += v; cnt++; }
-    }
-    rawAvgCorrs.push(cnt ? sum / cnt : null);
-  }
-
-  // Determine display ordering
-  let order = Array.from({ length: n }, (_, i) => i);
-  if (st.sortMode === "cluster") {
-    order = clusterSortIndices(activeMatRaw, rawAvgCorrs);
-  } else if (st.sortMode === "mcap") {
-    order.sort((a, b) => (scoped[b].total_mcap || 0) - (scoped[a].total_mcap || 0));
-  } else if (st.sortMode === "group") {
-    order.sort((a, b) => {
-      const ga = GROUP_ORDER.indexOf(scoped[a].sector_group);
-      const gb = GROUP_ORDER.indexOf(scoped[b].sector_group);
-      const da = ga === -1 ? 99 : ga;
-      const db = gb === -1 ? 99 : gb;
-      if (da !== db) return da - db;
-      return (scoped[b].total_mcap || 0) - (scoped[a].total_mcap || 0);
-    });
-  } else if (st.sortMode === "avg_corr") {
-    order.sort((a, b) => (rawAvgCorrs[a] ?? 9) - (rawAvgCorrs[b] ?? 9));
-  }
-
-  const items = order.map(idx => scoped[idx]);
-  const ordRawSeries = order.map(idx => rawSeries[idx]);
-  const ordResSeries = order.map(idx => resSeries[idx]);
-  const ordRawMat = order.map(i => order.map(j => rawMat[i][j]));
-  const ordResMat = order.map(i => order.map(j => resMat[i][j]));
-  const activeMat = st.corrMode === "residual" ? ordResMat : ordRawMat;
-  const avgCorrs = order.map(idx => rawAvgCorrs[idx]);
-
-  // Global off-diagonal stats + min/max pairs
-  const offDiag = [];
-  let minPair = null;
-  let maxPair = null;
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      const v = activeMat[i][j];
-      if (v === null || !Number.isFinite(v)) continue;
-      offDiag.push(v);
-      if (!minPair || v < minPair.val) {
-        minPair = { i, j, a: items[i], b: items[j], val: v, raw: ordRawMat[i][j], res: ordResMat[i][j] };
-      }
-      if (!maxPair || v > maxPair.val) {
-        maxPair = { i, j, a: items[i], b: items[j], val: v, raw: ordRawMat[i][j], res: ordResMat[i][j] };
+    const rawMat = Array.from({ length: n }, () => new Array(n).fill(null));
+    const resMat = Array.from({ length: n }, () => new Array(n).fill(null));
+    for (let i = 0; i < n; i++) {
+      rawMat[i][i] = 1;
+      resMat[i][i] = 1;
+      for (let j = i + 1; j < n; j++) {
+        const rr = pearsonCorrFast(rawSeries[i], rawSeries[j]);
+        const nr = pearsonCorrFast(resSeries[i], resSeries[j]);
+        rawMat[i][j] = rr;
+        rawMat[j][i] = rr;
+        resMat[i][j] = nr;
+        resMat[j][i] = nr;
       }
     }
+    s1 = { scoped, rawSeries, resSeries, rawMat, resMat };
+    _corrStage1Cache = { dataRef: data, scopeKey, val: s1 };
+    _corrStage2Cache = { stage1Ref: null, viewKey: "", val: null };
   }
 
-  const meanCorr = offDiag.length ? offDiag.reduce((s, x) => s + x, 0) / offDiag.length : null;
-  const medCorr = median(offDiag);
-  const negSharePct = offDiag.length
-    ? (offDiag.filter(x => x < 0).length / offDiag.length) * 100
-    : 0;
+  // Stage 2 cache: display ordering (including UPGMA clustering) & summary stats
+  const viewKey = `${st.corrMode}|${st.sortMode}`;
+  let s2;
+  if (_corrStage2Cache.stage1Ref === s1 && _corrStage2Cache.viewKey === viewKey && _corrStage2Cache.val) {
+    s2 = _corrStage2Cache.val;
+  } else {
+    const { rawSeries, resSeries, rawMat, resMat } = s1;
+    const activeMatRaw = st.corrMode === "residual" ? resMat : rawMat;
+    const rawAvgCorrs = [];
+    for (let i = 0; i < n; i++) {
+      let sum = 0, cnt = 0;
+      for (let j = 0; j < n; j++) {
+        if (i === j) continue;
+        const v = activeMatRaw[i][j];
+        if (v !== null && Number.isFinite(v)) { sum += v; cnt++; }
+      }
+      rawAvgCorrs.push(cnt ? sum / cnt : null);
+    }
 
-  // Most independent industries (lowest avgCorr)
-  const diversifiers = items
-    .map((ind, idx) => ({ ind, idx, avgCorr: avgCorrs[idx] }))
-    .filter(x => x.avgCorr !== null)
-    .sort((a, b) => a.avgCorr - b.avgCorr);
+    let order = Array.from({ length: n }, (_, i) => i);
+    if (st.sortMode === "cluster") {
+      order = clusterSortIndices(activeMatRaw, rawAvgCorrs);
+    } else if (st.sortMode === "mcap") {
+      order.sort((a, b) => (scoped[b].total_mcap || 0) - (scoped[a].total_mcap || 0));
+    } else if (st.sortMode === "group") {
+      order.sort((a, b) => {
+        const ga = GROUP_ORDER.indexOf(scoped[a].sector_group);
+        const gb = GROUP_ORDER.indexOf(scoped[b].sector_group);
+        const da = ga === -1 ? 99 : ga;
+        const db = gb === -1 ? 99 : gb;
+        if (da !== db) return da - db;
+        return (scoped[b].total_mcap || 0) - (scoped[a].total_mcap || 0);
+      });
+    } else if (st.sortMode === "avg_corr") {
+      order.sort((a, b) => (rawAvgCorrs[a] ?? 9) - (rawAvgCorrs[b] ?? 9));
+    }
+
+    const items = order.map(idx => scoped[idx]);
+    const ordRawSeries = order.map(idx => rawSeries[idx]);
+    const ordResSeries = order.map(idx => resSeries[idx]);
+    const ordRawMat = order.map(i => order.map(j => rawMat[i][j]));
+    const ordResMat = order.map(i => order.map(j => resMat[i][j]));
+    const activeMat = st.corrMode === "residual" ? ordResMat : ordRawMat;
+    const avgCorrs = order.map(idx => rawAvgCorrs[idx]);
+
+    const offDiag = [];
+    let minPair = null;
+    let maxPair = null;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const v = activeMat[i][j];
+        if (v === null || !Number.isFinite(v)) continue;
+        offDiag.push(v);
+        if (!minPair || v < minPair.val) {
+          minPair = { i, j, a: items[i], b: items[j], val: v, raw: ordRawMat[i][j], res: ordResMat[i][j] };
+        }
+        if (!maxPair || v > maxPair.val) {
+          maxPair = { i, j, a: items[i], b: items[j], val: v, raw: ordRawMat[i][j], res: ordResMat[i][j] };
+        }
+      }
+    }
+
+    const meanCorr = offDiag.length ? offDiag.reduce((s, x) => s + x, 0) / offDiag.length : null;
+    const medCorr = median(offDiag);
+    const negSharePct = offDiag.length
+      ? (offDiag.filter(x => x < 0).length / offDiag.length) * 100
+      : 0;
+
+    const diversifiers = items
+      .map((ind, idx) => ({ ind, idx, avgCorr: avgCorrs[idx] }))
+      .filter(x => x.avgCorr !== null)
+      .sort((a, b) => a.avgCorr - b.avgCorr);
+
+    const codeToIdx = new Map(items.map((x, idx) => [x.code, idx]));
+    s2 = {
+      items,
+      codeToIdx,
+      ordRawSeries,
+      ordResSeries,
+      ordRawMat,
+      ordResMat,
+      activeMat,
+      avgCorrs,
+      meanCorr,
+      medCorr,
+      negSharePct,
+      pairCount: offDiag.length,
+      minPair,
+      maxPair,
+      diversifiers
+    };
+    _corrStage2Cache = { stage1Ref: s1, viewKey, val: s2 };
+  }
 
   // Validate / auto-select active pair
-  const codeToIdx = new Map(items.map((x, idx) => [x.code, idx]));
-  let idxA = codeToIdx.get(st.pairA);
-  let idxB = codeToIdx.get(st.pairB);
+  let idxA = s2.codeToIdx.get(st.pairA);
+  let idxB = s2.codeToIdx.get(st.pairB);
   if (idxA === undefined || idxB === undefined || idxA === idxB) {
-    if (minPair) {
-      idxA = minPair.i;
-      idxB = minPair.j;
+    if (s2.minPair) {
+      idxA = s2.minPair.i;
+      idxB = s2.minPair.j;
     } else {
       idxA = 0;
       idxB = Math.min(1, n - 1);
     }
-    st.pairA = items[idxA].code;
-    st.pairB = items[idxB].code;
+    st.pairA = s2.items[idxA].code;
+    st.pairB = s2.items[idxB].code;
   }
 
   _lastComputed = {
@@ -417,21 +483,7 @@ function computeActiveAnalysis() {
     dates: data.dates || [],
     benchmark: data.benchmark || null,
     allIndustries: data.industries,
-    items,
-    codeToIdx,
-    ordRawSeries,
-    ordResSeries,
-    ordRawMat,
-    ordResMat,
-    activeMat,
-    avgCorrs,
-    meanCorr,
-    medCorr,
-    negSharePct,
-    pairCount: offDiag.length,
-    minPair,
-    maxPair,
-    diversifiers,
+    ...s2,
     idxA,
     idxB
   };
@@ -1082,11 +1134,44 @@ export function renderIndustryCorrelation() {
   renderSummaryTable(ctx);
 }
 
+function updatePairSelectionHighlight(ctx) {
+  const { idxA, idxB } = ctx;
+  const table = document.getElementById("ind-corr-table");
+  if (table) {
+    table.querySelectorAll("th.is-selected").forEach(el => el.classList.remove("is-selected"));
+    table.querySelectorAll("td.is-active-pair").forEach(el => el.classList.remove("is-active-pair"));
+    const rowThs = table.querySelectorAll("tbody th.ind-row-th");
+    const colThs = table.querySelectorAll("thead th.ind-col-th");
+    rowThs[idxA]?.classList.add("is-selected");
+    rowThs[idxB]?.classList.add("is-selected");
+    colThs[idxA]?.classList.add("is-selected");
+    colThs[idxB]?.classList.add("is-selected");
+    table.querySelector(`td.ind-cell[data-r="${idxA}"][data-c="${idxB}"]`)?.classList.add("is-active-pair");
+    table.querySelector(`td.ind-cell[data-r="${idxB}"][data-c="${idxA}"]`)?.classList.add("is-active-pair");
+  }
+  const tbody = document.getElementById("ind-summary-tbody");
+  if (tbody) {
+    const cA = STATE.industry.pairA;
+    const cB = STATE.industry.pairB;
+    tbody.querySelectorAll("tr.ind-sum-row").forEach(tr => {
+      const c = tr.dataset.code;
+      tr.classList.toggle("is-selected", c === cA || c === cB);
+    });
+  }
+}
+
 export function selectIndustryPair(codeA, codeB, scrollToPair = false) {
   if (!codeA || !codeB || codeA === codeB) return;
   STATE.industry.pairA = codeA;
   STATE.industry.pairB = codeB;
-  renderIndustryCorrelation();
+  if (_lastComputed && _lastComputed.codeToIdx.has(codeA) && _lastComputed.codeToIdx.has(codeB)) {
+    _lastComputed.idxA = _lastComputed.codeToIdx.get(codeA);
+    _lastComputed.idxB = _lastComputed.codeToIdx.get(codeB);
+    updatePairSelectionHighlight(_lastComputed);
+    renderPairSection(_lastComputed);
+  } else {
+    renderIndustryCorrelation();
+  }
   if (scrollToPair) {
     const el = document.getElementById("ind-pair-card");
     if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -1134,10 +1219,12 @@ export async function loadIndustryCorrelation(forceFresh = false) {
   }
 
   try {
-    const data = await quantFetch(
-      "/api/industries/indices",
-      { window: st.window, freq: st.freq, weighting: st.weighting },
-      forceFresh ? { fresh: true } : undefined
+    const data = hydrateCompactIndices(
+      await quantFetch(
+        "/api/industries/indices",
+        { window: st.window, freq: st.freq, weighting: st.weighting, compact: 1 },
+        forceFresh ? { fresh: true } : undefined
+      )
     );
     clearGlobalAlert();
     st.data = data;
@@ -1263,20 +1350,14 @@ export function bindIndustryEvents() {
   // Pair selectors & quick buttons
   document.getElementById("ind-pair-a")?.addEventListener("change", (e) => {
     const nextA = e.target.value;
-    if (nextA === STATE.industry.pairB) {
-      STATE.industry.pairB = STATE.industry.pairA;
-    }
-    STATE.industry.pairA = nextA;
-    renderIndustryCorrelation();
+    const nextB = nextA === STATE.industry.pairB ? STATE.industry.pairA : STATE.industry.pairB;
+    selectIndustryPair(nextA, nextB, false);
   });
 
   document.getElementById("ind-pair-b")?.addEventListener("change", (e) => {
     const nextB = e.target.value;
-    if (nextB === STATE.industry.pairA) {
-      STATE.industry.pairA = STATE.industry.pairB;
-    }
-    STATE.industry.pairB = nextB;
-    renderIndustryCorrelation();
+    const nextA = nextB === STATE.industry.pairA ? STATE.industry.pairB : STATE.industry.pairA;
+    selectIndustryPair(nextA, nextB, false);
   });
 
   document.getElementById("btn-ind-pair-min")?.addEventListener("click", () => {

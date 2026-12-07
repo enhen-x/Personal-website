@@ -1,6 +1,6 @@
 import { esc, fmtNum, fmtPct, fmtMoneyShort, clsSign, median, clamp } from "./utils.js";
 import { STATE, saveWatchlist, saveCompareList } from "./state.js";
-import { quantFetch, fetchFinancialsChecked, fetchSharesSafe } from "./api.js";
+import { quantFetch, fetchFinancialsChecked, fetchSharesSafe, fetchStockBundle, fetchStockBundlesBatch, unpackBundleKline } from "./api.js";
 import { evaluateStockValuation, computePeerMetrics } from "./valuation-engine.js";
 
 let compareHandlers = {
@@ -586,7 +586,37 @@ export function syncCompareControls() {
   }
 }
 
+function storeCompareBundle(code, bundle) {
+  const fin = bundle?.financials || null;
+  const shareData = bundle?.shares || null;
+  const kNone = unpackBundleKline(bundle, "none", 1250);
+  const kFwd = unpackBundleKline(bundle, "forward", 750);
+  const snap = evaluateStockValuation({
+    finData: fin,
+    kUnadj: kNone,
+    kAdj: kFwd,
+    shareData,
+    valWindow: 1250,
+    valAlignMode: STATE.stock.valAlignMode || "pit",
+    dcfRMode: STATE.compare.rMode
+  });
+  if (snap.name) STATE.compare.names[code] = snap.name;
+  STATE.compare.cache[code] = { fin, kNone, kFwd, shareData, snap };
+  delete STATE.compare.errors[code];
+}
+
 export async function fetchOneComparePeer(code, forceFresh = false) {
+  try {
+    const bundle = await fetchStockBundle(
+      code,
+      { klineLimit: 1250, finLimit: 40, sharesLimit: 200 },
+      forceFresh ? { fresh: true } : undefined
+    );
+    storeCompareBundle(code, bundle);
+    return;
+  } catch {
+    // Fallback to legacy 4-request path if /bundle fails
+  }
   const enc = encodeURIComponent(code);
   const [fin, kNone, kFwd, shareData] = await Promise.all([
     forceFresh ? quantFetch(`/api/stocks/${enc}/financials`, { limit: 40 }, { fresh: true }) : fetchFinancialsChecked(code, 40),
@@ -630,25 +660,52 @@ export async function loadComparePeers(forceReload = false) {
 
   STATE.compare.loading = true;
   let done = 0;
-  if (statusEl) statusEl.textContent = `正在并发拉取并估值计算 (0 / ${needFetch.length})…`;
+  if (statusEl) statusEl.textContent = `正在批量拉取并测算 (0 / ${needFetch.length})…`;
 
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(3, needFetch.length) }, async () => {
-    while (cursor < needFetch.length) {
-      const idx = cursor++;
-      const c = needFetch[idx];
+  // Split into up to 2 parallel chunks of 5 so large baskets paint progressively while minimizing DB scans
+  const chunks = [];
+  const chunkSize = needFetch.length > 5 ? 5 : needFetch.length;
+  for (let i = 0; i < needFetch.length; i += chunkSize) {
+    chunks.push(needFetch.slice(i, i + chunkSize));
+  }
+
+  let finishedChunks = 0;
+  await Promise.all(
+    chunks.map(async (chunk) => {
       try {
-        await fetchOneComparePeer(c, forceReload);
+        const res = await fetchStockBundlesBatch(
+          chunk,
+          { klineLimit: 1250, finLimit: 40, sharesLimit: 200 },
+          forceReload ? { fresh: true } : undefined
+        );
+        for (const c of chunk) {
+          if (res.items[c]) {
+            try {
+              storeCompareBundle(c, res.items[c]);
+            } catch (err) {
+              STATE.compare.errors[c] = err?.message || "测算失败";
+            }
+          } else {
+            STATE.compare.errors[c] = res.errors[c] || "请求失败";
+          }
+          done++;
+        }
       } catch (err) {
-        STATE.compare.errors[c] = err?.message || "请求失败";
+        for (const c of chunk) {
+          STATE.compare.errors[c] = err?.message || "请求失败";
+          done++;
+        }
       } finally {
-        done++;
+        finishedChunks++;
         if (statusEl) statusEl.textContent = `测算进度 ${done} / ${needFetch.length}…`;
+        if (chunks.length > 1 && finishedChunks < chunks.length) {
+          renderCompareBasketTags();
+          renderCompareResults();
+        }
       }
-    }
-  });
+    })
+  );
 
-  await Promise.all(workers);
   STATE.compare.loading = false;
   STATE.compare.loaded = true;
   STATE.compare.dirty = false;
@@ -664,6 +721,12 @@ export async function loadComparePeers(forceReload = false) {
   renderCompareResults();
 }
 
+let _cmpRowsMemo = {
+  key: "",
+  snaps: [],
+  rows: []
+};
+
 export function getCompareRows() {
   const opts = {
     rMode: STATE.compare.rMode,
@@ -671,12 +734,21 @@ export function getCompareRows() {
     netCashAdj: STATE.compare.netCashAdj,
     rimAllowBelowBook: STATE.compare.rimAllowBelowBook
   };
-  const rows = [];
+  const key = `${opts.rMode}|${opts.scenario}|${opts.netCashAdj ? 1 : 0}|${opts.rimAllowBelowBook ? 1 : 0}`;
+  const snaps = [];
   for (const c of STATE.compare.codes) {
     const cached = STATE.compare.cache[c];
-    if (!cached?.snap) continue;
-    rows.push(computePeerMetrics(cached.snap, opts));
+    if (cached?.snap) snaps.push(cached.snap);
   }
+  if (
+    _cmpRowsMemo.key === key &&
+    _cmpRowsMemo.snaps.length === snaps.length &&
+    _cmpRowsMemo.snaps.every((s, i) => s === snaps[i])
+  ) {
+    return _cmpRowsMemo.rows;
+  }
+  const rows = snaps.map(snap => computePeerMetrics(snap, opts));
+  _cmpRowsMemo = { key, snaps, rows };
   return rows;
 }
 

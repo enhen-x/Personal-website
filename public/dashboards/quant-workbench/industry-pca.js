@@ -14,6 +14,7 @@ const GROUP_COLORS = {
 
 let _lastCtx = null;
 let _lastResult = null;
+let _pcaBaseCache = { key: "", metaRef: null, val: null };
 let _handlers = {
   onFocusSubset: null,
   onSelectPair: null
@@ -197,71 +198,113 @@ function computePcaModel(items, corr) {
 
 // ==================== Portfolio Weight Solvers ====================
 
-function projBoxSimplex(v, hi, loArr = null) {
+function projBoxSimplex(v, hi, loArr = null, outBuf = null, maxBisect = 26) {
   const n = v.length;
-  const lo = loArr || new Array(n).fill(0);
-  let loT = Math.min(...v) - hi;
-  let hiT = Math.max(...v);
-  for (let it = 0; it < 48; it++) {
+  let loT = v[0];
+  let hiT = v[0];
+  for (let i = 1; i < n; i++) {
+    if (v[i] < loT) loT = v[i];
+    if (v[i] > hiT) hiT = v[i];
+  }
+  loT -= hi;
+  for (let it = 0; it < maxBisect; it++) {
     const mid = 0.5 * (loT + hiT);
     let sum = 0;
-    for (let i = 0; i < n; i++) sum += Math.min(hi, Math.max(lo[i], v[i] - mid));
+    if (loArr) {
+      for (let i = 0; i < n; i++) {
+        let x = v[i] - mid;
+        if (x > hi) x = hi;
+        else if (x < loArr[i]) x = loArr[i];
+        sum += x;
+      }
+    } else {
+      for (let i = 0; i < n; i++) {
+        let x = v[i] - mid;
+        if (x > hi) x = hi;
+        else if (x < 0) x = 0;
+        sum += x;
+      }
+    }
+    if (Math.abs(sum - 1) < 1e-7) {
+      loT = hiT = mid;
+      break;
+    }
     if (sum > 1) loT = mid;
     else hiT = mid;
   }
   const tau = 0.5 * (loT + hiT);
-  const out = new Array(n);
+  const out = outBuf || new Float64Array(n);
   let sum = 0;
-  for (let i = 0; i < n; i++) {
-    const val = Math.min(hi, Math.max(lo[i], v[i] - tau));
-    out[i] = val;
-    sum += val;
+  if (loArr) {
+    for (let i = 0; i < n; i++) {
+      let val = v[i] - tau;
+      if (val > hi) val = hi;
+      else if (val < loArr[i]) val = loArr[i];
+      out[i] = val;
+      sum += val;
+    }
+  } else {
+    for (let i = 0; i < n; i++) {
+      let val = v[i] - tau;
+      if (val > hi) val = hi;
+      else if (val < 0) val = 0;
+      out[i] = val;
+      sum += val;
+    }
   }
-  if (sum > 0) for (let i = 0; i < n; i++) out[i] /= sum;
+  if (sum > 0) {
+    const inv = 1 / sum;
+    for (let i = 0; i < n; i++) out[i] *= inv;
+  }
   return out;
 }
 
 function makeAnchorLowerBounds(k, hasAnchor, hi) {
   if (!hasAnchor) return null;
-  const lo = new Array(k).fill(0);
+  const lo = new Float64Array(k);
   // Guarantee anchored core industry retains a meaningful floor weight (>=15% for K<=5, >=10% for K=8)
   lo[0] = Math.min(hi, Math.min(0.15, 0.8 / k));
   return lo;
 }
 
-function solveMinVolWeights(subCov, wCap, maxIter = 160, hasAnchor = false) {
+function solveMinVolWeights(subCov, wCap, maxIter = 160, hasAnchor = false, tol = 1e-8) {
   const k = subCov.length;
   if (k <= 1) return [1];
   if (wCap === "equal") return new Array(k).fill(1 / k);
   const hi = Math.max(Number(wCap) || 0.35, 1 / k + 1e-6);
   const lo = makeAnchorLowerBounds(k, hasAnchor, hi);
-  let w = new Array(k).fill(1 / k);
+  let w = new Float64Array(k);
+  w.fill(1 / k);
+  const cand = new Float64Array(k);
+  let next = new Float64Array(k);
+  const bisectSteps = tol >= 1e-6 ? 20 : 28;
 
   let tr = 0;
   for (let i = 0; i < k; i++) tr += subCov[i][i];
-  const step = tr > 1e-12 ? 0.45 / tr : 1;
+  const step2 = tr > 1e-12 ? 0.9 / tr : 2.0;
 
   for (let it = 0; it < maxIter; it++) {
-    const g = new Array(k);
     for (let i = 0; i < k; i++) {
       let s = 0;
       const row = subCov[i];
       for (let j = 0; j < k; j++) s += row[j] * w[j];
-      g[i] = 2 * s;
+      cand[i] = w[i] - step2 * s;
     }
-    const next = projBoxSimplex(w.map((wi, i) => wi - step * g[i]), hi, lo);
+    projBoxSimplex(cand, hi, lo, next, bisectSteps);
     let diff = 0;
     for (let i = 0; i < k; i++) diff += Math.abs(next[i] - w[i]);
+    const tmp = w;
     w = next;
-    if (diff < 1e-8) break;
+    next = tmp;
+    if (diff < tol) break;
   }
-  return w;
+  return Array.from(w);
 }
 
 /**
  * Exact Equal Risk Contribution (Risk Parity) via cyclical coordinate descent (Griveau-Billion et al.).
  */
-function solveErcWeights(subCov, wCap, maxIter = 120, hasAnchor = false) {
+function solveErcWeights(subCov, wCap, maxIter = 120, hasAnchor = false, tol = 1e-9) {
   const k = subCov.length;
   if (k <= 1) return [1];
   if (wCap === "equal") return new Array(k).fill(1 / k);
@@ -269,7 +312,7 @@ function solveErcWeights(subCov, wCap, maxIter = 120, hasAnchor = false) {
   const lo = makeAnchorLowerBounds(k, hasAnchor, hi);
 
   // Initialize inverse-vol weights
-  let w = new Array(k);
+  const w = new Float64Array(k);
   let sumIv = 0;
   for (let i = 0; i < k; i++) {
     const iv = 1 / Math.sqrt(Math.max(subCov[i][i], 1e-14));
@@ -291,43 +334,56 @@ function solveErcWeights(subCov, wCap, maxIter = 120, hasAnchor = false) {
       // Solve a*x^2 + b*x - target = 0 for x > 0
       const disc = b * b + 4 * a * target;
       const xNew = Math.max(1e-8, (-b + Math.sqrt(Math.max(disc, 0))) / (2 * a));
-      maxChg = Math.max(maxChg, Math.abs(xNew - w[i]));
+      const chg = Math.abs(xNew - w[i]);
+      if (chg > maxChg) maxChg = chg;
       w[i] = xNew;
     }
-    if (maxChg < 1e-9) break;
+    if (maxChg < tol) break;
   }
-  const s = w.reduce((acc, x) => acc + x, 0) || 1;
-  w = w.map(x => x / s);
+  let s = 0;
+  for (let i = 0; i < k; i++) s += w[i];
+  const invS = s > 0 ? 1 / s : 1;
+  for (let i = 0; i < k; i++) w[i] *= invS;
   if (hi < 0.999 || lo) {
-    w = projBoxSimplex(w, hi, lo);
+    projBoxSimplex(w, hi, lo, w, tol >= 1e-6 ? 20 : 28);
   }
-  return w;
+  return Array.from(w);
 }
 
 /**
  * Maximize Diversification Ratio DR = (w^T sigma) / sqrt(w^T Cov w)
  * Equivalent to solving Min-Vol on correlation matrix then dividing by sigma_i and normalizing!
  */
-function solveMaxDivWeights(subCov, wCap, maxIter = 140, hasAnchor = false) {
+function solveMaxDivWeights(subCov, wCap, maxIter = 140, hasAnchor = false, tol = 1e-8) {
   const k = subCov.length;
   if (k <= 1) return [1];
   if (wCap === "equal") return new Array(k).fill(1 / k);
   const hi = Math.max(Number(wCap) || 0.35, 1 / k + 1e-6);
   const lo = makeAnchorLowerBounds(k, hasAnchor, hi);
 
-  const sig = Array.from({ length: k }, (_, i) => Math.sqrt(Math.max(subCov[i][i], 1e-14)));
-  const subCorr = Array.from({ length: k }, (_, i) =>
-    Array.from({ length: k }, (_, j) => subCov[i][j] / (sig[i] * sig[j]))
-  );
-  // Solve min-var on correlation matrix (unconstrained simplex), then scale by 1/sig
-  const z = solveMinVolWeights(subCorr, 1.0, maxIter, false);
-  let raw = z.map((zi, i) => zi / sig[i]);
-  const s = raw.reduce((acc, x) => acc + x, 0) || 1;
-  let w = raw.map(x => x / s);
-  if (hi < 0.999 || lo) {
-    w = projBoxSimplex(w, hi, lo);
+  const sig = new Float64Array(k);
+  for (let i = 0; i < k; i++) sig[i] = Math.sqrt(Math.max(subCov[i][i], 1e-14));
+  const subCorr = new Array(k);
+  for (let i = 0; i < k; i++) {
+    const row = new Float64Array(k);
+    const si = sig[i];
+    const ci = subCov[i];
+    for (let j = 0; j < k; j++) row[j] = ci[j] / (si * sig[j]);
+    subCorr[i] = row;
   }
-  return w;
+  const z = solveMinVolWeights(subCorr, 1.0, maxIter, false, tol);
+  const raw = new Float64Array(k);
+  let s = 0;
+  for (let i = 0; i < k; i++) {
+    raw[i] = z[i] / sig[i];
+    s += raw[i];
+  }
+  const invS = s > 0 ? 1 / s : 1;
+  for (let i = 0; i < k; i++) raw[i] *= invS;
+  if (hi < 0.999 || lo) {
+    projBoxSimplex(raw, hi, lo, raw, tol >= 1e-6 ? 20 : 28);
+  }
+  return Array.from(raw);
 }
 
 function subsetCov(cov, idxs) {
@@ -368,18 +424,19 @@ function selectHedgeSubset(items, cov, corr, pca, strategy, K, wCap, anchorIdx) 
   // Helper: evaluate candidate subset (lower score is better)
   function evalSubset(cand, fast = true) {
     const sc = subsetCov(cov, cand);
-    const iters = fast ? 55 : 220;
+    const iters = fast ? 36 : 200;
+    const tol = fast ? 1e-6 : 1e-8;
     let w;
     if (strategy === "erc") {
-      w = solveErcWeights(sc, wCap, iters, hasAnchor);
+      w = solveErcWeights(sc, wCap, iters, hasAnchor, tol);
       return { w, score: calcPortVar(sc, w) };
     }
     if (strategy === "max_div") {
-      w = solveMaxDivWeights(sc, wCap, iters, hasAnchor);
+      w = solveMaxDivWeights(sc, wCap, iters, hasAnchor, tol);
       // Maximize DR (so minimize -DR)
       return { w, score: -calcDivRatio(sc, w) };
     }
-    w = solveMinVolWeights(sc, wCap, iters, hasAnchor);
+    w = solveMinVolWeights(sc, wCap, iters, hasAnchor, tol);
     return { w, score: calcPortVar(sc, w) };
   }
 
@@ -448,36 +505,45 @@ function selectHedgeSubset(items, cov, corr, pca, strategy, K, wCap, anchorIdx) 
     }
   }
 
+  const inSel = new Uint8Array(n);
+  inSel[startIdx] = 1;
   sel = [startIdx];
   while (sel.length < effK) {
     let bestC = -1, bestScore = Infinity;
+    const cand = sel.concat(-1);
+    const lastPos = cand.length - 1;
     for (let c = 0; c < n; c++) {
-      if (sel.includes(c)) continue;
-      const cand = [...sel, c];
+      if (inSel[c]) continue;
+      cand[lastPos] = c;
       const { score } = evalSubset(cand, true);
       if (score < bestScore) { bestScore = score; bestC = c; }
     }
     if (bestC === -1) break;
     sel.push(bestC);
+    inSel[bestC] = 1;
   }
 
   // 1-swap local refinement (never swap index 0 if anchored)
   const swapStart = hasAnchor ? 1 : 0;
   let curScore = evalSubset(sel, true).score;
-  for (let pass = 0; pass < 3; pass++) {
+  const swapCand = sel.slice();
+  for (let pass = 0; pass < 2; pass++) {
     let improved = false;
     for (let pos = swapStart; pos < sel.length; pos++) {
+      const oldIdx = sel[pos];
       for (let c = 0; c < n; c++) {
-        if (sel.includes(c)) continue;
-        const cand = sel.slice();
-        cand[pos] = c;
-        const { score } = evalSubset(cand, true);
+        if (inSel[c]) continue;
+        swapCand[pos] = c;
+        const { score } = evalSubset(swapCand, true);
         if (score < curScore - 1e-10) {
+          inSel[sel[pos]] = 0;
           sel[pos] = c;
+          inSel[c] = 1;
           curScore = score;
           improved = true;
         }
       }
+      swapCand[pos] = sel[pos];
     }
     if (!improved) break;
   }
@@ -1048,20 +1114,44 @@ export function renderIndustryPcaSection(ctx) {
   if (!ctx || !ctx.items || ctx.items.length < 3) return;
   syncIndustryPcaControls();
 
-  const { validRows, M, R, cov, corr } = buildCovCorr(ctx.items, ctx.ordRawSeries);
-  if (M < 10) return;
+  // Stage 1 cache: Cov/Corr + Jacobi PCA only depend on (data meta, item codes)
+  const baseKey = ctx.items.map(x => x.code).join(",");
+  let base;
+  let baseChanged = false;
+  if (_pcaBaseCache.metaRef === ctx.meta && _pcaBaseCache.key === baseKey && _pcaBaseCache.val) {
+    base = _pcaBaseCache.val;
+  } else {
+    const built = buildCovCorr(ctx.items, ctx.ordRawSeries);
+    if (built.M < 10) return;
+    const pca = computePcaModel(ctx.items, built.corr);
+    base = { ...built, pca, hedgeCache: new Map() };
+    _pcaBaseCache = { metaRef: ctx.meta, key: baseKey, val: base };
+    baseChanged = true;
+  }
 
-  const pca = computePcaModel(ctx.items, corr);
+  // Stage 2 cache: Hedge subset + backtest keyed by strategy/K/cap/anchor
   const st = STATE.industry;
   const anchorIdx = st.hedgeAnchor && ctx.codeToIdx.has(st.hedgeAnchor) ? ctx.codeToIdx.get(st.hedgeAnchor) : -1;
-  const { sel, w } = selectHedgeSubset(ctx.items, cov, corr, pca, st.hedgeStrategy, st.hedgeK, st.hedgeCap, anchorIdx);
-  const bt = backtestPortfolio(ctx, cov, corr, R, validRows, sel, w);
+  const hedgeKey = `${st.hedgeStrategy}|${st.hedgeK}|${st.hedgeCap}|${anchorIdx}`;
+  let hedgeRes = base.hedgeCache.get(hedgeKey);
+  if (!hedgeRes) {
+    const { sel, w } = selectHedgeSubset(
+      ctx.items, base.cov, base.corr, base.pca,
+      st.hedgeStrategy, st.hedgeK, st.hedgeCap, anchorIdx
+    );
+    const bt = backtestPortfolio(ctx, base.cov, base.corr, base.R, base.validRows, sel, w);
+    hedgeRes = { sel, w, bt };
+    base.hedgeCache.set(hedgeKey, hedgeRes);
+  }
 
-  _lastResult = { ctx, pca, sel, w, bt };
+  const { sel, w, bt } = hedgeRes;
+  _lastResult = { ctx, pca: base.pca, sel, w, bt };
 
-  renderPcaScreeSvg(pca);
-  renderPcaBiplotSvg(ctx, pca, new Set(sel));
-  renderHedgePortfolioPanel(ctx, pca, sel, w, bt);
+  if (baseChanged || !document.getElementById("ind-pca-scree-svg")?.childElementCount) {
+    renderPcaScreeSvg(base.pca);
+  }
+  renderPcaBiplotSvg(ctx, base.pca, new Set(sel));
+  renderHedgePortfolioPanel(ctx, base.pca, sel, w, bt);
 }
 
 export function exportHedgePortfolioCsv() {
@@ -1090,7 +1180,7 @@ export function exportHedgePortfolioCsv() {
 }
 
 export function bindIndustryPcaEvents() {
-  const bindSeg = (id, key, parseFn = v => v) => {
+  const bindSeg = (id, key, parseFn = v => v, fastRender = null) => {
     document.getElementById(id)?.addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-val]");
       if (!btn) return;
@@ -1098,15 +1188,23 @@ export function bindIndustryPcaEvents() {
       if (STATE.industry[key] === val) return;
       STATE.industry[key] = val;
       syncIndustryPcaControls();
-      if (_lastCtx) renderIndustryPcaSection(_lastCtx);
+      if (fastRender && _lastResult) {
+        fastRender(_lastResult);
+      } else if (_lastCtx) {
+        renderIndustryPcaSection(_lastCtx);
+      }
     });
   };
 
-  bindSeg("seg-ind-pca-plane", "pcaPlane");
+  bindSeg("seg-ind-pca-plane", "pcaPlane", v => v, (res) => {
+    renderPcaBiplotSvg(res.ctx, res.pca, new Set(res.sel));
+  });
   bindSeg("seg-ind-hedge-strat", "hedgeStrategy");
   bindSeg("seg-ind-hedge-k", "hedgeK", Number);
   bindSeg("seg-ind-hedge-cap", "hedgeCap");
-  bindSeg("seg-ind-hedge-chart", "hedgeChartMode");
+  bindSeg("seg-ind-hedge-chart", "hedgeChartMode", v => v, (res) => {
+    renderHedgeBacktestSvg(res.bt);
+  });
 
   document.getElementById("ind-hedge-anchor")?.addEventListener("change", (e) => {
     STATE.industry.hedgeAnchor = e.target.value || "";
