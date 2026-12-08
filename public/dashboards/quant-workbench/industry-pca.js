@@ -1272,7 +1272,7 @@ function renderHedgeBacktestSvg(bt) {
         <div class="tt-date">${esc(dates[idx])}（${isDd ? "水下回撤" : "归一化净值"}）</div>
         <div class="tt-row"><span style="color:#0f766e">${bt.isDynamic ? "动态调仓组合" : "对冲优化组合"}</span><strong>${isDd ? fmtPct(sPort[idx], 2) : `${fmtNum(sPort[idx], 1)} (${fmtPct(sPort[idx] - 100, 1, true)})`}</strong></div>
         <div class="tt-row"><span style="color:#d97706">入选行业等权</span><strong>${isDd ? fmtPct(sEw[idx], 2) : `${fmtNum(sEw[idx], 1)} (${fmtPct(sEw[idx] - 100, 1, true)})`}</strong></div>
-        <div class="tt-row"><span style="color:#64748b">全A市值加权</span><strong>${isDd ? fmtPct(sBench[idx], 2) : `${fmtNum(sBench[idx], 1)} (${fmtPct(sBench[idx] - 100, 1, true)})`}</strong></div>
+        <div class="tt-row"><span style="color:#64748b">全A流通市值加权</span><strong>${isDd ? fmtPct(sBench[idx], 2) : `${fmtNum(sBench[idx], 1)} (${fmtPct(sBench[idx] - 100, 1, true)})`}</strong></div>
         ${holdingsHtml}
       `;
       tip.style.display = "block";

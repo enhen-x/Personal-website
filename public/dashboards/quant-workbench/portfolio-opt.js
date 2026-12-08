@@ -475,7 +475,7 @@ export async function loadPortfolioData(forceFresh = false) {
           st.benchData = {
             window: st.window,
             dates: res.benchmark.dates,
-            benchmark: { code: "ALL_A", name: "全A市值加权", nav: res.benchmark.nav || [] }
+            benchmark: { code: "ALL_A", name: "全A流通市值加权", nav: res.benchmark.nav || [] }
           };
         }
         batchOk = true;
@@ -1212,7 +1212,7 @@ function renderPfCurveSvg(svgId, tipId, wrapId, ctx, isDd) {
         <div class="tt-row"><span style="color:#0f766e">${esc(ctx.activeRes.label)}</span><strong>${fVal(optS[idx])}</strong></div>
         ${cusS ? `<div class="tt-row"><span style="color:#1d4ed8">自定义权重</span><strong>${fVal(cusS[idx])}</strong></div>` : ""}
         <div class="tt-row"><span style="color:#d97706">自选等权</span><strong>${fVal(eqS[idx])}</strong></div>
-        <div class="tt-row"><span style="color:#64748b">全A市值加权</span><strong>${fVal(benchS[idx])}</strong></div>
+        <div class="tt-row"><span style="color:#64748b">全A流通市值加权</span><strong>${fVal(benchS[idx])}</strong></div>
       `;
       tip.style.display = "block";
       const px = e.clientX - wrap.getBoundingClientRect().left;
@@ -1357,7 +1357,7 @@ function renderStockCorrAndStrategyCompare(ctx) {
 
     const b = ctx.benchDiag;
     const benchRow = `<tr class="pf-pk-bench">
-      <td><strong>全A市值加权 (基准)</strong></td>
+      <td><strong>全A流通市值加权 (基准)</strong></td>
       <td class="right mono ${b.periodRet >= 0 ? "up" : "down"}">${fmtPct(b.periodRet, 1, true)}</td>
       <td class="right mono ${b.annRet >= 0 ? "up" : "down"}">${fmtPct(b.annRet, 1, true)}</td>
       <td class="right mono">${b.annVol.toFixed(1)}%</td>

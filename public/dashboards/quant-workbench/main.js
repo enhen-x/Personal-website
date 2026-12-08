@@ -88,8 +88,8 @@ function setTab5SubView(view, updateHash = true) {
   const hintEl = document.getElementById("tab5-subhint");
   if (hintEl) {
     hintEl.textContent = v === "portfolio"
-      ? "自选观察池多策略权重优化，与全A市值加权对比全收益净值与回撤"
-      : "31 个申万一级行业市值加权相关性、PCA 因子拆解与低波对冲";
+      ? "自选观察池多策略权重优化，与全A流通市值加权对比全收益净值与回撤"
+      : "31 个申万一级行业流通市值加权（剔除次新<1年）相关性、PCA 因子拆解与低波对冲";
   }
   if (v === "industry") {
     syncIndustryControls();

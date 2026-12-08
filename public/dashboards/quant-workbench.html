@@ -12,7 +12,7 @@
     u.searchParams.set('endpoint', ep);
     var merged = Object.assign({}, params || {});
     if (ep === '/api/screener' || ep === '/api/stocks' || ep === '/api/stocks/bundles' || ep === '/api/portfolio/series' || ep === '/api/industries/indices' || ep === '/api/industries/catalog' || ep === '/api/industries/members' || /\/(financials|peers|shares|bundle)$/.test(ep)) {
-      merged.v = '4';
+      merged.v = '5';
     }
     Object.keys(merged).sort().forEach(function (k) {
       var v = merged[k];
@@ -1798,7 +1798,7 @@
         <button type="button" data-val="industry" class="active">申万行业相关性与PCA对冲</button>
         <button type="button" data-val="portfolio">自选股组合透视与最佳权重</button>
       </div>
-      <span id="tab5-subhint" class="tab5-subhint">31 个申万一级行业市值加权相关性、PCA 因子拆解与低波对冲</span>
+      <span id="tab5-subhint" class="tab5-subhint">31 个申万一级行业流通市值加权（剔除次新&lt;1年）相关性、PCA 因子拆解与低波对冲</span>
     </div>
 
     <div id="tab5-view-industry">
@@ -1827,15 +1827,15 @@
         <div class="ind-ctrl-group">
           <span class="ind-ctrl-label">加权</span>
           <div class="seg" id="seg-ind-weight">
-            <button type="button" data-val="mcap" class="active">市值加权</button>
-            <button type="button" data-val="equal">等权对比</button>
+            <button type="button" data-val="mcap" class="active" title="动态 PIT 流通市值加权，并剔除上市未满 1 年的次新股">流通市值加权</button>
+            <button type="button" data-val="equal" title="全成分等权（同样剔除上市未满 1 年次新股）">等权对比</button>
           </div>
         </div>
         <div class="ind-ctrl-group">
           <span class="ind-ctrl-label">口径</span>
           <div class="seg" id="seg-ind-corr-mode">
             <button type="button" data-val="raw" class="active">原始收益率</button>
-            <button type="button" data-val="residual" title="对全A市值加权指数回归取残差后再算相关性，剥离大盘共同Beta">去大盘(残差)</button>
+            <button type="button" data-val="residual" title="对全A流通市值加权指数回归取残差后再算相关性，剥离大盘共同Beta">去大盘(残差)</button>
           </div>
         </div>
       </div>
@@ -1911,8 +1911,8 @@
     <div class="module-card">
       <div class="mod-header ind-matrix-head">
         <div>
-          <h2 id="ind-matrix-title" class="mod-title">一、申万一级行业市值加权相关性热力矩阵</h2>
-          <span id="ind-matrix-desc" class="mod-desc">全A前一日总市值链式加权（后复权全收益），切入后自动加载…</span>
+          <h2 id="ind-matrix-title" class="mod-title">一、申万一级行业流通市值加权相关性热力矩阵</h2>
+          <span id="ind-matrix-desc" class="mod-desc">全A动态流通市值链式加权（剔除次新&lt;1年 · 后复权全收益），切入后自动加载…</span>
         </div>
         <div class="ind-legend-bar" aria-label="相关性色阶图例">
           <span class="ind-leg-cap mono">-0.6 对冲</span>
@@ -1955,7 +1955,7 @@
       <div class="ind-pair-grid">
         <div class="ind-chart-box">
           <div class="ind-chart-head">
-            <span id="ind-pair-nav-title" class="ind-chart-title">归一化市值加权净值走势（基期 = 100）</span>
+            <span id="ind-pair-nav-title" class="ind-chart-title">归一化流通市值加权净值走势（基期 = 100）</span>
             <div id="ind-pair-nav-legend" class="ind-chart-legend"></div>
           </div>
           <div id="ind-pair-nav-wrap" class="ind-svg-wrap">
@@ -2159,7 +2159,7 @@
           <div class="ind-chart-legend" style="margin-bottom:4px;">
             <span class="ind-leg-item"><i style="background:#0f766e"></i>对冲优化组合</span>
             <span class="ind-leg-item"><i class="is-dash" style="border-color:#d97706"></i>入选行业等权</span>
-            <span class="ind-leg-item"><i class="is-dash" style="border-color:#94a3b8"></i>全A市值加权</span>
+            <span class="ind-leg-item"><i class="is-dash" style="border-color:#94a3b8"></i>全A流通市值加权</span>
           </div>
           <div id="ind-hedge-bt-wrap" class="ind-svg-wrap">
             <svg id="ind-hedge-bt-svg" class="ind-svg"></svg>
@@ -2190,7 +2190,7 @@
     <div class="module-card">
       <div class="mod-header">
         <div>
-          <h2 id="ind-summary-title" class="mod-title">四、申万一级自建市值加权指数画像与分散度排行</h2>
+          <h2 id="ind-summary-title" class="mod-title">四、申万一级自建流通市值加权指数画像与分散度排行</h2>
           <span class="mod-desc">点击表头排序；点击行业行自动配对当前窗口内相关性最低的对冲行业</span>
         </div>
       </div>
@@ -2205,14 +2205,15 @@
 
       <details class="ind-method-details">
         <summary>
-          <span class="ind-method-sum-title">自建市值加权行业指数编制与相关性口径说明</span>
+          <span class="ind-method-sum-title">自建流通市值加权行业指数编制与相关性口径说明</span>
           <span class="ind-method-sum-hint">点击展开</span>
         </summary>
         <div class="ind-method-body">
           <ul>
-            <li><strong>全成分前一日总市值链式加权</strong>：基于全库 5,580+ 只 A 股（2010 年至今），每日行业收益率按 <code>R<sub>I,t</sub> = Σ(MCap<sub>i,t-1</sub> · r<sub>i,t</sub>) / Σ MCap<sub>i,t-1</sub></code> 聚合后链式累乘，其中历史股本采用 <code>share_capital</code> ASOF 真实总股本，彻底消除新股上市、增发稀释与停复牌带来的市值跳变伪收益。</li>
+            <li><strong>动态自由流通市值链式加权（2005 年至今）</strong>：基于全库 5,580+ 只 A 股，每日行业收益率按 <code>R<sub>I,t</sub> = Σ(FloatMCap<sub>i,t-1</sub> · r<sub>i,t</sub>) / Σ FloatMCap<sub>i,t-1</sub></code> 聚合后链式累乘；历史权重采用 <code>share_capital</code> 严格 Point-in-Time（ASOF）前一日不复权价 × 流通股本（无静态股本回退），消除新股上市、增发稀释、解禁与停复牌带来的市值跳变伪收益。</li>
+            <li><strong>上市满 1 年（365 天）次新冷静期</strong>：参考中证/申万等主流宽基编制规则，个股自首个交易日起满 365 个自然日后才纳入行业及全 A 指数（2005 年前已上市老股豁免），彻底规避低流通比例、上市即高估破发的新股对行业指数造成剧烈失真。</li>
             <li><strong>后复权总回报口径（防除息伪相关）</strong>：个股日收益 <code>r<sub>i,t</sub></code> 取自后复权序列 <code>v_daily_hfq</code>（含分红再投资），避免银行/煤炭/石油石化/公用事业在 6–7 月集中除息造成同步缺口、人为推高高股息行业之间的伪正相关性。</li>
-            <li><strong>原始收益率 vs 去大盘(残差)相关性</strong>：A 股系统性 Beta 较强，原始相关性往往整体偏正；切换至 <code>去大盘(残差)</code> 后，先对全A市值加权指数做 OLS 回归剥离大盘 Beta，可清晰透视真正的风格/基本面对冲结构（例如银行/煤炭与电子/计算机呈显著负相关）。</li>
+            <li><strong>原始收益率 vs 去大盘(残差)相关性</strong>：A 股系统性 Beta 较强，原始相关性往往整体偏正；切换至 <code>去大盘(残差)</code> 后，先对全A流通市值加权指数做 OLS 回归剥离大盘 Beta，可清晰透视真正的风格/基本面对冲结构（例如银行/煤炭与电子/计算机呈显著负相关）。</li>
             <li><strong>层次聚类排序（UPGMA）</strong>：按距离 <code>d<sub>ij</sub> = 1 − r<sub>ij</sub></code> 做平均连锁层次聚类，使同频板块自动沿主对角线聚成清晰色块，直观识别行业间的“隐性同涨同跌团簇”。</li>
           </ul>
         </div>
@@ -2329,14 +2330,14 @@
       <div class="module-card">
         <div class="mod-header">
           <div>
-            <h2 class="mod-title">一、自选股组合 vs 全A市值加权：全收益净值与水下回撤对比</h2>
+            <h2 class="mod-title">一、自选股组合 vs 全A流通市值加权：全收益净值与水下回撤对比</h2>
             <span id="pf-align-note" class="mod-desc">对齐共同交易日并计算含分红复投全收益净值…</span>
           </div>
           <div class="ind-chart-legend">
             <span class="ind-leg-item"><i style="background:#0f766e"></i>当前主方案</span>
             <span class="ind-leg-item"><i style="background:#1d4ed8"></i>自定义权重</span>
             <span class="ind-leg-item"><i class="is-dash" style="border-color:#d97706"></i>自选等权</span>
-            <span class="ind-leg-item"><i class="is-dash" style="border-color:#94a3b8"></i>全A市值加权</span>
+            <span class="ind-leg-item"><i class="is-dash" style="border-color:#94a3b8"></i>全A流通市值加权</span>
           </div>
         </div>
         <div class="ind-pair-grid">
@@ -2439,7 +2440,7 @@
           </div>
           <div class="ind-chart-box">
             <div class="ind-chart-head">
-              <span class="ind-chart-title">各权重策略 vs 全A市值加权绩效总览</span>
+              <span class="ind-chart-title">各权重策略 vs 全A流通市值加权绩效总览</span>
             </div>
             <div class="table-wrap pf-table-wrap">
               <table class="ind-hedge-table pf-pk-table">

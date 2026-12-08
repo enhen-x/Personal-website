@@ -590,7 +590,7 @@ function renderCustomPicker(allInds) {
 function renderSummaryKpis(ctx) {
   const st = STATE.industry;
   const modeLbl = st.corrMode === "residual" ? "去大盘残差" : "原始收益率";
-  const wtLbl = st.weighting === "equal" ? "等权指数" : "市值加权";
+  const wtLbl = st.weighting === "equal" ? "等权指数" : "流通市值加权";
   const freqLbl = st.freq === "weekly" ? "周频" : "日频";
 
   const k1Val = document.getElementById("ind-kpi1-val");
@@ -664,20 +664,20 @@ function renderSummaryKpis(ctx) {
 
   const title1 = document.getElementById("ind-matrix-title");
   if (title1) {
-    title1.textContent = `一、申万一级行业${st.weighting === "equal" ? "等权" : "市值加权"}相关性热力矩阵`;
+    title1.textContent = `一、申万一级行业${st.weighting === "equal" ? "等权" : "流通市值加权"}相关性热力矩阵`;
   }
   const navTitle = document.getElementById("ind-pair-nav-title");
   if (navTitle) {
-    navTitle.textContent = `归一化${st.weighting === "equal" ? "等权" : "市值加权"}净值走势（基期 = 100）`;
+    navTitle.textContent = `归一化${st.weighting === "equal" ? "等权" : "流通市值加权"}净值走势（基期 = 100）`;
   }
   const title3 = document.getElementById("ind-summary-title");
   if (title3) {
-    title3.textContent = `四、申万一级自建${st.weighting === "equal" ? "等权" : "市值加权"}指数画像与分散度排行`;
+    title3.textContent = `四、申万一级自建${st.weighting === "equal" ? "等权" : "流通市值加权"}指数画像与分散度排行`;
   }
   const subtitle = document.getElementById("ind-matrix-desc");
   if (subtitle && ctx.meta) {
     const m = ctx.meta;
-    subtitle.textContent = `${m.start_date} ~ ${m.end_date}（共 ${m.return_obs} 个${freqLbl}收益样本 · ${wtLbl} · ${modeLbl}）· 点击任意单元格下钻双行业走势与滚动相关性`;
+    subtitle.textContent = `${m.start_date} ~ ${m.end_date}（共 ${m.return_obs} 个${freqLbl}收益样本 · ${wtLbl} · 剔除次新<1年 · ${modeLbl}）· 点击任意单元格下钻双行业走势与滚动相关性`;
   }
 }
 
@@ -958,7 +958,7 @@ function renderPairNavSvg(dates, indA, indB, benchmark) {
     leg.innerHTML = `
       <span class="ind-leg-item"><i style="background:#b91c1c"></i>${esc(indA.name)}</span>
       <span class="ind-leg-item"><i style="background:#0f766e"></i>${esc(indB.name)}</span>
-      <span class="ind-leg-item"><i class="is-dash" style="border-color:#94a3b8"></i>全A市值加权</span>
+      <span class="ind-leg-item"><i class="is-dash" style="border-color:#94a3b8"></i>全A流通市值加权</span>
     `;
   }
 
