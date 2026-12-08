@@ -1,5 +1,5 @@
 export const STATE = {
-  activeTab: "inspect",
+  activeTab: "industry",
   health: null,
   overview: null,
   inspectLoaded: false,
@@ -106,13 +106,20 @@ export const STATE = {
     sortBy: "impliedIrr",
     sortDir: "desc",
     peerAnchorCode: "",
+    peerMode: "industry",
     peerLevel: "l2",
     peerSortBy: "total_market_cap",
     peerOpen: true,
     peerLoading: false,
     peerError: "",
     peerData: null,
-    peerCache: {}
+    peerCache: {},
+    indCatalog: null,
+    indCatalogLoading: false,
+    indL1: "",
+    indL2: "",
+    indL3: "",
+    indMembersCache: {}
   },
   industry: {
     subView: "industry",
@@ -156,13 +163,9 @@ export const STATE = {
 
 export const LS_WATCHLIST_KEY = "quant_workbench_watchlist_v1";
 export const LS_COMPARE_KEY = "quant_workbench_compare_v1";
-export const DEFAULT_WATCHLIST = [
-  { code: "600519.SH", name: "贵州茅台" },
-  { code: "600036.SH", name: "招商银行" },
-  { code: "601318.SH", name: "中国平安" },
-  { code: "002594.SZ", name: "比亚迪" },
-  { code: "600900.SH", name: "长江电力" }
-];
+const LS_EMPTY_DEFAULT_MIGRATED_KEY = "quant_workbench_empty_defaults_v2";
+const LEGACY_DEFAULT_CODES = new Set(["600519.SH", "600036.SH", "601318.SH", "002594.SZ", "600900.SH"]);
+export const DEFAULT_WATCHLIST = [];
 
 export function lsGetJson(key) {
   try {
@@ -175,19 +178,39 @@ export function lsSetJson(key, val) {
   try { window.localStorage?.setItem(key, JSON.stringify(val)); } catch {}
 }
 
+function isLegacyDefaultOnly(list) {
+  if (!Array.isArray(list) || !list.length) return false;
+  const codes = list.map(it => String(typeof it === "string" ? it : it?.code || "").trim().toUpperCase()).filter(Boolean);
+  return codes.length > 0 && codes.length <= LEGACY_DEFAULT_CODES.size && codes.every(c => LEGACY_DEFAULT_CODES.has(c));
+}
+
 export function initPersistedLists() {
-  const savedWl = lsGetJson(LS_WATCHLIST_KEY);
-  if (Array.isArray(savedWl) && savedWl.length) {
+  let savedWl = lsGetJson(LS_WATCHLIST_KEY);
+  let savedCmp = lsGetJson(LS_COMPARE_KEY);
+
+  // One-time cleanup if localStorage only holds the legacy hardcoded 5-stock preset pool
+  if (!lsGetJson(LS_EMPTY_DEFAULT_MIGRATED_KEY)) {
+    if (isLegacyDefaultOnly(savedWl)) {
+      savedWl = [];
+      lsSetJson(LS_WATCHLIST_KEY, []);
+    }
+    if (isLegacyDefaultOnly(savedCmp)) {
+      savedCmp = [];
+      lsSetJson(LS_COMPARE_KEY, []);
+    }
+    lsSetJson(LS_EMPTY_DEFAULT_MIGRATED_KEY, true);
+  }
+
+  if (Array.isArray(savedWl)) {
     STATE.watchlist = savedWl
       .filter(it => it && it.code)
       .slice(0, 20)
       .map(it => ({ code: String(it.code).trim().toUpperCase(), name: String(it.name || "") }));
   } else {
-    STATE.watchlist = DEFAULT_WATCHLIST.map(x => ({ ...x }));
+    STATE.watchlist = [];
   }
 
-  const savedCmp = lsGetJson(LS_COMPARE_KEY);
-  if (Array.isArray(savedCmp) && savedCmp.length) {
+  if (Array.isArray(savedCmp)) {
     const codes = [];
     for (const it of savedCmp) {
       const c = String(typeof it === "string" ? it : it?.code || "").trim().toUpperCase();
@@ -197,12 +220,8 @@ export function initPersistedLists() {
       }
     }
     STATE.compare.codes = codes;
-  }
-  if (!STATE.compare.codes.length) {
-    STATE.compare.codes = STATE.watchlist.slice(0, 5).map(it => {
-      if (it.name) STATE.compare.names[it.code] = it.name;
-      return it.code;
-    });
+  } else {
+    STATE.compare.codes = [];
   }
 }
 

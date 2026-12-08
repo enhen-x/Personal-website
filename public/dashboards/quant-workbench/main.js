@@ -34,6 +34,10 @@ import {
   renderCompareScatter,
   renderCompareResults,
   performCompareSearch,
+  loadIndustryCatalog,
+  renderIndustryDropdowns,
+  loadIndustryMembersBySelection,
+  replaceBasketWithIndustryTop,
   loadIndustryPeers,
   renderIndustryPeersPanel,
   addTopRecommendedPeers
@@ -62,17 +66,17 @@ if (window.self !== window.top) {
 
 function parseHash() {
   const raw = (window.location.hash || "").replace(/^#/, "");
-  if (!raw || raw === "inspect") return { tab: "inspect" };
-  if (raw === "screener") return { tab: "screener" };
-  if (raw === "compare") return { tab: "compare" };
-  if (raw === "industry") return { tab: "industry", subView: "industry" };
+  if (!raw || raw === "industry") return { tab: "industry", subView: "industry" };
   if (raw === "portfolio") return { tab: "industry", subView: "portfolio" };
+  if (raw === "compare") return { tab: "compare" };
   if (raw === "stock") return { tab: "stock", code: STATE.stock.code };
   if (raw.startsWith("stock/")) {
     const code = decodeURIComponent(raw.slice(6)).trim().toUpperCase();
     return { tab: "stock", code: code || STATE.stock.code };
   }
-  return { tab: "inspect" };
+  if (raw === "screener") return { tab: "screener" };
+  if (raw === "inspect") return { tab: "inspect" };
+  return { tab: "industry", subView: "industry" };
 }
 
 function setTab5SubView(view, updateHash = true) {
@@ -147,13 +151,16 @@ function setTab(tab, opts = {}) {
       requestAnimationFrame(() => renderAllStockCharts());
     }
   } else if (tab === "compare") {
-    noteEl.textContent = "同业多维横比：红利 / 白马质量 / 周期三模式二维性价比定位";
+    noteEl.textContent = "同业多维横比：申万行业直选 + 红利 / 白马质量 / 周期三模式定位";
     renderCompareBasketTags();
     syncCompareControls();
-    const anchor = STATE.compare.peerAnchorCode && STATE.compare.codes.includes(STATE.compare.peerAnchorCode)
-      ? STATE.compare.peerAnchorCode
-      : (STATE.compare.codes[0] || STATE.stock.code);
-    if (anchor) {
+    loadIndustryCatalog(false);
+    if (STATE.compare.peerMode === "industry" && STATE.compare.indL1) {
+      loadIndustryMembersBySelection({ open: STATE.compare.peerOpen });
+    } else if (STATE.compare.codes.length) {
+      const anchor = STATE.compare.peerAnchorCode && STATE.compare.codes.includes(STATE.compare.peerAnchorCode)
+        ? STATE.compare.peerAnchorCode
+        : STATE.compare.codes[0];
       loadIndustryPeers(anchor, { open: true });
     } else {
       renderIndustryPeersPanel();
@@ -1143,10 +1150,13 @@ function bindEvents() {
   });
   document.getElementById("btn-cmp-clear").addEventListener("click", () => {
     STATE.compare.codes = [];
-    STATE.compare.peerAnchorCode = "";
-    STATE.compare.peerData = null;
-    STATE.compare.peerError = "";
-    STATE.compare.peerLoading = false;
+    STATE.compare.errors = {};
+    if (STATE.compare.peerMode !== "industry" || !STATE.compare.indL1) {
+      STATE.compare.peerAnchorCode = "";
+      STATE.compare.peerData = null;
+      STATE.compare.peerError = "";
+      STATE.compare.peerLoading = false;
+    }
     saveCompareList();
     renderCompareBasketTags();
     renderIndustryPeersPanel();
@@ -1154,14 +1164,34 @@ function bindEvents() {
   });
   document.getElementById("btn-cmp-refresh").addEventListener("click", () => {
     loadComparePeers(true);
-    if (STATE.compare.peerAnchorCode) {
+    if (STATE.compare.peerMode === "industry" && STATE.compare.indL1) {
+      loadIndustryMembersBySelection({ open: STATE.compare.peerOpen, forceFresh: true });
+    } else if (STATE.compare.peerAnchorCode) {
       loadIndustryPeers(STATE.compare.peerAnchorCode, { open: STATE.compare.peerOpen, forceFresh: true });
     }
+  });
+  document.getElementById("cmp-ind-l1")?.addEventListener("change", (e) => {
+    STATE.compare.indL1 = e.target.value || "";
+    STATE.compare.indL2 = "";
+    STATE.compare.indL3 = "";
+    loadIndustryMembersBySelection({ open: true });
+  });
+  document.getElementById("cmp-ind-l2")?.addEventListener("change", (e) => {
+    STATE.compare.indL2 = e.target.value || "";
+    STATE.compare.indL3 = "";
+    loadIndustryMembersBySelection({ open: true });
+  });
+  document.getElementById("cmp-ind-l3")?.addEventListener("change", (e) => {
+    STATE.compare.indL3 = e.target.value || "";
+    loadIndustryMembersBySelection({ open: true });
+  });
+  document.getElementById("btn-cmp-ind-replace")?.addEventListener("click", () => {
+    replaceBasketWithIndustryTop(5);
   });
   document.querySelectorAll("#seg-cmp-peer-level button").forEach(btn => {
     btn.addEventListener("click", () => {
       STATE.compare.peerLevel = btn.dataset.val || "l2";
-      if (STATE.compare.peerAnchorCode) {
+      if (STATE.compare.peerMode === "stock" && STATE.compare.peerAnchorCode) {
         loadIndustryPeers(STATE.compare.peerAnchorCode, { open: true });
       }
     });
@@ -1169,7 +1199,9 @@ function bindEvents() {
   document.querySelectorAll("#seg-cmp-peer-sort button").forEach(btn => {
     btn.addEventListener("click", () => {
       STATE.compare.peerSortBy = btn.dataset.val || "total_market_cap";
-      if (STATE.compare.peerAnchorCode) {
+      if (STATE.compare.peerMode === "industry" && STATE.compare.indL1) {
+        loadIndustryMembersBySelection({ open: true });
+      } else if (STATE.compare.peerAnchorCode) {
         loadIndustryPeers(STATE.compare.peerAnchorCode, { open: true });
       }
     });

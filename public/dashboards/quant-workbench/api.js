@@ -7,6 +7,7 @@ export function getClientCacheTtlMs(endpoint) {
   if (endpoint === "/api/overview") return 60000;
   if (endpoint === "/api/screener") return 180000;
   if (endpoint === "/api/industries/indices") return 300000;
+  if (endpoint === "/api/industries/catalog" || endpoint === "/api/industries/members") return 600000;
   if (endpoint === "/api/stocks") return 300000;
   if (endpoint === "/api/stocks/bundles" || endpoint === "/api/portfolio/series") return 180000;
   if (/\/kline$/.test(endpoint)) return 180000;
@@ -24,6 +25,8 @@ export function buildQuantUrl(endpoint, params = {}, fresh = false) {
     endpoint === "/api/stocks" ||
     endpoint === "/api/stocks/bundles" ||
     endpoint === "/api/portfolio/series" ||
+    endpoint === "/api/industries/catalog" ||
+    endpoint === "/api/industries/members" ||
     /\/(financials|peers|shares|bundle)$/.test(endpoint)
   ) {
     merged.v = API_SCHEMA_VER;

@@ -1634,6 +1634,27 @@ pre.json-pre {
 .watch-pill .x-del:hover { opacity: 1; background: rgba(185, 28, 28, 0.15); color: var(--crimson); }
 .watch-pill.active .x-del:hover { background: rgba(255, 255, 255, 0.22); color: #FFFFFF; }
 
+.cmp-ind-selector-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.cmp-ind-select {
+  min-width: 158px;
+  max-width: 220px;
+  height: 32px;
+  font-size: 12.5px;
+}
+.cmp-ind-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 .cmp-basket {
   display: flex;
   flex-wrap: wrap;
@@ -2328,6 +2349,14 @@ html, body {
   .chart-tooltip {
     max-width: min(260px, calc(100vw - 24px));
   }
+  .cmp-ind-selector-bar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .cmp-ind-select {
+    flex: 1 1 140px;
+    max-width: none;
+  }
   .cmp-peers-panel {
     padding: 10px;
   }
@@ -2368,7 +2397,28 @@ html, body {
   .dupont-grid {
     gap: 8px;
   }
-  .cmp-basket {
+  .cmp-ind-selector-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.cmp-ind-select {
+  min-width: 158px;
+  max-width: 220px;
+  height: 32px;
+  font-size: 12.5px;
+}
+.cmp-ind-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.cmp-basket {
     gap: 5px;
   }
   .cmp-tag {

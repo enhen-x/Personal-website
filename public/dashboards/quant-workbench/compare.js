@@ -80,10 +80,23 @@ function swLevelLabel(lv) {
 
 export function syncPeerPanelControls() {
   const cmp = STATE.compare;
+  const isIndustryMode = cmp.peerMode === "industry";
   const lv = cmp.peerLevel || "l2";
-  const sb = cmp.peerSortBy || "total_market_cap";
-  document.querySelectorAll("#seg-cmp-peer-level button").forEach(b => b.classList.toggle("active", b.dataset.val === lv));
-  document.querySelectorAll("#seg-cmp-peer-sort button").forEach(b => b.classList.toggle("active", b.dataset.val === sb));
+  let sb = cmp.peerSortBy || "total_market_cap";
+  if (isIndustryMode && sb === "mkt_cap_proximity") {
+    sb = "total_market_cap";
+    cmp.peerSortBy = sb;
+  }
+  const levelSeg = document.getElementById("seg-cmp-peer-level");
+  if (levelSeg) {
+    levelSeg.classList.toggle("hidden", isIndustryMode);
+    levelSeg.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.val === lv));
+  }
+  document.querySelectorAll("#seg-cmp-peer-sort button").forEach(b => {
+    const hideProx = isIndustryMode && b.dataset.val === "mkt_cap_proximity";
+    b.classList.toggle("hidden", hideProx);
+    b.classList.toggle("active", b.dataset.val === sb);
+  });
   const toggleBtn = document.getElementById("btn-cmp-peers-toggle");
   if (toggleBtn) {
     toggleBtn.textContent = cmp.peerOpen ? "收起" : "展开";
@@ -95,79 +108,289 @@ export function syncPeerPanelControls() {
   }
 }
 
+export function renderIndustryDropdowns() {
+  const sel1 = document.getElementById("cmp-ind-l1");
+  const sel2 = document.getElementById("cmp-ind-l2");
+  const sel3 = document.getElementById("cmp-ind-l3");
+  const repBtn = document.getElementById("btn-cmp-ind-replace");
+  if (!sel1 || !sel2 || !sel3) return;
+
+  const cmp = STATE.compare;
+  const catalog = cmp.indCatalog;
+  const l1List = Array.isArray(catalog?.l1) ? catalog.l1 : [];
+
+  sel1.innerHTML = `<option value="">${cmp.indCatalogLoading && !l1List.length ? "加载申万行业目录…" : "选择申万一级行业…"}</option>` +
+    l1List.map(g => `<option value="${esc(g.code)}">${esc(g.name)} (${g.count})</option>`).join("");
+  sel1.value = l1List.some(g => g.code === cmp.indL1) ? cmp.indL1 : "";
+
+  const curL1 = l1List.find(g => g.code === sel1.value) || null;
+  const l2List = curL1?.l2 || [];
+  sel2.disabled = !curL1 || !l2List.length;
+  sel2.innerHTML = `<option value="">${curL1 ? `全部二级 (${curL1.count})` : "全部二级行业"}</option>` +
+    l2List.map(g => `<option value="${esc(g.code)}">${esc(g.name)} (${g.count})</option>`).join("");
+  sel2.value = l2List.some(g => g.code === cmp.indL2) ? cmp.indL2 : "";
+
+  const curL2 = l2List.find(g => g.code === sel2.value) || null;
+  const l3List = curL2?.l3 || [];
+  sel3.disabled = !curL2 || !l3List.length;
+  sel3.innerHTML = `<option value="">${curL2 ? `全部三级 (${curL2.count})` : "全部三级行业"}</option>` +
+    l3List.map(g => `<option value="${esc(g.code)}">${esc(g.name)} (${g.count})</option>`).join("");
+  sel3.value = l3List.some(g => g.code === cmp.indL3) ? cmp.indL3 : "";
+
+  if (repBtn) {
+    const activeItems = getActivePeerItems();
+    const canReplace = Boolean(sel1.value && !cmp.peerLoading && (cmp.peerMode === "industry" ? activeItems.length > 0 : true));
+    repBtn.disabled = !canReplace;
+  }
+}
+
+export async function loadIndustryCatalog(forceFresh = false) {
+  const cmp = STATE.compare;
+  if (!forceFresh && cmp.indCatalog?.l1?.length) {
+    renderIndustryDropdowns();
+    return cmp.indCatalog;
+  }
+  if (cmp.indCatalogLoading && !forceFresh) return null;
+  cmp.indCatalogLoading = true;
+  renderIndustryDropdowns();
+  try {
+    const data = await quantFetch("/api/industries/catalog", {}, forceFresh ? { fresh: true } : undefined);
+    cmp.indCatalog = data;
+    return data;
+  } catch (err) {
+    console.warn("[compare] loadIndustryCatalog failed:", err?.message);
+    return null;
+  } finally {
+    cmp.indCatalogLoading = false;
+    renderIndustryDropdowns();
+  }
+}
+
+function getActiveIndustrySelection() {
+  const cmp = STATE.compare;
+  if (cmp.indL3) return { level: "l3", code: cmp.indL3 };
+  if (cmp.indL2) return { level: "l2", code: cmp.indL2 };
+  if (cmp.indL1) return { level: "l1", code: cmp.indL1 };
+  return null;
+}
+
+function getActivePeerItems() {
+  const cmp = STATE.compare;
+  if (cmp.peerMode === "industry") {
+    const sel = getActiveIndustrySelection();
+    if (!sel) return [];
+    return cmp.peerData?.level === sel.level && cmp.peerData?.industry_code === sel.code && Array.isArray(cmp.peerData?.items)
+      ? cmp.peerData.items
+      : [];
+  }
+  const anchorCode = (cmp.peerAnchorCode || "").trim().toUpperCase();
+  const data = cmp.peerData?.target?.thscode === anchorCode ? cmp.peerData : null;
+  return Array.isArray(data?.items) ? data.items : [];
+}
+
+export async function loadIndustryMembersBySelection(opts = {}) {
+  const { open = true, forceFresh = false } = opts;
+  const cmp = STATE.compare;
+  const sel = getActiveIndustrySelection();
+  cmp.peerMode = "industry";
+  cmp.peerAnchorCode = "";
+  if (!sel) {
+    peerReqSeq++;
+    cmp.peerData = null;
+    cmp.peerError = "";
+    cmp.peerLoading = false;
+    renderIndustryDropdowns();
+    renderCompareBasketTags();
+    renderIndustryPeersPanel();
+    return null;
+  }
+
+  if (open) cmp.peerOpen = true;
+  if (cmp.peerSortBy === "mkt_cap_proximity") {
+    cmp.peerSortBy = "total_market_cap";
+  }
+  const sortBy = cmp.peerSortBy || "total_market_cap";
+  const cacheKey = `${sel.level}|${sel.code}|${sortBy}`;
+  renderIndustryDropdowns();
+  renderCompareBasketTags();
+
+  if (!forceFresh && cmp.indMembersCache[cacheKey]) {
+    cmp.peerData = cmp.indMembersCache[cacheKey];
+    cmp.peerError = "";
+    cmp.peerLoading = false;
+    renderIndustryDropdowns();
+    renderIndustryPeersPanel();
+    return cmp.peerData;
+  }
+
+  const seq = ++peerReqSeq;
+  cmp.peerLoading = true;
+  cmp.peerError = "";
+  renderIndustryDropdowns();
+  renderIndustryPeersPanel();
+
+  try {
+    const data = await quantFetch(
+      "/api/industries/members",
+      { level: sel.level, code: sel.code, sort_by: sortBy, limit: 20 },
+      forceFresh ? { fresh: true } : undefined
+    );
+    if (seq !== peerReqSeq) return null;
+    cmp.peerLoading = false;
+    cmp.peerError = "";
+    cmp.peerData = data;
+    cmp.indMembersCache[cacheKey] = data;
+    if (Array.isArray(data?.items)) {
+      for (const it of data.items) {
+        if (it?.thscode && it?.name) {
+          cmp.names[String(it.thscode).toUpperCase()] = it.name;
+        }
+      }
+    }
+    renderIndustryDropdowns();
+    renderIndustryPeersPanel();
+    return data;
+  } catch (err) {
+    if (seq !== peerReqSeq) return null;
+    cmp.peerLoading = false;
+    cmp.peerError = err?.message || "请求失败";
+    cmp.peerData = null;
+    renderIndustryDropdowns();
+    renderIndustryPeersPanel();
+    return null;
+  }
+}
+
+export async function replaceBasketWithIndustryTop(maxAdd = 5) {
+  const cmp = STATE.compare;
+  const sel = getActiveIndustrySelection();
+  if (!sel) return 0;
+  let items = getActivePeerItems();
+  if (!items.length || cmp.peerMode !== "industry") {
+    const data = await loadIndustryMembersBySelection({ open: true });
+    items = Array.isArray(data?.items) ? data.items : [];
+  }
+  if (!items.length) return 0;
+
+  const nextCodes = [];
+  for (const it of items) {
+    if (nextCodes.length >= Math.min(maxAdd, 10)) break;
+    const c = String(it?.thscode || "").trim().toUpperCase();
+    if (!/^\d{6}\.(SH|SZ|BJ)$/.test(c) || nextCodes.includes(c)) continue;
+    if (it.name) cmp.names[c] = it.name;
+    nextCodes.push(c);
+  }
+  if (!nextCodes.length) return 0;
+
+  cmp.codes = nextCodes;
+  cmp.errors = {};
+  cmp.dirty = true;
+  saveCompareList();
+  renderCompareBasketTags();
+  renderIndustryPeersPanel();
+  if (STATE.activeTab === "compare") {
+    loadComparePeers(false);
+  }
+  return nextCodes.length;
+}
+
 export function renderIndustryPeersPanel() {
   const panel = document.getElementById("cmp-peers-panel");
+  const badgeEl = document.getElementById("cmp-peers-badge");
   const anchorEl = document.getElementById("cmp-peers-anchor-info");
   const listEl = document.getElementById("cmp-peers-list");
   const fillBtn = document.getElementById("btn-cmp-peers-fill");
   if (!panel || !listEl) return;
 
-  const anchorCode = (STATE.compare.peerAnchorCode || "").trim().toUpperCase();
-  if (!anchorCode) {
+  const cmp = STATE.compare;
+  const isIndustryMode = cmp.peerMode === "industry";
+  const sel = isIndustryMode ? getActiveIndustrySelection() : null;
+  const anchorCode = !isIndustryMode ? (cmp.peerAnchorCode || "").trim().toUpperCase() : "";
+
+  if ((isIndustryMode && !sel) || (!isIndustryMode && !anchorCode)) {
     panel.classList.add("hidden");
     listEl.innerHTML = "";
+    renderIndustryDropdowns();
     return;
   }
 
   panel.classList.remove("hidden");
   syncPeerPanelControls();
 
-  const data = STATE.compare.peerData?.target?.thscode === anchorCode ? STATE.compare.peerData : null;
-  const target = data?.target;
-  const anchorName = target?.name || STATE.compare.names[anchorCode] || "";
+  const data = isIndustryMode
+    ? (cmp.peerData?.level === sel.level && cmp.peerData?.industry_code === sel.code ? cmp.peerData : null)
+    : (cmp.peerData?.target?.thscode === anchorCode ? cmp.peerData : null);
+
+  if (badgeEl) {
+    badgeEl.textContent = isIndustryMode ? "申万行业成分股" : "申万同行业推荐";
+  }
 
   if (anchorEl) {
-    if (STATE.compare.peerLoading && !data) {
-      anchorEl.innerHTML = `正在查询 <strong>${esc(anchorCode)}${anchorName ? " " + esc(anchorName) : ""}</strong> 的申万2021同行…`;
-    } else if (data) {
-      const pathParts = [target?.sw_l1_name, target?.sw_l2_name, target?.sw_l3_name].filter(Boolean);
-      const pathText = pathParts.length ? pathParts.join(" › ") : (data.industry_name || "未分类");
-      const effLv = data.effective_level || STATE.compare.peerLevel || "l2";
-      const reqLv = data.requested_level || STATE.compare.peerLevel || "l2";
-      const fallbackBadge = effLv !== reqLv
-        ? `<span class="cmp-peers-fallback-pill">${esc(swLevelLabel(reqLv))}同行不足3只，已自动扩展至${esc(swLevelLabel(effLv))}</span>`
-        : "";
-      const cntTxt = data.total_in_industry != null ? ` · 当前${esc(swLevelLabel(effLv))}「${esc(data.industry_name || "--")}」共 ${data.total_in_industry} 只` : "";
-      anchorEl.innerHTML = `锚定 <strong>${esc(anchorCode)} ${esc(anchorName)}</strong> · ${esc(pathText)}${cntTxt}${fallbackBadge}`;
+    if (isIndustryMode) {
+      if (cmp.peerLoading && !data) {
+        anchorEl.innerHTML = `正在加载所选申万行业成分股…`;
+      } else if (data) {
+        const pathText = Array.isArray(data.path) && data.path.length ? data.path.join(" › ") : (data.industry_name || sel.code);
+        anchorEl.innerHTML = `当前选择 <strong>${esc(pathText)}</strong>（${esc(swLevelLabel(data.level || sel.level))} · 共 ${data.total_in_industry ?? data.items?.length ?? 0} 只）`;
+      } else {
+        anchorEl.innerHTML = `请选择申万行业查看成分股`;
+      }
     } else {
-      anchorEl.innerHTML = `锚定 <strong>${esc(anchorCode)}${anchorName ? " " + esc(anchorName) : ""}</strong> · 点击篮子标签可切换锚点`;
+      const target = data?.target;
+      const anchorName = target?.name || cmp.names[anchorCode] || "";
+      if (cmp.peerLoading && !data) {
+        anchorEl.innerHTML = `正在查询 <strong>${esc(anchorCode)}${anchorName ? " " + esc(anchorName) : ""}</strong> 的申万2021同行…`;
+      } else if (data) {
+        const pathParts = [target?.sw_l1_name, target?.sw_l2_name, target?.sw_l3_name].filter(Boolean);
+        const pathText = pathParts.length ? pathParts.join(" › ") : (data.industry_name || "未分类");
+        const effLv = data.effective_level || cmp.peerLevel || "l2";
+        const reqLv = data.requested_level || cmp.peerLevel || "l2";
+        const fallbackBadge = effLv !== reqLv
+          ? `<span class="cmp-peers-fallback-pill">${esc(swLevelLabel(reqLv))}同行不足3只，已自动扩展至${esc(swLevelLabel(effLv))}</span>`
+          : "";
+        const cntTxt = data.total_in_industry != null ? ` · 当前${esc(swLevelLabel(effLv))}「${esc(data.industry_name || "--")}」共 ${data.total_in_industry} 只` : "";
+        anchorEl.innerHTML = `锚定 <strong>${esc(anchorCode)} ${esc(anchorName)}</strong> · ${esc(pathText)}${cntTxt}${fallbackBadge}`;
+      } else {
+        anchorEl.innerHTML = `锚定 <strong>${esc(anchorCode)}${anchorName ? " " + esc(anchorName) : ""}</strong> · 点击篮子标签可切换锚点`;
+      }
     }
   }
 
   const items = Array.isArray(data?.items) ? data.items : [];
   if (fillBtn) {
-    const remaining = Math.max(0, 10 - STATE.compare.codes.length);
-    const candidates = items.filter(it => it?.thscode && !STATE.compare.codes.includes(it.thscode));
+    const remaining = Math.max(0, 10 - cmp.codes.length);
+    const candidates = items.filter(it => it?.thscode && !cmp.codes.includes(it.thscode));
     const canAdd = Math.min(5, remaining, candidates.length);
-    fillBtn.disabled = Boolean(STATE.compare.peerLoading || canAdd === 0);
+    fillBtn.disabled = Boolean(cmp.peerLoading || canAdd === 0);
     if (remaining === 0) {
       fillBtn.textContent = "篮子已满(10)";
     } else if (canAdd > 0) {
       fillBtn.textContent = `+ 补齐前${canAdd}只`;
     } else {
-      fillBtn.textContent = data ? "同行已全选" : "+ 补齐前5只";
+      fillBtn.textContent = data ? "已全选" : "+ 补齐前5只";
     }
   }
+  renderIndustryDropdowns();
 
-  if (!STATE.compare.peerOpen) return;
+  if (!cmp.peerOpen) return;
 
-  if (STATE.compare.peerLoading) {
-    listEl.innerHTML = `<div class="flat" style="font-size:12px;padding:12px 4px;grid-column:1 / -1;">正在拉取申万同行业公司列表…</div>`;
+  if (cmp.peerLoading) {
+    listEl.innerHTML = `<div class="flat" style="font-size:12px;padding:12px 4px;grid-column:1 / -1;">正在拉取申万行业成分股列表…</div>`;
     return;
   }
-  if (STATE.compare.peerError) {
-    listEl.innerHTML = `<div class="up" style="font-size:12px;padding:12px 4px;grid-column:1 / -1;">同行业推荐加载失败：${esc(STATE.compare.peerError)}</div>`;
+  if (cmp.peerError) {
+    listEl.innerHTML = `<div class="up" style="font-size:12px;padding:12px 4px;grid-column:1 / -1;">行业成分股加载失败：${esc(cmp.peerError)}</div>`;
     return;
   }
   if (!items.length) {
-    listEl.innerHTML = `<div class="flat" style="font-size:12px;padding:12px 4px;grid-column:1 / -1;">当前申万行业下暂无更多可比公司（可切换上方「申万二级」或「申万一级」扩大范围）</div>`;
+    listEl.innerHTML = `<div class="flat" style="font-size:12px;padding:12px 4px;grid-column:1 / -1;">当前申万行业下暂无更多可比公司（可放宽行业层级扩大范围）</div>`;
     return;
   }
 
   listEl.innerHTML = items.map(it => {
     const c = String(it.thscode || "").toUpperCase();
     const nm = it.name || c;
-    const inBasket = STATE.compare.codes.includes(c);
+    const inBasket = cmp.codes.includes(c);
     const subInd = it.sw_l3_name || it.sw_l2_name || data?.industry_name || "--";
     const peStr = it.pe_ttm != null ? `${fmtNum(it.pe_ttm, 1)}x` : "--";
     const pbStr = it.pb != null ? `${fmtNum(it.pb, 2)}x` : "--";
@@ -212,6 +435,7 @@ export async function loadIndustryPeers(anchorCode, opts = {}) {
   if (!/^\d{6}\.(SH|SZ|BJ)$/.test(clean)) {
     peerReqSeq++;
     STATE.compare.peerAnchorCode = "";
+    STATE.compare.peerMode = "industry";
     STATE.compare.peerData = null;
     STATE.compare.peerError = "";
     STATE.compare.peerLoading = false;
@@ -220,6 +444,7 @@ export async function loadIndustryPeers(anchorCode, opts = {}) {
     return null;
   }
 
+  STATE.compare.peerMode = "stock";
   STATE.compare.peerAnchorCode = clean;
   if (open) STATE.compare.peerOpen = true;
 
@@ -232,6 +457,12 @@ export async function loadIndustryPeers(anchorCode, opts = {}) {
     STATE.compare.peerData = STATE.compare.peerCache[cacheKey];
     STATE.compare.peerError = "";
     STATE.compare.peerLoading = false;
+    const t = STATE.compare.peerData?.target;
+    if (t?.sw_l1_code) {
+      STATE.compare.indL1 = t.sw_l1_code || "";
+      STATE.compare.indL2 = t.sw_l2_code || "";
+      STATE.compare.indL3 = t.sw_l3_code || "";
+    }
     renderIndustryPeersPanel();
     return STATE.compare.peerData;
   }
@@ -252,6 +483,11 @@ export async function loadIndustryPeers(anchorCode, opts = {}) {
     STATE.compare.peerError = "";
     STATE.compare.peerData = data;
     STATE.compare.peerCache[cacheKey] = data;
+    if (data?.target?.sw_l1_code) {
+      STATE.compare.indL1 = data.target.sw_l1_code || "";
+      STATE.compare.indL2 = data.target.sw_l2_code || "";
+      STATE.compare.indL3 = data.target.sw_l3_code || "";
+    }
     if (data?.target?.thscode && data.target.name) {
       STATE.compare.names[data.target.thscode] = data.target.name;
     }
@@ -276,9 +512,7 @@ export async function loadIndustryPeers(anchorCode, opts = {}) {
 }
 
 export function addTopRecommendedPeers(maxAdd = 5) {
-  const anchorCode = STATE.compare.peerAnchorCode;
-  const data = STATE.compare.peerData?.target?.thscode === anchorCode ? STATE.compare.peerData : null;
-  const items = Array.isArray(data?.items) ? data.items : [];
+  const items = getActivePeerItems();
   if (!items.length) return 0;
 
   let added = 0;
@@ -359,7 +593,7 @@ export function renderCompareBasketTags() {
   const box = document.getElementById("cmp-basket-tags");
   if (!box) return;
   if (!STATE.compare.codes.length) {
-    box.innerHTML = `<span class="flat" style="font-size:12px;">对比篮子为空，请通过上方搜索或个股看板添加同业标的</span>`;
+    box.innerHTML = `<span class="flat" style="font-size:12px;">对比篮子为空，请在上方直接选择申万行业或搜索添加同业标的</span>`;
     return;
   }
   const anchorCode = (STATE.compare.peerAnchorCode || "").trim().toUpperCase();

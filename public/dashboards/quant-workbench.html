@@ -11,7 +11,7 @@
     var u = new URL('/api/quant', window.location.origin);
     u.searchParams.set('endpoint', ep);
     var merged = Object.assign({}, params || {});
-    if (ep === '/api/screener' || ep === '/api/stocks' || ep === '/api/stocks/bundles' || ep === '/api/portfolio/series' || /\/(financials|peers|shares|bundle)$/.test(ep)) {
+    if (ep === '/api/screener' || ep === '/api/stocks' || ep === '/api/stocks/bundles' || ep === '/api/portfolio/series' || ep === '/api/industries/catalog' || ep === '/api/industries/members' || /\/(financials|peers|shares|bundle)$/.test(ep)) {
       merged.v = '3';
     }
     Object.keys(merged).sort().forEach(function (k) {
@@ -31,13 +31,15 @@
     });
   }
   var h = (window.location.hash || '').replace(/^#/, '');
-  if (!h || h === 'inspect') {
+  if (!h || h === 'industry') {
+    kick('/api/industries/indices', { window: '750d', freq: 'daily', weighting: 'mcap', compact: 1 });
+  } else if (h === 'compare') {
+    kick('/api/industries/catalog');
+  } else if (h === 'inspect') {
     kick('/health');
     kick('/api/overview');
   } else if (h === 'screener') {
     kick('/api/screener', { limit: 50, offset: 0, sort_by: 'avg_turnover_20d', sort_dir: 'desc' });
-  } else if (h === 'industry') {
-    kick('/api/industries/indices', { window: '750d', freq: 'daily', weighting: 'mcap', compact: 1 });
   } else if (h === 'stock' || h.indexOf('stock/') === 0) {
     var code = h.indexOf('stock/') === 0 ? decodeURIComponent(h.slice(6)).trim().toUpperCase() : '600519.SH';
     if (!code) code = '600519.SH';
@@ -64,7 +66,7 @@
   <!-- Masthead -->
   <header class="masthead">
     <div>
-      <div class="kicker">A-Share Research Workbench · Inspect · Screen · Value · Peers · Portfolio</div>
+      <div class="kicker">A-Share Research Workbench · Industry · Peers · Stock · Screen · Inspect</div>
       <h1>A股投研与组合工作台</h1>
       <p class="subtitle">
         覆盖 <span id="hdr-symbols" class="mono">--</span> 只 ·
@@ -105,19 +107,19 @@
   <!-- Primary Tabs -->
   <div class="primary-tabs-bar">
     <div class="primary-tabs" id="primary-tabs">
-      <button type="button" data-tab="inspect" class="active">1. 数据检验</button>
-      <button type="button" data-tab="screener">2. 多维筛选</button>
+      <button type="button" data-tab="industry" class="active">1. 行业与组合</button>
+      <button type="button" data-tab="compare">2. 同业对比</button>
       <button type="button" data-tab="stock">3. 个股看板</button>
-      <button type="button" data-tab="compare">4. 同业对比</button>
-      <button type="button" data-tab="industry">5. 行业与组合</button>
+      <button type="button" data-tab="screener">4. 多维筛选</button>
+      <button type="button" data-tab="inspect">5. 数据检验</button>
     </div>
     <div class="tab-subinfo">
-      <span id="tab-context-note">全库就绪度、数据新鲜度、同步任务与个股样本交叉检验</span>
+      <span id="tab-context-note">申万一级行业相关性、PCA 低波对冲与自选股组合权重优化</span>
     </div>
   </div>
 
-  <!-- ==================== TAB 1: 数据检验 ==================== -->
-  <section id="pane-inspect">
+  <!-- ==================== TAB 5: 数据检验 ==================== -->
+  <section id="pane-inspect" class="hidden">
     <!-- 4-DB Readiness Strip -->
     <div class="readiness-grid" id="readiness-grid">
       <div class="ready-card">
@@ -1538,12 +1540,26 @@
         </div>
       </div>
 
+      <div class="cmp-ind-selector-bar">
+        <span class="ctrl-label">申万行业直选:</span>
+        <select id="cmp-ind-l1" class="select cmp-ind-select" aria-label="选择申万一级行业">
+          <option value="">选择申万一级行业…</option>
+        </select>
+        <select id="cmp-ind-l2" class="select cmp-ind-select" aria-label="选择申万二级行业" disabled>
+          <option value="">全部二级行业</option>
+        </select>
+        <select id="cmp-ind-l3" class="select cmp-ind-select" aria-label="选择申万三级行业" disabled>
+          <option value="">全部三级行业</option>
+        </select>
+        <button id="btn-cmp-ind-replace" class="btn btn-primary btn-sm" type="button" disabled title="清空当前篮子并一键填入当前行业前5只标的">一键对比前5只</button>
+      </div>
+
       <div id="cmp-basket-tags" class="cmp-basket"></div>
       <div id="cmp-peers-panel" class="cmp-peers-panel hidden">
         <div class="cmp-peers-head">
           <div class="cmp-peers-title-wrap">
-            <span class="status-pill pill-pass">申万同行业推荐</span>
-            <span id="cmp-peers-anchor-info" class="cmp-peers-meta">选中或添加标的，自动展示申万2021同行业候选公司</span>
+            <span id="cmp-peers-badge" class="status-pill pill-pass">申万同行业推荐</span>
+            <span id="cmp-peers-anchor-info" class="cmp-peers-meta">通过上方申万行业下拉或搜索添加标的，浏览并勾选可比公司</span>
           </div>
           <div class="inline-group">
             <div class="seg" id="seg-cmp-peer-level" title="申万2021行业分类层级（不足3只同行时自动向上降级）">
@@ -1555,6 +1571,8 @@
               <button type="button" data-val="total_market_cap" class="active">市值龙头</button>
               <button type="button" data-val="mkt_cap_proximity">体量相近</button>
               <button type="button" data-val="avg_turnover_20d">高流动性</button>
+              <button type="button" data-val="div_yield_ttm">高股息</button>
+              <button type="button" data-val="roe_ttm_pct">高ROE</button>
             </div>
             <button id="btn-cmp-peers-fill" class="btn btn-sm" type="button">+ 补齐前5只</button>
             <button id="btn-cmp-peers-toggle" class="btn btn-sm" type="button">收起</button>
@@ -1772,8 +1790,8 @@
     </div>
   </section>
 
-  <!-- ==================== TAB 5: 行业与组合 ==================== -->
-  <section id="pane-industry" class="hidden">
+  <!-- ==================== TAB 1: 行业与组合 ==================== -->
+  <section id="pane-industry">
     <!-- Tab 5 Sub-View Bar -->
     <div class="tab5-subbar">
       <div class="seg tab5-subseg" id="seg-tab5-view">
