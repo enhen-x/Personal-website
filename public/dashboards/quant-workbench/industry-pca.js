@@ -908,7 +908,32 @@ function renderHedgeBacktestSvg(bt) {
   const xOf = (i) => pad.left + (n > 1 ? (i / (n - 1)) * plotW : plotW / 2);
   const yOf = (v) => pad.top + ((maxV - v) / Math.max(maxV - minV, 1e-6)) * plotH;
 
-  const buildPath = (arr) => arr.map((v, i) => (i ? "L" : "M") + xOf(i).toFixed(1) + "," + yOf(v).toFixed(1)).join("");
+  const buildPath = (arr) => {
+    const len = arr.length;
+    const maxBuckets = 260;
+    if (len <= maxBuckets * 2) {
+      return arr.map((v, i) => (i ? "L" : "M") + xOf(i).toFixed(1) + "," + yOf(v).toFixed(1)).join("");
+    }
+    let d = "";
+    const emit = (idx, val) => {
+      d += (d ? "L" : "M") + xOf(idx).toFixed(1) + "," + yOf(val).toFixed(1);
+    };
+    const step = len / maxBuckets;
+    for (let b = 0; b < maxBuckets; b++) {
+      const s = Math.floor(b * step);
+      const e = Math.min(len, Math.floor((b + 1) * step));
+      let minI = s, maxI = s, minY = arr[s], maxY = arr[s];
+      for (let i = s + 1; i < e; i++) {
+        const v = arr[i];
+        if (v < minY) { minY = v; minI = i; }
+        if (v > maxY) { maxY = v; maxI = i; }
+      }
+      if (minI === maxI) emit(minI, minY);
+      else if (minI < maxI) { emit(minI, minY); emit(maxI, maxY); }
+      else { emit(maxI, maxY); emit(minI, minY); }
+    }
+    return d;
+  };
 
   let html = "";
   for (let k = 0; k <= 4; k++) {
@@ -1109,22 +1134,97 @@ export function syncIndustryPcaControls() {
   document.querySelectorAll("#seg-ind-hedge-chart button").forEach(b => b.classList.toggle("active", b.dataset.val === st.hedgeChartMode));
 }
 
+function buildBaseFromPrecomputed(ctx) {
+  const an = ctx.analytics;
+  const order = ctx.order;
+  const items = ctx.items;
+  const n = items.length;
+  if (!an || !Array.isArray(order) || order.length !== n || !Array.isArray(an.cov) || !Array.isArray(an.raw_corr) || !Array.isArray(an.pca?.eig)) {
+    return null;
+  }
+
+  const cov = new Array(n);
+  const corr = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const oi = order[i];
+    const covRow = new Float64Array(n);
+    const corrRow = new Float64Array(n);
+    const srcCov = an.cov[oi];
+    const srcCorr = an.raw_corr[oi];
+    for (let j = 0; j < n; j++) {
+      const oj = order[j];
+      covRow[j] = srcCov[oj];
+      corrRow[j] = srcCorr[oj];
+    }
+    cov[i] = covRow;
+    corr[i] = corrRow;
+  }
+
+  const eig = an.pca.eig.map(e => ({
+    val: e.val,
+    vec: order.map(oi => e.vec[oi])
+  }));
+  const varShares = an.pca.varShares || [];
+  const cumShares = an.pca.cumShares || [];
+  const pcSummaries = [];
+  for (let k = 0; k < Math.min(3, eig.length); k++) {
+    const v = eig[k].vec;
+    const ranked = items.map((ind, i) => ({ name: ind.name, load: v[i] })).sort((a, b) => b.load - a.load);
+    pcSummaries.push({
+      k: k + 1,
+      sharePct: (varShares[k] || 0) * 100,
+      cumPct: (cumShares[k] || 0) * 100,
+      theme: k === 0 ? "全市场共同因子 (Beta)" : (k === 1 ? "核心风格分化轴" : "次级板块轮动轴"),
+      pos: ranked.slice(0, 3),
+      neg: ranked.slice(-3).reverse()
+    });
+  }
+
+  // Build validRows & R directly from ordRawSeries (indices 1..rawLen-1 are all valid in precomputed views)
+  const rawLen = ctx.ordRawSeries[0]?.length || 0;
+  const M = Math.max(0, rawLen - 1);
+  const validRows = new Array(M);
+  for (let k = 0; k < M; k++) validRows[k] = k + 1;
+  const R = ctx.ordRawSeries.map(src => src.subarray(1));
+
+  return {
+    validRows,
+    M,
+    R,
+    cov,
+    corr,
+    pca: {
+      eig,
+      varShares,
+      cumShares,
+      enb: an.pca.enb,
+      pc80Count: an.pca.pc80Count,
+      pcSummaries
+    }
+  };
+}
+
 export function renderIndustryPcaSection(ctx) {
   _lastCtx = ctx;
   if (!ctx || !ctx.items || ctx.items.length < 3) return;
   syncIndustryPcaControls();
 
-  // Stage 1 cache: Cov/Corr + Jacobi PCA only depend on (data meta, item codes)
+  // Stage 1 cache: Cov/Corr + PCA only depend on (data meta, item codes)
   const baseKey = ctx.items.map(x => x.code).join(",");
   let base;
   let baseChanged = false;
   if (_pcaBaseCache.metaRef === ctx.meta && _pcaBaseCache.key === baseKey && _pcaBaseCache.val) {
     base = _pcaBaseCache.val;
   } else {
-    const built = buildCovCorr(ctx.items, ctx.ordRawSeries);
-    if (built.M < 10) return;
-    const pca = computePcaModel(ctx.items, built.corr);
-    base = { ...built, pca, hedgeCache: new Map() };
+    const pre = buildBaseFromPrecomputed(ctx);
+    if (pre && pre.M >= 10) {
+      base = { ...pre, hedgeCache: new Map() };
+    } else {
+      const built = buildCovCorr(ctx.items, ctx.ordRawSeries);
+      if (built.M < 10) return;
+      const pca = computePcaModel(ctx.items, built.corr);
+      base = { ...built, pca, hedgeCache: new Map() };
+    }
     _pcaBaseCache = { metaRef: ctx.meta, key: baseKey, val: base };
     baseChanged = true;
   }

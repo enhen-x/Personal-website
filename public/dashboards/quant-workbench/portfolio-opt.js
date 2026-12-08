@@ -9,7 +9,8 @@ const WINDOW_LIMIT_MAP = {
   "250d": 320,
   "750d": 840,
   "1250d": 1360,
-  "2500d": 2650
+  "2500d": 2650,
+  "all": 3500
 };
 
 const STRATEGY_LABELS = {
@@ -412,13 +413,25 @@ export async function loadPortfolioData(forceFresh = false) {
       ind.meta?.window === st.window &&
       ind.meta?.freq === "daily" &&
       Array.isArray(ind.dates) &&
-      Array.isArray(ind.benchmark?.nav)
+      ind.benchmark
     ) {
-      st.benchData = {
-        window: st.window,
-        dates: ind.dates,
-        benchmark: ind.benchmark
-      };
+      if (!Array.isArray(ind.benchmark.nav) && Array.isArray(ind.benchmark.returns)) {
+        const rets = ind.benchmark.returns;
+        const nav = new Array(rets.length);
+        let cur = 100.0;
+        for (let i = 0; i < rets.length; i++) {
+          if (i > 0 && Number.isFinite(rets[i])) cur *= (1.0 + rets[i]);
+          nav[i] = Math.round(cur * 10000) / 10000;
+        }
+        ind.benchmark.nav = nav;
+      }
+      if (Array.isArray(ind.benchmark.nav) && ind.benchmark.nav.length) {
+        st.benchData = {
+          window: st.window,
+          dates: ind.dates,
+          benchmark: ind.benchmark
+        };
+      }
     }
   }
 

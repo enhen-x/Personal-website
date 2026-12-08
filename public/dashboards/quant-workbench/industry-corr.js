@@ -142,29 +142,63 @@ function computeRollingCorr(a, b, win) {
   return out;
 }
 
-function hydrateCompactIndices(data) {
-  if (!data || typeof data !== "object") return data;
-  const fillNav = (obj) => {
-    if (!obj || Array.isArray(obj.nav)) return;
-    const rets = obj.returns || [];
-    const nav = new Array(rets.length);
-    let cur = 100.0;
-    for (let i = 0; i < rets.length; i++) {
-      if (i > 0) {
-        const r = rets[i];
-        if (r !== null && r !== undefined && Number.isFinite(r)) {
-          cur *= (1.0 + r);
-        }
+function ensureNav(obj) {
+  if (!obj) return [];
+  if (Array.isArray(obj.nav)) return obj.nav;
+  const rets = obj.returns || [];
+  const nav = new Array(rets.length);
+  let cur = 100.0;
+  for (let i = 0; i < rets.length; i++) {
+    if (i > 0) {
+      const r = rets[i];
+      if (r !== null && r !== undefined && Number.isFinite(r)) {
+        cur *= (1.0 + r);
       }
-      nav[i] = Math.round(cur * 10000) / 10000;
     }
-    obj.nav = nav;
-  };
-  fillNav(data.benchmark);
-  if (Array.isArray(data.industries)) {
-    for (const ind of data.industries) fillNav(ind);
+    nav[i] = Math.round(cur * 10000) / 10000;
   }
-  return data;
+  obj.nav = nav;
+  return nav;
+}
+
+function buildDecimatedPath(arr, xOf, yOf, maxBuckets = 260) {
+  const n = arr.length;
+  if (n <= maxBuckets * 2) {
+    let d = "";
+    for (let i = 0; i < n; i++) {
+      const v = arr[i];
+      if (v === null || v === undefined || !Number.isFinite(v)) continue;
+      d += (d ? "L" : "M") + xOf(i).toFixed(1) + "," + yOf(v).toFixed(1);
+    }
+    return d;
+  }
+  let d = "";
+  const emit = (idx, val) => {
+    d += (d ? "L" : "M") + xOf(idx).toFixed(1) + "," + yOf(val).toFixed(1);
+  };
+  const step = n / maxBuckets;
+  for (let b = 0; b < maxBuckets; b++) {
+    const s = Math.floor(b * step);
+    const e = Math.min(n, Math.floor((b + 1) * step));
+    let minIdx = -1, maxIdx = -1, minV = Infinity, maxV = -Infinity;
+    for (let i = s; i < e; i++) {
+      const v = arr[i];
+      if (v === null || v === undefined || !Number.isFinite(v)) continue;
+      if (v < minV) { minV = v; minIdx = i; }
+      if (v > maxV) { maxV = v; maxIdx = i; }
+    }
+    if (minIdx === -1) continue;
+    if (minIdx === maxIdx) {
+      emit(minIdx, minV);
+    } else if (minIdx < maxIdx) {
+      emit(minIdx, minV);
+      emit(maxIdx, maxV);
+    } else {
+      emit(maxIdx, maxV);
+      emit(minIdx, minV);
+    }
+  }
+  return d;
 }
 
 /**
@@ -346,25 +380,47 @@ function computeActiveAnalysis() {
   if (_corrStage1Cache.dataRef === data && _corrStage1Cache.scopeKey === scopeKey && _corrStage1Cache.val) {
     s1 = _corrStage1Cache.val;
   } else {
+    const an = data.analytics;
+    const precompOk = Boolean(
+      an &&
+      Array.isArray(an.codes) &&
+      an.codes.length === n &&
+      Array.isArray(an.raw_corr) &&
+      Array.isArray(an.res_corr) &&
+      an.codes.every((c, i) => c === scoped[i].code)
+    );
     const benchF = toFloatSeries(data.benchmark?.returns || []);
     const rawSeries = scoped.map(ind => toFloatSeries(ind.returns || []));
-    const resSeries = rawSeries.map(rs => computeResidualsFast(rs, benchF));
 
-    const rawMat = Array.from({ length: n }, () => new Array(n).fill(null));
-    const resMat = Array.from({ length: n }, () => new Array(n).fill(null));
-    for (let i = 0; i < n; i++) {
-      rawMat[i][i] = 1;
-      resMat[i][i] = 1;
-      for (let j = i + 1; j < n; j++) {
-        const rr = pearsonCorrFast(rawSeries[i], rawSeries[j]);
-        const nr = pearsonCorrFast(resSeries[i], resSeries[j]);
-        rawMat[i][j] = rr;
-        rawMat[j][i] = rr;
-        resMat[i][j] = nr;
-        resMat[j][i] = nr;
+    if (precompOk) {
+      // Zero-compute fast path: reuse backend NumPy precomputed 31x31 matrices; residuals computed lazily for selected pair only
+      s1 = {
+        scoped,
+        benchF,
+        rawSeries,
+        resSeries: new Array(n).fill(null),
+        rawMat: an.raw_corr,
+        resMat: an.res_corr,
+        analytics: an
+      };
+    } else {
+      const resSeries = rawSeries.map(rs => computeResidualsFast(rs, benchF));
+      const rawMat = Array.from({ length: n }, () => new Array(n).fill(null));
+      const resMat = Array.from({ length: n }, () => new Array(n).fill(null));
+      for (let i = 0; i < n; i++) {
+        rawMat[i][i] = 1;
+        resMat[i][i] = 1;
+        for (let j = i + 1; j < n; j++) {
+          const rr = pearsonCorrFast(rawSeries[i], rawSeries[j]);
+          const nr = pearsonCorrFast(resSeries[i], resSeries[j]);
+          rawMat[i][j] = rr;
+          rawMat[j][i] = rr;
+          resMat[i][j] = nr;
+          resMat[j][i] = nr;
+        }
       }
+      s1 = { scoped, benchF, rawSeries, resSeries, rawMat, resMat, analytics: null };
     }
-    s1 = { scoped, rawSeries, resSeries, rawMat, resMat };
     _corrStage1Cache = { dataRef: data, scopeKey, val: s1 };
     _corrStage2Cache = { stage1Ref: null, viewKey: "", val: null };
   }
@@ -444,6 +500,9 @@ function computeActiveAnalysis() {
 
     const codeToIdx = new Map(items.map((x, idx) => [x.code, idx]));
     s2 = {
+      order,
+      benchF: s1.benchF,
+      analytics: s1.analytics,
       items,
       codeToIdx,
       ordRawSeries,
@@ -758,8 +817,14 @@ function renderPairSection(ctx) {
   const rawR = ordRawMat[idxA][idxB];
   const resR = ordResMat[idxA][idxB];
   const activeR = st.corrMode === "residual" ? resR : rawR;
-  const sA = st.corrMode === "residual" ? ordResSeries[idxA] : ordRawSeries[idxA];
-  const sB = st.corrMode === "residual" ? ordResSeries[idxB] : ordRawSeries[idxB];
+  let sA = ordRawSeries[idxA];
+  let sB = ordRawSeries[idxB];
+  if (st.corrMode === "residual") {
+    if (!ordResSeries[idxA]) ordResSeries[idxA] = computeResidualsFast(ordRawSeries[idxA], ctx.benchF);
+    if (!ordResSeries[idxB]) ordResSeries[idxB] = computeResidualsFast(ordRawSeries[idxB], ctx.benchF);
+    sA = ordResSeries[idxA];
+    sB = ordResSeries[idxB];
+  }
   const effWin = getEffectiveRollWin();
   const rollSeries = computeRollingCorr(sA, sB, effWin);
   const validRoll = rollSeries.filter(v => v !== null && Number.isFinite(v));
@@ -816,9 +881,9 @@ function renderPairNavSvg(dates, indA, indB, benchmark) {
   const plotW = W - pad.left - pad.right;
   const plotH = H - pad.top - pad.bottom;
 
-  const navA = indA.nav || [];
-  const navB = indB.nav || [];
-  const navM = benchmark?.nav || [];
+  const navA = ensureNav(indA);
+  const navB = ensureNav(indB);
+  const navM = ensureNav(benchmark);
   const n = dates.length;
 
   let minV = Infinity, maxV = -Infinity;
@@ -837,16 +902,7 @@ function renderPairNavSvg(dates, indA, indB, benchmark) {
 
   const xOf = (i) => pad.left + (n > 1 ? (i / (n - 1)) * plotW : plotW / 2);
   const yOf = (v) => pad.top + ((maxV - v) / (maxV - minV)) * plotH;
-
-  function buildPath(arr) {
-    let d = "";
-    for (let i = 0; i < n; i++) {
-      const v = arr[i];
-      if (v === null || v === undefined || !Number.isFinite(v)) continue;
-      d += (d ? "L" : "M") + xOf(i).toFixed(1) + "," + yOf(v).toFixed(1);
-    }
-    return d;
-  }
+  const buildPath = (arr) => buildDecimatedPath(arr, xOf, yOf, 260);
 
   // Grid ticks
   const yTicks = 4;
@@ -1207,6 +1263,34 @@ export function syncIndustryControls() {
   document.querySelectorAll("#seg-ind-scope button").forEach(b => b.classList.toggle("active", b.dataset.val === st.scope));
 }
 
+let _prefetchTimer = 0;
+function scheduleIndustryPrefetch(win, freq, weighting) {
+  if (_prefetchTimer) clearTimeout(_prefetchTimer);
+  _prefetchTimer = setTimeout(() => {
+    if (STATE.activeTab !== "industry") return;
+    const altWt = weighting === "mcap" ? "equal" : "mcap";
+    const altFreq = freq === "daily" ? "weekly" : "daily";
+    const targets = [
+      { window: win, freq, weighting: altWt, compact: 1 },
+      { window: win, freq: altFreq, weighting, compact: 1 },
+      { window: win, freq: altFreq, weighting: altWt, compact: 1 },
+    ];
+    if (win !== "750d") {
+      targets.push({ window: "750d", freq: "daily", weighting, compact: 1 });
+    }
+    (async () => {
+      for (const params of targets) {
+        if (STATE.activeTab !== "industry") break;
+        try {
+          await quantFetch("/api/industries/indices", params);
+        } catch {
+          // ignore background prefetch errors
+        }
+      }
+    })();
+  }, 380);
+}
+
 export async function loadIndustryCorrelation(forceFresh = false) {
   const st = STATE.industry;
   if (st.loading && !forceFresh) return;
@@ -1215,22 +1299,21 @@ export async function loadIndustryCorrelation(forceFresh = false) {
 
   const matrixWrap = document.getElementById("ind-matrix-scroll");
   if (matrixWrap && !st.data) {
-    matrixWrap.innerHTML = `<div class="ind-loading-box">正在加载 31 个申万一级行业全成分市值加权指数…</div>`;
+    matrixWrap.innerHTML = `<div class="ind-loading-box">正在加载 31 个申万一级行业预计算指数与 PCA 矩阵…</div>`;
   }
 
   try {
-    const data = hydrateCompactIndices(
-      await quantFetch(
-        "/api/industries/indices",
-        { window: st.window, freq: st.freq, weighting: st.weighting, compact: 1 },
-        forceFresh ? { fresh: true } : undefined
-      )
+    const data = await quantFetch(
+      "/api/industries/indices",
+      { window: st.window, freq: st.freq, weighting: st.weighting, compact: 1 },
+      forceFresh ? { fresh: true } : undefined
     );
     clearGlobalAlert();
     st.data = data;
     st.loadedKey = `${st.window}|${st.freq}|${st.weighting}`;
     st.loaded = true;
     renderIndustryCorrelation();
+    scheduleIndustryPrefetch(st.window, st.freq, st.weighting);
   } catch (err) {
     showGlobalAlert(err);
     if (matrixWrap) {

@@ -30,7 +30,7 @@ function getCacheControl(endpoint, isFresh) {
     return 'public, max-age=60, s-maxage=300, stale-while-revalidate=1800';
   }
   if (endpoint === '/api/industries/indices') {
-    return 'public, max-age=180, s-maxage=1800, stale-while-revalidate=7200';
+    return 'public, max-age=300, s-maxage=3600, stale-while-revalidate=14400';
   }
   if (endpoint === '/api/industries/catalog' || endpoint === '/api/industries/members') {
     return 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';

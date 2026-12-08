@@ -25,6 +25,7 @@ export function buildQuantUrl(endpoint, params = {}, fresh = false) {
     endpoint === "/api/stocks" ||
     endpoint === "/api/stocks/bundles" ||
     endpoint === "/api/portfolio/series" ||
+    endpoint === "/api/industries/indices" ||
     endpoint === "/api/industries/catalog" ||
     endpoint === "/api/industries/members" ||
     /\/(financials|peers|shares|bundle)$/.test(endpoint)

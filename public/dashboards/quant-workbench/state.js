@@ -126,7 +126,7 @@ export const STATE = {
     loaded: false,
     loadedKey: "",
     loading: false,
-    window: "750d",
+    window: "all",
     freq: "daily",
     weighting: "mcap",
     corrMode: "raw",
