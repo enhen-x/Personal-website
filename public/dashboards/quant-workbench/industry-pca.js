@@ -703,7 +703,7 @@ function finalizeDiagnostics(cov, corr, sel, w, btDates, portNav, ewNav, benchNa
   };
 }
 
-function backtestPortfolio(ctx, cov, corr, R, validRows, sel, w) {
+function backtestPortfolio(ctx, cov, corr, R, validRows, sel, w, rebalFreq = "semiannual") {
   const periodsPerYear = STATE.industry.freq === "weekly" ? 52 : 252;
   const M = validRows.length;
   const k = sel.length;
@@ -717,26 +717,82 @@ function backtestPortfolio(ctx, cov, corr, R, validRows, sel, w) {
   const ewRets = [];
   const benchSlice = [];
 
+  let curTotal = 100.0;
+  let ewTotal = 100.0;
+  let curVals = w.map(wi => curTotal * wi);
+  let ewVals = sel.map(() => ewTotal / k);
+  let rebalCount = 1;
+  let totalOneWayTurnover = 0;
+
   for (let t = 0; t < M; t++) {
-    let rp = 0;
-    let rew = 0;
-    for (let a = 0; a < k; a++) {
-      const rVal = R[sel[a]][t];
-      rp += w[a] * rVal;
-      rew += rVal / k;
-    }
     const rawIdx = validRows[t];
+    const curD = ctx.dates[rawIdx] || "";
+    const prevD = t > 0 ? (ctx.dates[validRows[t - 1]] || "") : "";
+
+    if (t > 0 && shouldRebalanceDate(prevD, curD, rebalFreq)) {
+      let l1 = 0;
+      if (curTotal > 0) {
+        for (let a = 0; a < k; a++) {
+          l1 += Math.abs(w[a] - curVals[a] / curTotal);
+        }
+      }
+      totalOneWayTurnover += 0.5 * l1;
+      rebalCount += 1;
+      for (let a = 0; a < k; a++) {
+        curVals[a] = curTotal * w[a];
+        ewVals[a] = ewTotal / k;
+      }
+    }
+
+    let nextTotal = 0;
+    let nextEwTotal = 0;
+    for (let a = 0; a < k; a++) {
+      const mult = Math.max(1 + R[sel[a]][t], 1e-6);
+      curVals[a] *= mult;
+      ewVals[a] *= mult;
+      nextTotal += curVals[a];
+      nextEwTotal += ewVals[a];
+    }
+
+    const rp = curTotal > 0 ? (nextTotal / curTotal - 1) : 0;
+    const rew = ewTotal > 0 ? (nextEwTotal / ewTotal - 1) : 0;
     const rb = Number.isFinite(benchRets[rawIdx]) ? benchRets[rawIdx] : 0;
+
+    curTotal = nextTotal;
+    ewTotal = nextEwTotal;
     portRets.push(rp);
     ewRets.push(rew);
     benchSlice.push(rb);
-    portNav.push(portNav[portNav.length - 1] * Math.max(1 + rp, 1e-6));
-    ewNav.push(ewNav[ewNav.length - 1] * Math.max(1 + rew, 1e-6));
+    portNav.push(curTotal);
+    ewNav.push(ewTotal);
     benchNav.push(benchNav[benchNav.length - 1] * Math.max(1 + rb, 1e-6));
-    btDates.push(ctx.dates[rawIdx] || "");
+    btDates.push(curD);
   }
 
-  return finalizeDiagnostics(cov, corr, sel, w, btDates, portNav, ewNav, benchNav, portRets, ewRets, benchSlice, periodsPerYear);
+  const years = portRets.length / periodsPerYear;
+  const annTurnoverPct = years > 0.15 ? (totalOneWayTurnover / years) * 100 : totalOneWayTurnover * 100;
+
+  return finalizeDiagnostics(
+    cov,
+    corr,
+    sel,
+    w,
+    btDates,
+    portNav,
+    ewNav,
+    benchNav,
+    portRets,
+    ewRets,
+    benchSlice,
+    periodsPerYear,
+    {
+      isDynamic: false,
+      rebalMode: "static",
+      rebalFreq,
+      rebalCount,
+      annTurnoverPct
+    }
+  );
 }
 
 /**
@@ -761,7 +817,7 @@ function backtestDynamicHedge(ctx, base, fixedSel, fixedW, opts) {
     return {
       sel: fixedSel,
       w: fixedW,
-      bt: backtestPortfolio(ctx, base.cov, base.corr, R, validRows, fixedSel, fixedW)
+      bt: backtestPortfolio(ctx, base.cov, base.corr, R, validRows, fixedSel, fixedW, rebalFreq)
     };
   }
 
@@ -1352,7 +1408,7 @@ function renderHedgePortfolioPanel(ctx, pca, sel, w, bt) {
     if (k4m) k4m.textContent = `有效持仓数 ${bt.effN.toFixed(2)} / ${sel.length} · DR 越高对冲降波越强`;
   }
 
-  // Constituents allocation table
+  const isCustom = STATE.industry.hedgeSelectMode === "custom";
   const tbody = document.getElementById("ind-hedge-tbody");
   if (tbody) {
     const rows = sel.map((idx, pos) => {
@@ -1369,12 +1425,12 @@ function renderHedgePortfolioPanel(ctx, pca, sel, w, bt) {
         riskPct: bt.riskContribPct[pos],
         intraCorr: bt.intraCorr[pos],
         roleTag,
-        isAnchor: STATE.industry.hedgeAnchor === ind.code
+        isAnchor: !isCustom && STATE.industry.hedgeAnchor === ind.code
       };
     }).sort((a, b) => b.weightPct - a.weightPct);
 
     tbody.innerHTML = rows.map(r => `
-      <tr class="ind-hedge-row" data-code="${esc(r.ind.code)}" title="点击锚定该行业重新寻优">
+      <tr class="ind-hedge-row" data-code="${esc(r.ind.code)}" title="${isCustom ? "点击从自选固定组合中移除该行业" : "点击锚定该行业重新寻优"}">
         <td>
           <strong>${esc(r.ind.name)}</strong>
           ${r.isAnchor ? `<span class="ind-anchor-badge">锚</span>` : ""}
@@ -1397,19 +1453,25 @@ function renderHedgePortfolioPanel(ctx, pca, sel, w, bt) {
   // Update titles & dynamic rebalance history timeline
   const tblTitle = document.getElementById("ind-hedge-tbl-title");
   if (tblTitle) {
-    tblTitle.textContent = bt.isDynamic
-      ? `最新一期动态持仓权重（${bt.latestDate || ""} 调仓 · 点击行可切换锚定）`
-      : "入选对冲行业权重与风险贡献（点击行可切换锚定）";
+    if (isCustom) {
+      tblTitle.textContent = bt.isDynamic
+        ? `自选固定 ${sel.length} 行业最新动态权重（${bt.latestDate || ""} 调权 · 点击行移除）`
+        : `自选固定 ${sel.length} 行业权重与风险贡献（固定板块不切换 · 点击行移除）`;
+    } else {
+      tblTitle.textContent = bt.isDynamic
+        ? `最新一期动态持仓权重（${bt.latestDate || ""} 调仓 · 点击行可切换锚定）`
+        : `固定 ${sel.length} 行业权重与风险贡献（点击行可切换锚定）`;
+    }
   }
   const btTitle = document.getElementById("ind-hedge-bt-title");
   if (btTitle) {
+    const fMap = { monthly: "月度", quarterly: "季度", semiannual: "半年度", annual: "年度" };
     if (bt.isDynamic) {
-      const mLbl = bt.rebalMode === "dyn_rotate" ? "动态轮动调仓(样本外)" : "动态调权(样本外)";
-      const fMap = { monthly: "月度", quarterly: "季度", semiannual: "半年度", annual: "年度" };
+      const mLbl = bt.rebalMode === "dyn_rotate" ? "动态轮动换板块(样本外)" : `固定${sel.length}行业·动态调权(样本外)`;
       const unitLbl = STATE.industry.freq === "weekly" ? "周" : "日";
-      btTitle.textContent = `${mLbl} · ${fMap[bt.rebalFreq] || "季度"} · 回看${bt.effLookback}${unitLbl} · 调仓${bt.rebalCount}次 · 年化换手${bt.annTurnoverPct.toFixed(0)}%`;
+      btTitle.textContent = `${mLbl} · ${fMap[bt.rebalFreq] || "半年度"} · 回看${bt.effLookback}${unitLbl} · 调仓${bt.rebalCount}次 · 年化换手${bt.annTurnoverPct.toFixed(0)}%`;
     } else {
-      btTitle.textContent = "对冲组合历史降波效果回测（静态全样本定期再平衡）";
+      btTitle.textContent = `${isCustom ? "自选" : ""}固定${sel.length}行业组合回测 · 静态${fMap[bt.rebalFreq] || "半年度"}再平衡 · 调仓${bt.rebalCount}次 · 年化换手${bt.annTurnoverPct.toFixed(1)}%`;
     }
   }
 
@@ -1444,20 +1506,109 @@ function renderHedgePortfolioPanel(ctx, pca, sel, w, bt) {
   renderHedgeBacktestSvg(bt);
 }
 
+// ==================== Custom Fixed-Industry Picker ====================
+
+function renderHedgeCustomPicker(ctx) {
+  const el = document.getElementById("ind-hedge-custom-picker");
+  if (!el || !ctx) return;
+  const isCustom = STATE.industry.hedgeSelectMode === "custom";
+  el.classList.toggle("hidden", !isCustom);
+  if (!isCustom) return;
+
+  const selected = STATE.industry.hedgeCustomCodes.filter(c => ctx.codeToIdx.has(c));
+  const selectedSet = new Set(selected);
+  const byGroup = new Map();
+  for (const ind of ctx.items) {
+    const g = ind.sector_group || "其他";
+    if (!byGroup.has(g)) byGroup.set(g, []);
+    byGroup.get(g).push(ind);
+  }
+  const groupOrder = ["大金融", "能源公用", "大消费医药", "科技制造", "周期材料", "地产基建"];
+  const orderedGroups = [...groupOrder.filter(g => byGroup.has(g)), ...[...byGroup.keys()].filter(g => !groupOrder.includes(g))];
+
+  const selectedChips = selected.map(code => {
+    const ind = ctx.items[ctx.codeToIdx.get(code)];
+    return `<button type="button" class="ind-hedge-selected-chip" data-hpick-code="${esc(code)}" title="点击移除">${esc(ind.name)} ×</button>`;
+  }).join("");
+
+  const groupsHtml = orderedGroups.map(g => {
+    const list = byGroup.get(g).slice().sort((a, b) => (b.total_mcap || 0) - (a.total_mcap || 0));
+    return `
+      <div class="ind-pick-group">
+        <span class="ind-pick-glabel">${esc(g)}</span>
+        <div class="ind-pick-pills">
+          ${list.map(ind => `<button type="button" class="ind-pick-pill ${selectedSet.has(ind.code) ? "active" : ""}" data-hpick-code="${esc(ind.code)}">${esc(ind.name)}</button>`).join("")}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  el.innerHTML = `
+    <div class="ind-pick-bar">
+      <span class="ind-pick-summary">
+        自选固定组合：已选 <strong class="mono">${selected.length}</strong> 个行业（至少 2 个 · 固定板块不随时间切换，且不影响上方 31 行业矩阵与 PCA）
+        ${selected.length < 2 ? `<span class="ind-hedge-custom-warn"> · 请再勾选 ${2 - selected.length} 个行业</span>` : ""}
+      </span>
+      <div class="ind-pick-actions">
+        <button type="button" class="preset-btn" data-hpick-act="load-auto">载入当前寻优组合</button>
+        <button type="button" class="preset-btn" data-hpick-act="clear">清空重选</button>
+      </div>
+    </div>
+    ${selectedChips ? `<div class="ind-hedge-selected-strip">${selectedChips}</div>` : ""}
+    <div class="ind-pick-groups">${groupsHtml}</div>
+  `;
+}
+
+function renderHedgeInsufficientCustom(selectedCount) {
+  ["ind-hkpi1-val", "ind-hkpi2-val", "ind-hkpi3-val", "ind-hkpi4-val"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = "--";
+  });
+  ["ind-hkpi1-meta", "ind-hkpi2-meta", "ind-hkpi3-meta", "ind-hkpi4-meta"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = "请在上方勾选至少 2 个固定行业";
+  });
+  const tbody = document.getElementById("ind-hedge-tbody");
+  if (tbody) {
+    tbody.innerHTML = `<tr><td colspan="7" class="center flat" style="padding:24px;">当前已选 ${selectedCount} 个行业，请至少勾选 2 个申万一级行业以计算组合净值与权重分配。</td></tr>`;
+  }
+  const svg = document.getElementById("ind-hedge-bt-svg");
+  if (svg) svg.innerHTML = "";
+  const logDetails = document.getElementById("ind-hedge-rebal-log");
+  if (logDetails) logDetails.classList.add("hidden");
+}
+
 // ==================== Public Controller ====================
 
 export function syncIndustryPcaControls() {
   const st = STATE.industry;
+  const isCustom = st.hedgeSelectMode === "custom";
+  if (isCustom) {
+    if (st.hedgeStrategy === "pca_ortho") st.hedgeStrategy = "erc";
+    if (st.hedgeRebalMode === "dyn_rotate") st.hedgeRebalMode = "static";
+  }
   const isDyn = st.hedgeRebalMode === "dyn_weight" || st.hedgeRebalMode === "dyn_rotate";
+
+  document.querySelectorAll("#seg-ind-hedge-select-mode button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.hedgeSelectMode || "auto")));
   document.querySelectorAll("#seg-ind-pca-plane button").forEach(b => b.classList.toggle("active", b.dataset.val === st.pcaPlane));
-  document.querySelectorAll("#seg-ind-hedge-strat button").forEach(b => b.classList.toggle("active", b.dataset.val === st.hedgeStrategy));
+  document.querySelectorAll("#seg-ind-hedge-strat button").forEach(b => {
+    b.classList.toggle("active", b.dataset.val === st.hedgeStrategy);
+    if (b.dataset.val === "pca_ortho") b.classList.toggle("hidden", isCustom);
+  });
   document.querySelectorAll("#seg-ind-hedge-k button").forEach(b => b.classList.toggle("active", Number(b.dataset.val) === st.hedgeK));
   document.querySelectorAll("#seg-ind-hedge-cap button").forEach(b => b.classList.toggle("active", String(b.dataset.val) === String(st.hedgeCap)));
-  document.querySelectorAll("#seg-ind-hedge-rebal-mode button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.hedgeRebalMode || "static")));
-  document.querySelectorAll("#seg-ind-hedge-rebal-freq button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.hedgeRebalFreq || "quarterly")));
+  document.querySelectorAll("#seg-ind-hedge-rebal-mode button").forEach(b => {
+    b.classList.toggle("active", b.dataset.val === (st.hedgeRebalMode || "static"));
+    if (b.dataset.val === "dyn_rotate") b.classList.toggle("hidden", isCustom);
+  });
+  document.querySelectorAll("#seg-ind-hedge-rebal-freq button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.hedgeRebalFreq || "semiannual")));
   document.querySelectorAll("#seg-ind-hedge-lookback button").forEach(b => b.classList.toggle("active", Number(b.dataset.val) === Number(st.hedgeLookback || 250)));
   document.querySelectorAll("#seg-ind-hedge-chart button").forEach(b => b.classList.toggle("active", b.dataset.val === st.hedgeChartMode));
-  document.getElementById("wrap-ind-hedge-rebal-freq")?.classList.toggle("hidden", !isDyn);
+
+  document.getElementById("wrap-ind-hedge-k")?.classList.toggle("hidden", isCustom);
+  document.getElementById("wrap-ind-hedge-anchor")?.classList.toggle("hidden", isCustom);
+  document.getElementById("btn-ind-hedge-to-custom")?.classList.toggle("hidden", isCustom);
+  document.getElementById("wrap-ind-hedge-rebal-freq")?.classList.remove("hidden");
   document.getElementById("wrap-ind-hedge-lookback")?.classList.toggle("hidden", !isDyn);
 }
 
@@ -1556,42 +1707,92 @@ export function renderIndustryPcaSection(ctx) {
     baseChanged = true;
   }
 
-  // Stage 2 cache: Hedge subset + backtest keyed by strategy/K/cap/anchor/rebalMode/rebalFreq/lookback
+  // Stage 2 cache: Hedge subset + backtest keyed by mode/strategy/K/cap/anchor/custom/rebalMode/rebalFreq/lookback
   const st = STATE.industry;
-  const anchorIdx = st.hedgeAnchor && ctx.codeToIdx.has(st.hedgeAnchor) ? ctx.codeToIdx.get(st.hedgeAnchor) : -1;
-  const rebalMode = st.hedgeRebalMode || "static";
-  const rebalFreq = st.hedgeRebalFreq || "quarterly";
+  const isCustom = st.hedgeSelectMode === "custom";
+  renderHedgeCustomPicker(ctx);
+
+  const rebalMode = isCustom && st.hedgeRebalMode === "dyn_rotate" ? "static" : (st.hedgeRebalMode || "static");
+  const rebalFreq = st.hedgeRebalFreq || "semiannual";
   const lookbackDays = Number(st.hedgeLookback) || 250;
-  const hedgeKey = `${st.hedgeStrategy}|${st.hedgeK}|${st.hedgeCap}|${anchorIdx}|${rebalMode}|${rebalMode === "static" ? "" : rebalFreq}|${rebalMode === "static" ? "" : lookbackDays}`;
+  const strategy = isCustom && st.hedgeStrategy === "pca_ortho" ? "erc" : st.hedgeStrategy;
+
+  if (isCustom) {
+    const customSel = [];
+    for (const code of st.hedgeCustomCodes) {
+      if (ctx.codeToIdx.has(code)) {
+        const idx = ctx.codeToIdx.get(code);
+        if (!customSel.includes(idx)) customSel.push(idx);
+      }
+    }
+    if (baseChanged || !document.getElementById("ind-pca-scree-svg")?.childElementCount) {
+      renderPcaScreeSvg(base.pca);
+    }
+    if (customSel.length < 2) {
+      renderPcaBiplotSvg(ctx, base.pca, new Set(customSel));
+      renderHedgeInsufficientCustom(customSel.length);
+      _lastResult = null;
+      return;
+    }
+
+    const customKey = customSel.join(",");
+    const hedgeKey = `custom|${customKey}|${strategy}|${st.hedgeCap}|${rebalMode}|${rebalFreq}|${rebalMode === "static" ? "" : lookbackDays}`;
+    let hedgeRes = base.hedgeCache.get(hedgeKey);
+    if (!hedgeRes) {
+      const subCov = subsetCov(base.cov, customSel);
+      const staticW = solveWeightsForStrategy(subCov, strategy, st.hedgeCap, false);
+      if (rebalMode === "static") {
+        const bt = backtestPortfolio(ctx, base.cov, base.corr, base.R, base.validRows, customSel, staticW, rebalFreq);
+        hedgeRes = { sel: customSel, w: staticW, bt };
+      } else {
+        hedgeRes = backtestDynamicHedge(ctx, base, customSel, staticW, {
+          strategy,
+          effK: customSel.length,
+          wCap: st.hedgeCap,
+          anchorIdx: -1,
+          rebalMode: "dyn_weight",
+          rebalFreq,
+          lookbackDays
+        });
+      }
+      base.hedgeCache.set(hedgeKey, hedgeRes);
+    }
+
+    const { sel, w, bt } = hedgeRes;
+    _lastResult = { ctx, pca: base.pca, sel, w, bt };
+    renderPcaBiplotSvg(ctx, base.pca, new Set(sel));
+    renderHedgePortfolioPanel(ctx, base.pca, sel, w, bt);
+    return;
+  }
+
+  const anchorIdx = st.hedgeAnchor && ctx.codeToIdx.has(st.hedgeAnchor) ? ctx.codeToIdx.get(st.hedgeAnchor) : -1;
+  const hedgeKey = `auto|${strategy}|${st.hedgeK}|${st.hedgeCap}|${anchorIdx}|${rebalMode}|${rebalFreq}|${rebalMode === "static" ? "" : lookbackDays}`;
   let hedgeRes = base.hedgeCache.get(hedgeKey);
   if (!hedgeRes) {
-    const staticKey = `${st.hedgeStrategy}|${st.hedgeK}|${st.hedgeCap}|${anchorIdx}|static||`;
-    let staticBase = base.hedgeCache.get(staticKey);
-    if (!staticBase && rebalMode !== "dyn_rotate") {
+    const subsetKey = `auto_sub|${strategy}|${st.hedgeK}|${st.hedgeCap}|${anchorIdx}`;
+    let subBase = base.hedgeCache.get(subsetKey);
+    if (!subBase && rebalMode !== "dyn_rotate") {
       const { sel: sSel, w: sW } = selectHedgeSubset(
         ctx.items, base.cov, base.corr, base.pca,
-        st.hedgeStrategy, st.hedgeK, st.hedgeCap, anchorIdx
+        strategy, st.hedgeK, st.hedgeCap, anchorIdx
       );
-      if (rebalMode === "static") {
-        const bt = backtestPortfolio(ctx, base.cov, base.corr, base.R, base.validRows, sSel, sW);
-        staticBase = { sel: sSel, w: sW, bt };
-        base.hedgeCache.set(staticKey, staticBase);
-      } else {
-        staticBase = { sel: sSel, w: sW };
-      }
+      subBase = { sel: sSel, w: sW };
+      base.hedgeCache.set(subsetKey, subBase);
     }
 
     if (rebalMode === "static") {
-      hedgeRes = staticBase;
+      const bt = backtestPortfolio(ctx, base.cov, base.corr, base.R, base.validRows, subBase.sel, subBase.w, rebalFreq);
+      hedgeRes = { sel: subBase.sel, w: subBase.w, bt };
+      base.hedgeCache.set(hedgeKey, hedgeRes);
     } else {
       const effK = clamp(st.hedgeK, 2, ctx.items.length);
       hedgeRes = backtestDynamicHedge(
         ctx,
         base,
-        staticBase?.sel || [],
-        staticBase?.w || [],
+        subBase?.sel || [],
+        subBase?.w || [],
         {
-          strategy: st.hedgeStrategy,
+          strategy,
           effK,
           wCap: st.hedgeCap,
           anchorIdx,
@@ -1656,6 +1857,57 @@ export function bindIndustryPcaEvents() {
     });
   };
 
+  document.getElementById("seg-ind-hedge-select-mode")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-val]");
+    if (!btn) return;
+    const val = btn.dataset.val === "custom" ? "custom" : "auto";
+    if (STATE.industry.hedgeSelectMode === val) return;
+    if (val === "custom" && STATE.industry.hedgeCustomCodes.length < 2 && _lastResult?.sel?.length) {
+      STATE.industry.hedgeCustomCodes = _lastResult.sel.map(idx => _lastResult.ctx.items[idx].code);
+    }
+    STATE.industry.hedgeSelectMode = val;
+    syncIndustryPcaControls();
+    if (_lastCtx) renderIndustryPcaSection(_lastCtx);
+  });
+
+  document.getElementById("btn-ind-hedge-to-custom")?.addEventListener("click", () => {
+    if (_lastResult?.sel?.length) {
+      STATE.industry.hedgeCustomCodes = _lastResult.sel.map(idx => _lastResult.ctx.items[idx].code);
+    }
+    STATE.industry.hedgeSelectMode = "custom";
+    syncIndustryPcaControls();
+    if (_lastCtx) renderIndustryPcaSection(_lastCtx);
+  });
+
+  document.getElementById("ind-hedge-custom-picker")?.addEventListener("click", (e) => {
+    const codeBtn = e.target.closest("[data-hpick-code]");
+    if (codeBtn) {
+      const code = codeBtn.dataset.hpickCode;
+      const cur = STATE.industry.hedgeCustomCodes;
+      const pos = cur.indexOf(code);
+      if (pos >= 0) cur.splice(pos, 1);
+      else cur.push(code);
+      if (_lastCtx) renderIndustryPcaSection(_lastCtx);
+      return;
+    }
+    const actBtn = e.target.closest("[data-hpick-act]");
+    if (!actBtn || !_lastCtx) return;
+    const act = actBtn.dataset.hpickAct;
+    if (act === "clear") {
+      STATE.industry.hedgeCustomCodes = [];
+      renderIndustryPcaSection(_lastCtx);
+    } else if (act === "load-auto") {
+      const base = _pcaBaseCache.val;
+      if (base) {
+        const st = STATE.industry;
+        const anchorIdx = st.hedgeAnchor && _lastCtx.codeToIdx.has(st.hedgeAnchor) ? _lastCtx.codeToIdx.get(st.hedgeAnchor) : -1;
+        const { sel } = selectHedgeSubset(_lastCtx.items, base.cov, base.corr, base.pca, st.hedgeStrategy, st.hedgeK, st.hedgeCap, anchorIdx);
+        st.hedgeCustomCodes = sel.map(idx => _lastCtx.items[idx].code);
+        renderIndustryPcaSection(_lastCtx);
+      }
+    }
+  });
+
   bindSeg("seg-ind-pca-plane", "pcaPlane", v => v, (res) => {
     renderPcaBiplotSvg(res.ctx, res.pca, new Set(res.sel));
   });
@@ -1686,6 +1938,14 @@ export function bindIndustryPcaEvents() {
     const tr = e.target.closest("tr.ind-hedge-row[data-code]");
     if (!tr) return;
     const code = tr.dataset.code;
+    if (STATE.industry.hedgeSelectMode === "custom") {
+      const pos = STATE.industry.hedgeCustomCodes.indexOf(code);
+      if (pos >= 0 && STATE.industry.hedgeCustomCodes.length > 2) {
+        STATE.industry.hedgeCustomCodes.splice(pos, 1);
+        if (_lastCtx) renderIndustryPcaSection(_lastCtx);
+      }
+      return;
+    }
     STATE.industry.hedgeAnchor = STATE.industry.hedgeAnchor === code ? "" : code;
     if (_lastCtx) renderIndustryPcaSection(_lastCtx);
   });

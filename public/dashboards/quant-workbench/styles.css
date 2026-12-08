@@ -3111,6 +3111,38 @@ html, body {
   font-size: 11.5px;
   color: var(--ink-faint);
 }
+.ind-hedge-custom-picker {
+  margin-top: 10px;
+  background: #ffffff;
+}
+.ind-hedge-custom-warn {
+  color: var(--crimson);
+  font-weight: 600;
+}
+.ind-hedge-selected-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 9px;
+}
+.ind-hedge-selected-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  color: #0f766e;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ind-hedge-selected-chip:hover {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
 
 .ind-hedge-kpis {
   margin-bottom: 14px;
