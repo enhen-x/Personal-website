@@ -12,7 +12,7 @@
     u.searchParams.set('endpoint', ep);
     var merged = Object.assign({}, params || {});
     if (ep === '/api/screener' || ep === '/api/stocks' || ep === '/api/stocks/bundles' || ep === '/api/portfolio/series' || ep === '/api/industries/indices' || ep === '/api/industries/catalog' || ep === '/api/industries/members' || /\/(financials|peers|shares|bundle)$/.test(ep)) {
-      merged.v = '3';
+      merged.v = '4';
     }
     Object.keys(merged).sort().forEach(function (k) {
       var v = merged[k];

@@ -10,7 +10,7 @@ const WINDOW_LIMIT_MAP = {
   "750d": 840,
   "1250d": 1360,
   "2500d": 2650,
-  "all": 3500
+  "all": 6000
 };
 
 const STRATEGY_LABELS = {
