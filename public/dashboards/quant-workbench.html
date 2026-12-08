@@ -32,7 +32,7 @@
   }
   var h = (window.location.hash || '').replace(/^#/, '');
   if (!h || h === 'industry') {
-    kick('/api/industries/indices', { window: 'all', freq: 'daily', weighting: 'mcap', compact: 1 });
+    kick('/api/industries/indices', { window: 'all', freq: 'weekly', weighting: 'mcap', compact: 1 });
   } else if (h === 'compare') {
     kick('/api/industries/catalog');
   } else if (h === 'inspect') {
@@ -1820,8 +1820,8 @@
         <div class="ind-ctrl-group">
           <span class="ind-ctrl-label">频率</span>
           <div class="seg" id="seg-ind-freq">
-            <button type="button" data-val="daily" class="active">日频</button>
-            <button type="button" data-val="weekly">周频</button>
+            <button type="button" data-val="daily">日频</button>
+            <button type="button" data-val="weekly" class="active">周频</button>
           </div>
         </div>
         <div class="ind-ctrl-group">
@@ -1834,8 +1834,8 @@
         <div class="ind-ctrl-group">
           <span class="ind-ctrl-label">口径</span>
           <div class="seg" id="seg-ind-corr-mode">
-            <button type="button" data-val="raw" class="active">原始收益率</button>
-            <button type="button" data-val="residual" title="对全A流通市值加权指数回归取残差后再算相关性，剥离大盘共同Beta">去大盘(残差)</button>
+            <button type="button" data-val="raw">原始收益率</button>
+            <button type="button" data-val="residual" class="active" title="对全A流通市值加权指数回归取残差后再算相关性，剥离大盘共同Beta">去大盘(残差)</button>
           </div>
         </div>
       </div>
@@ -2018,8 +2018,8 @@
           <div class="ind-ctrl-group">
             <span class="ind-ctrl-label">优化策略</span>
             <div class="seg" id="seg-ind-hedge-strat">
-              <button type="button" data-val="min_vol" class="active" title="在单行业权重上限下寻找组合方差最小的 K 个行业与最优权重">最小方差</button>
-              <button type="button" data-val="erc" title="Equal Risk Contribution：每个入选行业贡献相等的组合风险（1/K）">风险平价ERC</button>
+              <button type="button" data-val="min_vol" title="在单行业权重上限下寻找组合方差最小的 K 个行业与最优权重">最小方差</button>
+              <button type="button" data-val="erc" class="active" title="Equal Risk Contribution：每个入选行业贡献相等的组合风险（1/K）">风险平价ERC</button>
               <button type="button" data-val="max_div" title="最大化分散化比率 DR = 加权个体波动 / 组合实际波动，追求最纯的波动抵消">最大分散度</button>
               <button type="button" data-val="pca_ortho" title="在 PC2~PC4 主成分正交空间内选取相距最远的 K 个代表行业">PCA正交</button>
             </div>
@@ -2038,8 +2038,8 @@
             <span class="ind-ctrl-label">单行业上限</span>
             <div class="seg" id="seg-ind-hedge-cap">
               <button type="button" data-val="0.25">≤25%</button>
-              <button type="button" data-val="0.35" class="active">≤35%</button>
-              <button type="button" data-val="0.50">≤50%</button>
+              <button type="button" data-val="0.35">≤35%</button>
+              <button type="button" data-val="0.50" class="active">≤50%</button>
               <button type="button" data-val="equal">等权</button>
             </div>
           </div>
@@ -2048,21 +2048,21 @@
           <div class="ind-ctrl-group">
             <span class="ind-ctrl-label">调仓模式</span>
             <div class="seg" id="seg-ind-hedge-rebal-mode">
-              <button type="button" data-val="static" class="active" title="使用全窗口协方差一次确定静态权重">静态全样本</button>
+              <button type="button" data-val="static" title="使用全窗口协方差一次确定静态权重">静态全样本</button>
               <button type="button" data-val="dyn_weight" title="固定当前入选K个行业，每个调仓日仅用过去滚动窗口重新求最优权重（样本外）">动态调权</button>
-              <button type="button" data-val="dyn_rotate" title="完全样本外Walk-Forward：每个调仓日仅用历史滚动窗口重选K个行业并重新配权，零未来函数">动态轮动调仓</button>
+              <button type="button" data-val="dyn_rotate" class="active" title="完全样本外Walk-Forward：每个调仓日仅用历史滚动窗口重选K个行业并重新配权，零未来函数">动态轮动调仓</button>
             </div>
           </div>
-          <div class="ind-ctrl-group hidden" id="wrap-ind-hedge-rebal-freq">
+          <div class="ind-ctrl-group" id="wrap-ind-hedge-rebal-freq">
             <span class="ind-ctrl-label">调仓频率</span>
             <div class="seg" id="seg-ind-hedge-rebal-freq">
               <button type="button" data-val="monthly">月度</button>
-              <button type="button" data-val="quarterly" class="active">季度</button>
-              <button type="button" data-val="semiannual">半年度</button>
+              <button type="button" data-val="quarterly">季度</button>
+              <button type="button" data-val="semiannual" class="active">半年度</button>
               <button type="button" data-val="annual">年度</button>
             </div>
           </div>
-          <div class="ind-ctrl-group hidden" id="wrap-ind-hedge-lookback">
+          <div class="ind-ctrl-group" id="wrap-ind-hedge-lookback">
             <span class="ind-ctrl-label">滚动回看</span>
             <div class="seg" id="seg-ind-hedge-lookback">
               <button type="button" data-val="125">半年</button>
