@@ -2046,6 +2046,33 @@
         </div>
         <div class="ind-hedge-ctrl-row ind-hedge-ctrl-row-2">
           <div class="ind-ctrl-group">
+            <span class="ind-ctrl-label">调仓模式</span>
+            <div class="seg" id="seg-ind-hedge-rebal-mode">
+              <button type="button" data-val="static" class="active" title="使用全窗口协方差一次确定静态权重">静态全样本</button>
+              <button type="button" data-val="dyn_weight" title="固定当前入选K个行业，每个调仓日仅用过去滚动窗口重新求最优权重（样本外）">动态调权</button>
+              <button type="button" data-val="dyn_rotate" title="完全样本外Walk-Forward：每个调仓日仅用历史滚动窗口重选K个行业并重新配权，零未来函数">动态轮动调仓</button>
+            </div>
+          </div>
+          <div class="ind-ctrl-group hidden" id="wrap-ind-hedge-rebal-freq">
+            <span class="ind-ctrl-label">调仓频率</span>
+            <div class="seg" id="seg-ind-hedge-rebal-freq">
+              <button type="button" data-val="monthly">月度</button>
+              <button type="button" data-val="quarterly" class="active">季度</button>
+              <button type="button" data-val="semiannual">半年度</button>
+              <button type="button" data-val="annual">年度</button>
+            </div>
+          </div>
+          <div class="ind-ctrl-group hidden" id="wrap-ind-hedge-lookback">
+            <span class="ind-ctrl-label">滚动回看</span>
+            <div class="seg" id="seg-ind-hedge-lookback">
+              <button type="button" data-val="125">半年</button>
+              <button type="button" data-val="250" class="active">1年</button>
+              <button type="button" data-val="500">2年</button>
+            </div>
+          </div>
+        </div>
+        <div class="ind-hedge-ctrl-row ind-hedge-ctrl-row-2">
+          <div class="ind-ctrl-group">
             <span class="ind-ctrl-label">锚定行业</span>
             <select id="ind-hedge-anchor" class="ind-select" aria-label="锚定核心行业">
               <option value="">自动最优（全市场寻优）</option>
@@ -2099,7 +2126,7 @@
       <div class="ind-hedge-grid">
         <div class="ind-chart-box">
           <div class="ind-chart-head">
-            <span class="ind-chart-title">入选对冲行业权重与风险贡献（点击行可切换锚定）</span>
+            <span id="ind-hedge-tbl-title" class="ind-chart-title">入选对冲行业权重与风险贡献（点击行可切换锚定）</span>
           </div>
           <div class="table-wrap ind-hedge-table-wrap">
             <table class="ind-hedge-table">
@@ -2123,7 +2150,7 @@
 
         <div class="ind-chart-box">
           <div class="ind-chart-head">
-            <span class="ind-chart-title">对冲组合历史降波效果回测（定期再平衡）</span>
+            <span id="ind-hedge-bt-title" class="ind-chart-title">对冲组合历史降波效果回测（静态全样本定期再平衡）</span>
             <div class="seg" id="seg-ind-hedge-chart">
               <button type="button" data-val="nav" class="active">累计净值</button>
               <button type="button" data-val="dd">水下回撤</button>
@@ -2140,6 +2167,23 @@
           </div>
         </div>
       </div>
+
+      <details id="ind-hedge-rebal-log" class="ind-rebal-log hidden">
+        <summary id="ind-hedge-rebal-summary" class="ind-rebal-summary">展开动态调仓历史明细</summary>
+        <div class="table-wrap ind-rebal-table-wrap">
+          <table class="ind-rebal-table">
+            <thead>
+              <tr>
+                <th style="width:54px;">期数</th>
+                <th style="width:100px;">调仓日</th>
+                <th class="right" style="width:82px;">单边换手</th>
+                <th>当期入选行业与目标权重</th>
+              </tr>
+            </thead>
+            <tbody id="ind-hedge-rebal-tbody"></tbody>
+          </table>
+        </div>
+      </details>
     </div>
 
     <!-- Section 4: Industry Index Profile & Diversification Table -->
@@ -2227,7 +2271,15 @@
             <div class="seg" id="seg-pf-rebal">
               <button type="button" data-val="quarterly" class="active">季度</button>
               <button type="button" data-val="monthly">月度</button>
+              <button type="button" data-val="semiannual">半年度</button>
               <button type="button" data-val="buy_hold">买入持有</button>
+            </div>
+          </div>
+          <div class="ind-ctrl-group">
+            <span class="ind-ctrl-label">调仓口径</span>
+            <div class="seg" id="seg-pf-opt-mode">
+              <button type="button" data-val="static" class="active" title="全窗口协方差一次定权，按周期再平衡至固定目标权重">静态全样本</button>
+              <button type="button" data-val="dynamic" title="完全样本外Walk-Forward：每个调仓日仅用过去1年滚动数据重新求解最优权重">滚动动态调仓</button>
             </div>
           </div>
           <div class="ind-ctrl-actions">
@@ -2307,6 +2359,23 @@
             </div>
           </div>
         </div>
+
+        <details id="pf-rebal-log" class="ind-rebal-log hidden">
+          <summary id="pf-rebal-summary" class="ind-rebal-summary">展开动态调仓历史明细</summary>
+          <div class="table-wrap ind-rebal-table-wrap">
+            <table class="ind-rebal-table">
+              <thead>
+                <tr>
+                  <th style="width:54px;">期数</th>
+                  <th style="width:100px;">调仓日</th>
+                  <th class="right" style="width:82px;">单边换手</th>
+                  <th>当期目标持仓权重</th>
+                </tr>
+              </thead>
+              <tbody id="pf-rebal-tbody"></tbody>
+            </table>
+          </div>
+        </details>
       </div>
 
       <!-- Section 2: Optimal Weights Table & Shenwan Industry Exposure -->

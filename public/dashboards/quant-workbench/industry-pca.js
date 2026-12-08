@@ -554,72 +554,111 @@ function selectHedgeSubset(items, cov, corr, pca, strategy, K, wCap, anchorIdx) 
 
 // ==================== Portfolio Backtest & Diagnostics ====================
 
-function backtestPortfolio(ctx, cov, corr, R, validRows, sel, w) {
-  const periodsPerYear = STATE.industry.freq === "weekly" ? 52 : 252;
-  const M = validRows.length;
-  const k = sel.length;
-  const benchRets = ctx.benchmark?.returns || [];
-
-  const portNav = [100];
-  const ewNav = [100];
-  const benchNav = [100];
-  const btDates = [ctx.dates[Math.max(0, (validRows[0] ?? 1) - 1)] || ctx.dates[0]];
-  const portRets = [];
-  const benchSlice = [];
-
-  for (let t = 0; t < M; t++) {
-    let rp = 0;
-    let rew = 0;
-    for (let a = 0; a < k; a++) {
-      const rVal = R[sel[a]][t];
-      rp += w[a] * rVal;
-      rew += rVal / k;
-    }
-    const rawIdx = validRows[t];
-    const rb = Number.isFinite(benchRets[rawIdx]) ? benchRets[rawIdx] : 0;
-    portRets.push(rp);
-    benchSlice.push(rb);
-    portNav.push(portNav[portNav.length - 1] * Math.max(1 + rp, 1e-6));
-    ewNav.push(ewNav[ewNav.length - 1] * Math.max(1 + rew, 1e-6));
-    benchNav.push(benchNav[benchNav.length - 1] * Math.max(1 + rb, 1e-6));
-    btDates.push(ctx.dates[rawIdx] || "");
+function shouldRebalanceDate(prevD, curD, freq) {
+  if (!prevD || !curD) return false;
+  if (freq === "monthly") {
+    return curD.slice(0, 7) !== prevD.slice(0, 7);
   }
-
-  function seriesMetrics(nav, rets) {
-    const nObs = rets.length;
-    if (nObs < 2) return { periodRet: 0, annRet: 0, annVol: 0, maxDd: 0, ddSeries: nav.map(() => 0), sharpeLike: 0 };
-    const mean = rets.reduce((s, x) => s + x, 0) / nObs;
-    const variance = rets.reduce((s, x) => s + (x - mean) ** 2, 0) / (nObs - 1);
-    const annVol = Math.sqrt(Math.max(variance, 0) * periodsPerYear) * 100;
-    const totalRet = nav[nav.length - 1] / nav[0] - 1;
-    const years = nObs / periodsPerYear;
-    const annRet = years > 0.12 && 1 + totalRet > 0 ? ((1 + totalRet) ** (1 / years) - 1) * 100 : totalRet * 100;
-    let peak = nav[0];
-    let maxDd = 0;
-    const ddSeries = nav.map(v => {
-      if (v > peak) peak = v;
-      const dd = peak > 0 ? (v / peak - 1) * 100 : 0;
-      if (dd < maxDd) maxDd = dd;
-      return dd;
-    });
-    const sharpeLike = annVol > 1e-6 ? annRet / annVol : 0;
-    return { periodRet: totalRet * 100, annRet, annVol, maxDd, ddSeries, sharpeLike };
+  if (freq === "quarterly") {
+    const pq = Math.floor((Number(prevD.slice(5, 7)) - 1) / 3);
+    const cq = Math.floor((Number(curD.slice(5, 7)) - 1) / 3);
+    return prevD.slice(0, 4) !== curD.slice(0, 4) || pq !== cq;
   }
+  if (freq === "semiannual") {
+    const ph = Number(prevD.slice(5, 7)) <= 6 ? 0 : 1;
+    const ch = Number(curD.slice(5, 7)) <= 6 ? 0 : 1;
+    return prevD.slice(0, 4) !== curD.slice(0, 4) || ph !== ch;
+  }
+  if (freq === "annual") {
+    return prevD.slice(0, 4) !== curD.slice(0, 4);
+  }
+  return false;
+}
 
-  const pStats = seriesMetrics(portNav, portRets);
-  const bStats = seriesMetrics(benchNav, benchSlice);
-  const ewStats = seriesMetrics(ewNav, portRets.map((_, t) => {
+function computeWindowCovCorr(R, startT, endT, idxs = null) {
+  const n = idxs ? idxs.length : R.length;
+  const len = endT - startT;
+  const means = new Float64Array(n);
+  for (let a = 0; a < n; a++) {
+    const src = R[idxs ? idxs[a] : a];
     let s = 0;
-    for (let a = 0; a < k; a++) s += R[sel[a]][t] / k;
-    return s;
-  }));
+    for (let t = startT; t < endT; t++) s += src[t];
+    means[a] = len > 0 ? s / len : 0;
+  }
+  const cov = new Array(n);
+  const corr = new Array(n);
+  const stds = new Float64Array(n);
+  for (let a = 0; a < n; a++) {
+    cov[a] = new Float64Array(n);
+    corr[a] = new Float64Array(n);
+  }
+  const denom = Math.max(1, len - 1);
+  for (let a = 0; a < n; a++) {
+    const ra = R[idxs ? idxs[a] : a];
+    const ma = means[a];
+    for (let b = a; b < n; b++) {
+      const rb = R[idxs ? idxs[b] : b];
+      const mb = means[b];
+      let s = 0;
+      for (let t = startT; t < endT; t++) s += (ra[t] - ma) * (rb[t] - mb);
+      const c = s / denom;
+      cov[a][b] = cov[b][a] = c;
+    }
+    stds[a] = Math.sqrt(Math.max(cov[a][a], 1e-16));
+  }
+  for (let a = 0; a < n; a++) {
+    corr[a][a] = 1;
+    const sa = stds[a];
+    for (let b = a + 1; b < n; b++) {
+      const r = clamp(cov[a][b] / (sa * stds[b]), -1, 1);
+      corr[a][b] = corr[b][a] = r;
+    }
+  }
+  return { cov, corr };
+}
+
+function solveWeightsForStrategy(subCov, strategy, wCap, hasAnchor) {
+  if (strategy === "erc" || strategy === "pca_ortho") {
+    return solveErcWeights(subCov, wCap, 140, hasAnchor);
+  }
+  if (strategy === "max_div") {
+    return solveMaxDivWeights(subCov, wCap, 140, hasAnchor);
+  }
+  return solveMinVolWeights(subCov, wCap, 140, hasAnchor);
+}
+
+function calcSeriesMetrics(nav, rets, periodsPerYear) {
+  const nObs = rets.length;
+  if (nObs < 2) return { periodRet: 0, annRet: 0, annVol: 0, maxDd: 0, ddSeries: nav.map(() => 0), sharpeLike: 0 };
+  const mean = rets.reduce((s, x) => s + x, 0) / nObs;
+  const variance = rets.reduce((s, x) => s + (x - mean) ** 2, 0) / (nObs - 1);
+  const annVol = Math.sqrt(Math.max(variance, 0) * periodsPerYear) * 100;
+  const totalRet = nav[nav.length - 1] / nav[0] - 1;
+  const years = nObs / periodsPerYear;
+  const annRet = years > 0.12 && 1 + totalRet > 0 ? ((1 + totalRet) ** (1 / years) - 1) * 100 : totalRet * 100;
+  let peak = nav[0];
+  let maxDd = 0;
+  const ddSeries = nav.map(v => {
+    if (v > peak) peak = v;
+    const dd = peak > 0 ? (v / peak - 1) * 100 : 0;
+    if (dd < maxDd) maxDd = dd;
+    return dd;
+  });
+  const sharpeLike = annVol > 1e-6 ? annRet / annVol : 0;
+  return { periodRet: totalRet * 100, annRet, annVol, maxDd, ddSeries, sharpeLike };
+}
+
+function finalizeDiagnostics(cov, corr, sel, w, btDates, portNav, ewNav, benchNav, portRets, ewRets, benchSlice, periodsPerYear, extra = {}) {
+  const k = sel.length;
+  const pStats = calcSeriesMetrics(portNav, portRets, periodsPerYear);
+  const bStats = calcSeriesMetrics(benchNav, benchSlice, periodsPerYear);
+  const ewStats = calcSeriesMetrics(ewNav, ewRets, periodsPerYear);
 
   const sc = subsetCov(cov, sel);
   const pVar = calcPortVar(sc, w);
   const divRatio = calcDivRatio(sc, w);
   const effN = 1 / (w.reduce((s, x) => s + x * x, 0) || 1);
 
-  // Per-constituent risk contribution & intra-basket avg correlation
   const riskContribPct = [];
   const intraCorr = [];
   let sumPairCorr = 0, pairCnt = 0;
@@ -653,8 +692,230 @@ function backtestPortfolio(ctx, cov, corr, R, validRows, sel, w) {
     riskContribPct,
     intraCorr,
     volReductionPct: bStats.annVol > 1e-6 ? (pStats.annVol / bStats.annVol - 1) * 100 : 0,
-    ddReductionPp: pStats.maxDd - bStats.maxDd // positive means smaller drawdown (e.g. -11 - (-23) = +12pp)
+    ddReductionPp: pStats.maxDd - bStats.maxDd,
+    isDynamic: false,
+    rebalHistory: [],
+    pointRegimes: null,
+    rebalCount: 0,
+    annTurnoverPct: 0,
+    effLookback: 0,
+    ...extra
   };
+}
+
+function backtestPortfolio(ctx, cov, corr, R, validRows, sel, w) {
+  const periodsPerYear = STATE.industry.freq === "weekly" ? 52 : 252;
+  const M = validRows.length;
+  const k = sel.length;
+  const benchRets = ctx.benchmark?.returns || [];
+
+  const portNav = [100];
+  const ewNav = [100];
+  const benchNav = [100];
+  const btDates = [ctx.dates[Math.max(0, (validRows[0] ?? 1) - 1)] || ctx.dates[0]];
+  const portRets = [];
+  const ewRets = [];
+  const benchSlice = [];
+
+  for (let t = 0; t < M; t++) {
+    let rp = 0;
+    let rew = 0;
+    for (let a = 0; a < k; a++) {
+      const rVal = R[sel[a]][t];
+      rp += w[a] * rVal;
+      rew += rVal / k;
+    }
+    const rawIdx = validRows[t];
+    const rb = Number.isFinite(benchRets[rawIdx]) ? benchRets[rawIdx] : 0;
+    portRets.push(rp);
+    ewRets.push(rew);
+    benchSlice.push(rb);
+    portNav.push(portNav[portNav.length - 1] * Math.max(1 + rp, 1e-6));
+    ewNav.push(ewNav[ewNav.length - 1] * Math.max(1 + rew, 1e-6));
+    benchNav.push(benchNav[benchNav.length - 1] * Math.max(1 + rb, 1e-6));
+    btDates.push(ctx.dates[rawIdx] || "");
+  }
+
+  return finalizeDiagnostics(cov, corr, sel, w, btDates, portNav, ewNav, benchNav, portRets, ewRets, benchSlice, periodsPerYear);
+}
+
+/**
+ * Walk-Forward Out-of-Sample Dynamic Rebalancing Backtest (Zero Look-Ahead Bias).
+ * - mode === "dyn_weight": keep fixed K industries, dynamically re-optimize weights from trailing lookback window.
+ * - mode === "dyn_rotate": dynamically re-select K industries AND re-optimize weights from trailing lookback window.
+ */
+function backtestDynamicHedge(ctx, base, fixedSel, fixedW, opts) {
+  const { strategy, effK, wCap, anchorIdx, rebalMode, rebalFreq, lookbackDays } = opts;
+  const isWeekly = STATE.industry.freq === "weekly";
+  const periodsPerYear = isWeekly ? 52 : 252;
+  const R = base.R;
+  const validRows = base.validRows;
+  const M = validRows.length;
+  const n = ctx.items.length;
+  const hasAnchor = Number.isInteger(anchorIdx) && anchorIdx >= 0 && anchorIdx < n;
+
+  const targetLookback = isWeekly ? Math.max(16, Math.round(lookbackDays / 5)) : lookbackDays;
+  const effLookback = Math.min(targetLookback, Math.max(16, Math.floor(M * 0.4)));
+  if (M < effLookback + 10) {
+    // Insufficient sample for walk-forward; gracefully fall back to static
+    return {
+      sel: fixedSel,
+      w: fixedW,
+      bt: backtestPortfolio(ctx, base.cov, base.corr, R, validRows, fixedSel, fixedW)
+    };
+  }
+
+  const benchRets = ctx.benchmark?.returns || [];
+  const portNav = [100];
+  const ewNav = [100];
+  const benchNav = [100];
+  const startRawIdx = validRows[effLookback];
+  const btDates = [ctx.dates[Math.max(0, startRawIdx - 1)] || ctx.dates[startRawIdx] || ""];
+  const portRets = [];
+  const ewRets = [];
+  const benchSlice = [];
+  const rebalHistory = [];
+  const pointRegimes = [0];
+
+  let curSel = fixedSel.slice();
+  let curW = fixedW.slice();
+  let curVals = [];
+  let ewVals = [];
+  let curTotal = 100.0;
+  let ewTotal = 100.0;
+  let totalOneWayTurnover = 0;
+  let latestCov = base.cov;
+  let latestCorr = base.corr;
+
+  for (let t = effLookback; t < M; t++) {
+    const curRawIdx = validRows[t];
+    const prevRawIdx = validRows[t - 1];
+    const curD = ctx.dates[curRawIdx] || "";
+    const prevD = ctx.dates[prevRawIdx] || "";
+    const isInitial = t === effLookback;
+    const isRebal = isInitial || shouldRebalanceDate(prevD, curD, rebalFreq);
+
+    if (isRebal) {
+      // Compute drifted weights before rebalance for exact one-way turnover
+      const oldWMap = new Map();
+      if (!isInitial && curTotal > 0) {
+        for (let a = 0; a < curSel.length; a++) {
+          oldWMap.set(curSel[a], curVals[a] / curTotal);
+        }
+      }
+
+      let nextSel, nextW;
+      if (rebalMode === "dyn_weight") {
+        const { cov: subCov, corr: subCorr } = computeWindowCovCorr(R, t - effLookback, t, fixedSel);
+        nextSel = fixedSel.slice();
+        nextW = solveWeightsForStrategy(subCov, strategy, wCap, hasAnchor);
+        // Keep full-space latestCov/latestCorr updated for the selected subset
+        if (t + effLookback >= M - 2 || isInitial) {
+          const fullWin = computeWindowCovCorr(R, t - effLookback, t, null);
+          latestCov = fullWin.cov;
+          latestCorr = fullWin.corr;
+        }
+      } else {
+        const { cov: wCov, corr: wCorr } = computeWindowCovCorr(R, t - effLookback, t, null);
+        const wPca = strategy === "pca_ortho" ? computePcaModel(ctx.items, wCorr) : null;
+        const solved = selectHedgeSubset(ctx.items, wCov, wCorr, wPca, strategy, effK, wCap, anchorIdx);
+        nextSel = solved.sel;
+        nextW = solved.w;
+        latestCov = wCov;
+        latestCorr = wCorr;
+      }
+
+      let turnover = 0;
+      if (!isInitial) {
+        const allIdxs = new Set([...oldWMap.keys(), ...nextSel]);
+        const newWMap = new Map();
+        for (let a = 0; a < nextSel.length; a++) newWMap.set(nextSel[a], nextW[a]);
+        let l1 = 0;
+        for (const idx of allIdxs) {
+          l1 += Math.abs((newWMap.get(idx) || 0) - (oldWMap.get(idx) || 0));
+        }
+        turnover = 0.5 * l1;
+        totalOneWayTurnover += turnover;
+      }
+
+      curSel = nextSel;
+      curW = nextW;
+      curVals = curW.map(wi => curTotal * wi);
+      ewVals = curSel.map(() => ewTotal / curSel.length);
+
+      rebalHistory.push({
+        date: curD,
+        sel: curSel.slice(),
+        w: curW.slice(),
+        turnoverPct: turnover * 100
+      });
+    }
+
+    const regimeIdx = rebalHistory.length - 1;
+    if (t === effLookback) pointRegimes[0] = regimeIdx;
+
+    let nextTotal = 0;
+    let nextEwTotal = 0;
+    for (let a = 0; a < curSel.length; a++) {
+      const rVal = R[curSel[a]][t];
+      const mult = Math.max(1 + rVal, 1e-6);
+      curVals[a] *= mult;
+      ewVals[a] *= mult;
+      nextTotal += curVals[a];
+      nextEwTotal += ewVals[a];
+    }
+
+    const rp = curTotal > 0 ? (nextTotal / curTotal - 1) : 0;
+    const rew = ewTotal > 0 ? (nextEwTotal / ewTotal - 1) : 0;
+    const rb = Number.isFinite(benchRets[curRawIdx]) ? benchRets[curRawIdx] : 0;
+
+    curTotal = nextTotal;
+    ewTotal = nextEwTotal;
+    portRets.push(rp);
+    ewRets.push(rew);
+    benchSlice.push(rb);
+    portNav.push(curTotal);
+    ewNav.push(ewTotal);
+    benchNav.push(benchNav[benchNav.length - 1] * Math.max(1 + rb, 1e-6));
+    btDates.push(curD);
+    pointRegimes.push(regimeIdx);
+  }
+
+  // Ensure latest trailing window cov/corr reflects the final holding period
+  const endWin = computeWindowCovCorr(R, M - effLookback, M, null);
+  latestCov = endWin.cov;
+  latestCorr = endWin.corr;
+
+  const years = portRets.length / periodsPerYear;
+  const annTurnoverPct = years > 0.15 ? (totalOneWayTurnover / years) * 100 : totalOneWayTurnover * 100;
+  const latestRegime = rebalHistory[rebalHistory.length - 1] || { sel: curSel, w: curW, date: btDates[btDates.length - 1] };
+
+  const bt = finalizeDiagnostics(
+    latestCov,
+    latestCorr,
+    latestRegime.sel,
+    latestRegime.w,
+    btDates,
+    portNav,
+    ewNav,
+    benchNav,
+    portRets,
+    ewRets,
+    benchSlice,
+    periodsPerYear,
+    {
+      isDynamic: true,
+      rebalMode,
+      rebalFreq,
+      effLookback,
+      rebalHistory,
+      pointRegimes,
+      rebalCount: rebalHistory.length,
+      annTurnoverPct,
+      latestDate: latestRegime.date
+    }
+  );
+  return { sel: latestRegime.sel, w: latestRegime.w, bt };
 }
 
 // ==================== Rendering: PCA Scree & Quadrant Plot ====================
@@ -995,11 +1256,24 @@ function renderHedgeBacktestSvg(bt) {
       xhair.setAttribute("x2", x.toFixed(1));
       xhair.setAttribute("visibility", "visible");
 
+      let holdingsHtml = "";
+      if (bt.isDynamic && bt.pointRegimes && bt.rebalHistory?.length && _lastCtx?.items) {
+        const reg = bt.rebalHistory[bt.pointRegimes[idx]];
+        if (reg) {
+          const pairs = reg.sel
+            .map((indIdx, p) => ({ nm: _lastCtx.items[indIdx]?.name || "", pct: reg.w[p] * 100 }))
+            .sort((a, b) => b.pct - a.pct)
+            .map(x => `${esc(x.nm)} ${x.pct.toFixed(0)}%`)
+            .join(" · ");
+          holdingsHtml = `<div class="tt-row" style="margin-top:4px;padding-top:4px;border-top:1px dashed #e2e8f0;font-size:10.5px;color:#475569;"><span>当期持仓 (${esc(reg.date)})</span></div><div style="font-size:10.5px;color:#0f172a;line-height:1.35;">${pairs}</div>`;
+        }
+      }
       tip.innerHTML = `
         <div class="tt-date">${esc(dates[idx])}（${isDd ? "水下回撤" : "归一化净值"}）</div>
-        <div class="tt-row"><span style="color:#0f766e">对冲优化组合</span><strong>${isDd ? fmtPct(sPort[idx], 2) : `${fmtNum(sPort[idx], 1)} (${fmtPct(sPort[idx] - 100, 1, true)})`}</strong></div>
+        <div class="tt-row"><span style="color:#0f766e">${bt.isDynamic ? "动态调仓组合" : "对冲优化组合"}</span><strong>${isDd ? fmtPct(sPort[idx], 2) : `${fmtNum(sPort[idx], 1)} (${fmtPct(sPort[idx] - 100, 1, true)})`}</strong></div>
         <div class="tt-row"><span style="color:#d97706">入选行业等权</span><strong>${isDd ? fmtPct(sEw[idx], 2) : `${fmtNum(sEw[idx], 1)} (${fmtPct(sEw[idx] - 100, 1, true)})`}</strong></div>
         <div class="tt-row"><span style="color:#64748b">全A市值加权</span><strong>${isDd ? fmtPct(sBench[idx], 2) : `${fmtNum(sBench[idx], 1)} (${fmtPct(sBench[idx] - 100, 1, true)})`}</strong></div>
+        ${holdingsHtml}
       `;
       tip.style.display = "block";
       const px = e.clientX - wrap.getBoundingClientRect().left;
@@ -1120,6 +1394,53 @@ function renderHedgePortfolioPanel(ctx, pca, sel, w, bt) {
     `).join("");
   }
 
+  // Update titles & dynamic rebalance history timeline
+  const tblTitle = document.getElementById("ind-hedge-tbl-title");
+  if (tblTitle) {
+    tblTitle.textContent = bt.isDynamic
+      ? `最新一期动态持仓权重（${bt.latestDate || ""} 调仓 · 点击行可切换锚定）`
+      : "入选对冲行业权重与风险贡献（点击行可切换锚定）";
+  }
+  const btTitle = document.getElementById("ind-hedge-bt-title");
+  if (btTitle) {
+    if (bt.isDynamic) {
+      const mLbl = bt.rebalMode === "dyn_rotate" ? "动态轮动调仓(样本外)" : "动态调权(样本外)";
+      const fMap = { monthly: "月度", quarterly: "季度", semiannual: "半年度", annual: "年度" };
+      const unitLbl = STATE.industry.freq === "weekly" ? "周" : "日";
+      btTitle.textContent = `${mLbl} · ${fMap[bt.rebalFreq] || "季度"} · 回看${bt.effLookback}${unitLbl} · 调仓${bt.rebalCount}次 · 年化换手${bt.annTurnoverPct.toFixed(0)}%`;
+    } else {
+      btTitle.textContent = "对冲组合历史降波效果回测（静态全样本定期再平衡）";
+    }
+  }
+
+  const logDetails = document.getElementById("ind-hedge-rebal-log");
+  const logSummary = document.getElementById("ind-hedge-rebal-summary");
+  const logBody = document.getElementById("ind-hedge-rebal-tbody");
+  if (logDetails && logBody) {
+    if (bt.isDynamic && bt.rebalHistory?.length) {
+      logDetails.classList.remove("hidden");
+      if (logSummary) {
+        logSummary.textContent = `展开动态调仓历史明细（共 ${bt.rebalHistory.length} 期 · 年化单边换手 ${bt.annTurnoverPct.toFixed(1)}% · 样本外区间 ${bt.btDates[0]} ~ ${bt.btDates[bt.btDates.length - 1]}）`;
+      }
+      logBody.innerHTML = bt.rebalHistory.slice().reverse().map((reg, revIdx) => {
+        const periodNo = bt.rebalHistory.length - revIdx;
+        const holdStr = reg.sel
+          .map((indIdx, p) => ({ nm: ctx.items[indIdx]?.name || "", pct: reg.w[p] * 100 }))
+          .sort((a, b) => b.pct - a.pct)
+          .map(x => `<span class="ind-rebal-chip">${esc(x.nm)} <strong>${x.pct.toFixed(1)}%</strong></span>`)
+          .join(" ");
+        return `<tr>
+          <td class="mono">#${periodNo}</td>
+          <td class="mono">${esc(reg.date)}</td>
+          <td class="right mono">${periodNo === 1 ? "建仓" : `${reg.turnoverPct.toFixed(1)}%`}</td>
+          <td>${holdStr}</td>
+        </tr>`;
+      }).join("");
+    } else {
+      logDetails.classList.add("hidden");
+    }
+  }
+
   renderHedgeBacktestSvg(bt);
 }
 
@@ -1127,11 +1448,17 @@ function renderHedgePortfolioPanel(ctx, pca, sel, w, bt) {
 
 export function syncIndustryPcaControls() {
   const st = STATE.industry;
+  const isDyn = st.hedgeRebalMode === "dyn_weight" || st.hedgeRebalMode === "dyn_rotate";
   document.querySelectorAll("#seg-ind-pca-plane button").forEach(b => b.classList.toggle("active", b.dataset.val === st.pcaPlane));
   document.querySelectorAll("#seg-ind-hedge-strat button").forEach(b => b.classList.toggle("active", b.dataset.val === st.hedgeStrategy));
   document.querySelectorAll("#seg-ind-hedge-k button").forEach(b => b.classList.toggle("active", Number(b.dataset.val) === st.hedgeK));
   document.querySelectorAll("#seg-ind-hedge-cap button").forEach(b => b.classList.toggle("active", String(b.dataset.val) === String(st.hedgeCap)));
+  document.querySelectorAll("#seg-ind-hedge-rebal-mode button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.hedgeRebalMode || "static")));
+  document.querySelectorAll("#seg-ind-hedge-rebal-freq button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.hedgeRebalFreq || "quarterly")));
+  document.querySelectorAll("#seg-ind-hedge-lookback button").forEach(b => b.classList.toggle("active", Number(b.dataset.val) === Number(st.hedgeLookback || 250)));
   document.querySelectorAll("#seg-ind-hedge-chart button").forEach(b => b.classList.toggle("active", b.dataset.val === st.hedgeChartMode));
+  document.getElementById("wrap-ind-hedge-rebal-freq")?.classList.toggle("hidden", !isDyn);
+  document.getElementById("wrap-ind-hedge-lookback")?.classList.toggle("hidden", !isDyn);
 }
 
 function buildBaseFromPrecomputed(ctx) {
@@ -1229,19 +1556,52 @@ export function renderIndustryPcaSection(ctx) {
     baseChanged = true;
   }
 
-  // Stage 2 cache: Hedge subset + backtest keyed by strategy/K/cap/anchor
+  // Stage 2 cache: Hedge subset + backtest keyed by strategy/K/cap/anchor/rebalMode/rebalFreq/lookback
   const st = STATE.industry;
   const anchorIdx = st.hedgeAnchor && ctx.codeToIdx.has(st.hedgeAnchor) ? ctx.codeToIdx.get(st.hedgeAnchor) : -1;
-  const hedgeKey = `${st.hedgeStrategy}|${st.hedgeK}|${st.hedgeCap}|${anchorIdx}`;
+  const rebalMode = st.hedgeRebalMode || "static";
+  const rebalFreq = st.hedgeRebalFreq || "quarterly";
+  const lookbackDays = Number(st.hedgeLookback) || 250;
+  const hedgeKey = `${st.hedgeStrategy}|${st.hedgeK}|${st.hedgeCap}|${anchorIdx}|${rebalMode}|${rebalMode === "static" ? "" : rebalFreq}|${rebalMode === "static" ? "" : lookbackDays}`;
   let hedgeRes = base.hedgeCache.get(hedgeKey);
   if (!hedgeRes) {
-    const { sel, w } = selectHedgeSubset(
-      ctx.items, base.cov, base.corr, base.pca,
-      st.hedgeStrategy, st.hedgeK, st.hedgeCap, anchorIdx
-    );
-    const bt = backtestPortfolio(ctx, base.cov, base.corr, base.R, base.validRows, sel, w);
-    hedgeRes = { sel, w, bt };
-    base.hedgeCache.set(hedgeKey, hedgeRes);
+    const staticKey = `${st.hedgeStrategy}|${st.hedgeK}|${st.hedgeCap}|${anchorIdx}|static||`;
+    let staticBase = base.hedgeCache.get(staticKey);
+    if (!staticBase && rebalMode !== "dyn_rotate") {
+      const { sel: sSel, w: sW } = selectHedgeSubset(
+        ctx.items, base.cov, base.corr, base.pca,
+        st.hedgeStrategy, st.hedgeK, st.hedgeCap, anchorIdx
+      );
+      if (rebalMode === "static") {
+        const bt = backtestPortfolio(ctx, base.cov, base.corr, base.R, base.validRows, sSel, sW);
+        staticBase = { sel: sSel, w: sW, bt };
+        base.hedgeCache.set(staticKey, staticBase);
+      } else {
+        staticBase = { sel: sSel, w: sW };
+      }
+    }
+
+    if (rebalMode === "static") {
+      hedgeRes = staticBase;
+    } else {
+      const effK = clamp(st.hedgeK, 2, ctx.items.length);
+      hedgeRes = backtestDynamicHedge(
+        ctx,
+        base,
+        staticBase?.sel || [],
+        staticBase?.w || [],
+        {
+          strategy: st.hedgeStrategy,
+          effK,
+          wCap: st.hedgeCap,
+          anchorIdx,
+          rebalMode,
+          rebalFreq,
+          lookbackDays
+        }
+      );
+      base.hedgeCache.set(hedgeKey, hedgeRes);
+    }
   }
 
   const { sel, w, bt } = hedgeRes;
@@ -1302,6 +1662,9 @@ export function bindIndustryPcaEvents() {
   bindSeg("seg-ind-hedge-strat", "hedgeStrategy");
   bindSeg("seg-ind-hedge-k", "hedgeK", Number);
   bindSeg("seg-ind-hedge-cap", "hedgeCap");
+  bindSeg("seg-ind-hedge-rebal-mode", "hedgeRebalMode");
+  bindSeg("seg-ind-hedge-rebal-freq", "hedgeRebalFreq");
+  bindSeg("seg-ind-hedge-lookback", "hedgeLookback", Number);
   bindSeg("seg-ind-hedge-chart", "hedgeChartMode", v => v, (res) => {
     renderHedgeBacktestSvg(res.bt);
   });

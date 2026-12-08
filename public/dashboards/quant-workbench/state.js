@@ -143,6 +143,9 @@ export const STATE = {
     hedgeK: 5,
     hedgeCap: "0.35",
     hedgeAnchor: "",
+    hedgeRebalMode: "static",
+    hedgeRebalFreq: "quarterly",
+    hedgeLookback: 250,
     hedgeChartMode: "nav",
     data: null
   },
@@ -154,6 +157,8 @@ export const STATE = {
     strategy: "max_sharpe",
     weightCap: "0.35",
     rebalance: "quarterly",
+    optMode: "static",
+    lookback: 250,
     excludedCodes: [],
     customWeights: {},
     cache: {},
