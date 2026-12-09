@@ -158,6 +158,7 @@ export const STATE = {
     window: "all",
     strategy: "rel_bias",
     weightCap: "0.35",
+    weightFloor: "0.05",
     rebalance: "quarterly",
     optMode: "dynamic",
     lookback: 120,

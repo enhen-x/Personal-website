@@ -2279,6 +2279,15 @@
             </div>
           </div>
           <div class="ind-ctrl-group">
+            <span class="ind-ctrl-label">单股下限</span>
+            <div class="seg" id="seg-pf-floor">
+              <button type="button" data-val="0" title="不设最低持仓，允许将高波或高乖离标的降至 0%">不限</button>
+              <button type="button" data-val="0.05" class="active" title="每只标的至少保留 5% 底仓，防止剧烈波动时被清仓卖飞">≥5%</button>
+              <button type="button" data-val="0.10" title="每只标的至少保留 10% 底仓（标的数超 10 只时自动按 1/N 等权兜底）">≥10%</button>
+              <button type="button" data-val="0.15" title="每只标的至少保留 15% 底仓（标的数超 6 只时自动按 1/N 等权兜底）">≥15%</button>
+            </div>
+          </div>
+          <div class="ind-ctrl-group">
             <span class="ind-ctrl-label">再平衡</span>
             <div class="seg" id="seg-pf-rebal">
               <button type="button" data-val="monthly">月度</button>

@@ -56,26 +56,43 @@ function saveCustomWeights() {
 
 // ==================== Math & Optimizers ====================
 
-function projBoxSimplex(v, hi, outBuf = null) {
+function resolveWeightBounds(n, wCap, wFloor = 0) {
+  if (n <= 1) return { lo: 1, hi: 1 };
+  const eq = 1 / n;
+  const rawHi = Number(wCap);
+  const rawLo = Number(wFloor);
+  const hi = Math.max(Number.isFinite(rawHi) && rawHi > 0 ? rawHi : 0.35, eq);
+  const lo = Math.max(0, Number.isFinite(rawLo) ? rawLo : 0);
+  if (lo >= eq - 1e-6) return { lo: eq, hi: eq };
+  return { lo, hi: Math.max(hi, eq + 1e-6) };
+}
+
+function projBoxSimplex(v, hi, lo = 0, outBuf = null) {
   const n = v.length;
-  const effHi = Math.max(hi, 1 / n + 1e-6);
-  let loT = v[0];
-  let hiT = v[0];
+  if (n <= 1) return [1];
+  const bounds = resolveWeightBounds(n, hi, lo);
+  const effLo = bounds.lo;
+  const effHi = bounds.hi;
+  if (effHi - effLo < 1e-7) return new Array(n).fill(1 / n);
+
+  let minV = v[0];
+  let maxV = v[0];
   for (let i = 1; i < n; i++) {
-    if (v[i] < loT) loT = v[i];
-    if (v[i] > hiT) hiT = v[i];
+    if (v[i] < minV) minV = v[i];
+    if (v[i] > maxV) maxV = v[i];
   }
-  loT -= effHi;
-  for (let it = 0; it < 28; it++) {
+  let loT = minV - effHi;
+  let hiT = maxV - effLo;
+  for (let it = 0; it < 36; it++) {
     const mid = 0.5 * (loT + hiT);
     let sum = 0;
     for (let i = 0; i < n; i++) {
       let x = v[i] - mid;
       if (x > effHi) x = effHi;
-      else if (x < 0) x = 0;
+      else if (x < effLo) x = effLo;
       sum += x;
     }
-    if (Math.abs(sum - 1) < 1e-7) {
+    if (Math.abs(sum - 1) < 1e-9) {
       loT = hiT = mid;
       break;
     }
@@ -88,11 +105,11 @@ function projBoxSimplex(v, hi, outBuf = null) {
   for (let i = 0; i < n; i++) {
     let val = v[i] - tau;
     if (val > effHi) val = effHi;
-    else if (val < 0) val = 0;
+    else if (val < effLo) val = effLo;
     out[i] = val;
     sum += val;
   }
-  if (sum > 0) {
+  if (sum > 0 && Math.abs(sum - 1) > 1e-6) {
     const inv = 1 / sum;
     for (let i = 0; i < n; i++) out[i] *= inv;
   }
@@ -115,43 +132,63 @@ function portRet(mu, w) {
   return s;
 }
 
-function waterfillCap(rawScores, wCap) {
+/**
+ * Exact two-sided proportional water-filling:
+ * Finds unique scale lambda > 0 such that sum_i clamp(lambda * raw_i, lo, hi) = 1.
+ * Guarantees exact score ratios among uncapped/unfloored assets and strict [lo, hi] bounds.
+ */
+function waterfillCap(rawScores, wCap, wFloor = 0) {
   const n = rawScores.length;
   if (n <= 1) return [1];
-  const hi = Math.max(Number(wCap) || 0.35, 1 / n + 1e-6);
-  const w = new Array(n).fill(0);
-  let free = Array.from({ length: n }, (_, i) => i);
-  let rem = 1.0;
+  const { lo, hi } = resolveWeightBounds(n, wCap, wFloor);
+  if (hi - lo < 1e-7) return new Array(n).fill(1 / n);
 
-  for (let pass = 0; pass < n; pass++) {
-    let sumA = 0;
-    for (const i of free) sumA += Math.max(rawScores[i], 1e-12);
-    if (sumA <= 0 || rem <= 1e-12) break;
-    const nextFree = [];
-    let cappedAny = false;
-    for (const i of free) {
-      const wi = (rem * Math.max(rawScores[i], 1e-12)) / sumA;
-      if (wi > hi + 1e-9) {
-        w[i] = hi;
-        rem = Math.max(0, rem - hi);
-        cappedAny = true;
-      } else {
-        w[i] = wi;
-        nextFree.push(i);
-      }
-    }
-    if (!cappedAny) break;
-    free = nextFree;
+  const a = new Array(n);
+  let minA = Infinity;
+  let maxA = 0;
+  for (let i = 0; i < n; i++) {
+    const v = Math.max(Number(rawScores[i]) || 0, 1e-12);
+    a[i] = v;
+    if (v < minA) minA = v;
+    if (v > maxA) maxA = v;
   }
-  const tot = w.reduce((s, x) => s + x, 0) || 1;
-  return w.map(x => x / tot);
+
+  let lamLo = lo > 0 ? lo / maxA : 0;
+  let lamHi = hi / minA;
+  for (let it = 0; it < 46; it++) {
+    const mid = 0.5 * (lamLo + lamHi);
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      let x = mid * a[i];
+      if (x > hi) x = hi;
+      else if (x < lo) x = lo;
+      sum += x;
+    }
+    if (Math.abs(sum - 1) < 1e-10) {
+      lamLo = lamHi = mid;
+      break;
+    }
+    if (sum > 1) lamHi = mid;
+    else lamLo = mid;
+  }
+  const lam = 0.5 * (lamLo + lamHi);
+  const w = new Array(n);
+  let tot = 0;
+  for (let i = 0; i < n; i++) {
+    let x = lam * a[i];
+    if (x > hi) x = hi;
+    else if (x < lo) x = lo;
+    w[i] = x;
+    tot += x;
+  }
+  return tot > 0 && Math.abs(tot - 1) > 1e-6 ? w.map(x => x / tot) : w;
 }
 
-function solveInvVol(cov, wCap) {
+function solveInvVol(cov, wCap, wFloor = 0) {
   const n = cov.length;
   if (n <= 1) return [1];
   const invSig = Array.from({ length: n }, (_, i) => 1 / Math.sqrt(Math.max(cov[i][i], 1e-12)));
-  return waterfillCap(invSig, wCap);
+  return waterfillCap(invSig, wCap, wFloor);
 }
 
 /**
@@ -162,7 +199,7 @@ function solveInvVol(cov, wCap) {
  * - Raw target weight: w_i ∝ (1 / sigma_i) * exp(sign * strength * z_i)
  *   (sign = -1 for mean-reversion buy-low/sell-high; sign = +1 for momentum)
  */
-function solveRelBias(ratios, cov, wCap, biasDir = "revert", biasStrength = 1.0) {
+function solveRelBias(ratios, cov, wCap, biasDir = "revert", biasStrength = 1.0, wFloor = 0) {
   const n = cov.length;
   if (n <= 1) return [1];
   const validR = ratios && ratios.length === n ? ratios : new Array(n).fill(1);
@@ -179,13 +216,14 @@ function solveRelBias(ratios, cov, wCap, biasDir = "revert", biasStrength = 1.0)
     const z = clamp(relBias / sig, -2.5, 2.5);
     raw[i] = (1 / sig) * Math.exp(sign * gamma * z);
   }
-  return waterfillCap(raw, wCap);
+  return waterfillCap(raw, wCap, wFloor);
 }
 
-function solveMinVol(cov, wCap) {
+function solveMinVol(cov, wCap, wFloor = 0) {
   const n = cov.length;
   if (n <= 1) return [1];
-  const hi = Math.max(Number(wCap) || 0.35, 1 / n + 1e-6);
+  const { lo, hi } = resolveWeightBounds(n, wCap, wFloor);
+  if (hi - lo < 1e-7) return new Array(n).fill(1 / n);
   let w = new Array(n).fill(1 / n);
   let tr = 0;
   for (let i = 0; i < n; i++) tr += cov[i][i];
@@ -197,7 +235,7 @@ function solveMinVol(cov, wCap) {
       for (let j = 0; j < n; j++) s += cov[i][j] * w[j];
       g[i] = 2 * s;
     }
-    const next = projBoxSimplex(w.map((wi, i) => wi - step * g[i]), hi);
+    const next = projBoxSimplex(w.map((wi, i) => wi - step * g[i]), hi, lo);
     let diff = 0;
     for (let i = 0; i < n; i++) diff += Math.abs(next[i] - w[i]);
     w = next;
@@ -206,10 +244,11 @@ function solveMinVol(cov, wCap) {
   return w;
 }
 
-function solveErc(cov, wCap) {
+function solveErc(cov, wCap, wFloor = 0) {
   const n = cov.length;
   if (n <= 1) return [1];
-  const hi = Math.max(Number(wCap) || 0.35, 1 / n + 1e-6);
+  const { lo, hi } = resolveWeightBounds(n, wCap, wFloor);
+  if (hi - lo < 1e-7) return new Array(n).fill(1 / n);
   let w = new Array(n);
   let sumIv = 0;
   for (let i = 0; i < n; i++) {
@@ -235,28 +274,28 @@ function solveErc(cov, wCap) {
   }
   const s = w.reduce((acc, x) => acc + x, 0) || 1;
   w = w.map(x => x / s);
-  return hi < 0.999 ? projBoxSimplex(w, hi) : w;
+  return (hi < 0.999 || lo > 0) ? projBoxSimplex(w, hi, lo) : w;
 }
 
-function solveMaxDiv(cov, wCap) {
+function solveMaxDiv(cov, wCap, wFloor = 0) {
   const n = cov.length;
   if (n <= 1) return [1];
-  const hi = Math.max(Number(wCap) || 0.35, 1 / n + 1e-6);
+  const { lo, hi } = resolveWeightBounds(n, wCap, wFloor);
+  if (hi - lo < 1e-7) return new Array(n).fill(1 / n);
   const sig = Array.from({ length: n }, (_, i) => Math.sqrt(Math.max(cov[i][i], 1e-12)));
   const corr = Array.from({ length: n }, (_, i) =>
     Array.from({ length: n }, (_, j) => cov[i][j] / (sig[i] * sig[j]))
   );
-  const z = solveMinVol(corr, 1.0);
+  const z = solveMinVol(corr, 1.0, 0);
   const raw = z.map((zi, i) => zi / sig[i]);
-  const s = raw.reduce((acc, x) => acc + x, 0) || 1;
-  const w = raw.map(x => x / s);
-  return hi < 0.999 ? projBoxSimplex(w, hi) : w;
+  return waterfillCap(raw, hi, lo);
 }
 
-function solveMaxSharpe(muAnn, covAnn, wCap) {
+function solveMaxSharpe(muAnn, covAnn, wCap, wFloor = 0) {
   const n = covAnn.length;
   if (n <= 1) return [1];
-  const hi = Math.max(Number(wCap) || 0.35, 1 / n + 1e-6);
+  const { lo, hi } = resolveWeightBounds(n, wCap, wFloor);
+  if (hi - lo < 1e-7) return new Array(n).fill(1 / n);
 
   const sharpeOf = (w) => {
     const r = portRet(muAnn, w);
@@ -265,7 +304,7 @@ function solveMaxSharpe(muAnn, covAnn, wCap) {
   };
 
   function ascendFrom(w0) {
-    let w = projBoxSimplex(w0, hi);
+    let w = projBoxSimplex(w0, hi, lo);
     let curS = sharpeOf(w);
     for (let it = 0; it < 200; it++) {
       const r = portRet(muAnn, w);
@@ -282,7 +321,7 @@ function solveMaxSharpe(muAnn, covAnn, wCap) {
       let step = 0.5;
       let improved = false;
       for (let ls = 0; ls < 14; ls++) {
-        const cand = projBoxSimplex(w.map((wi, i) => wi + step * g[i]), hi);
+        const cand = projBoxSimplex(w.map((wi, i) => wi + step * g[i]), hi, lo);
         const sCand = sharpeOf(cand);
         if (sCand > curS + 1e-10) {
           w = cand;
@@ -297,19 +336,19 @@ function solveMaxSharpe(muAnn, covAnn, wCap) {
     return { w, s: curS };
   }
 
-  // Multi-start: equal, min-vol, ERC, and greedy top-return feasible corner
-  const corner = new Array(n).fill(0);
+  // Multi-start: equal, min-vol, ERC, and greedy top-return feasible corner respecting [lo, hi]
+  const corner = new Array(n).fill(lo);
   const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => muAnn[b] - muAnn[a]);
-  let rem = 1.0;
+  let rem = Math.max(0, 1.0 - n * lo);
   for (const idx of order) {
-    const alloc = Math.min(hi, rem);
-    corner[idx] = alloc;
-    rem = Math.max(0, rem - alloc);
+    const add = Math.min(hi - lo, rem);
+    corner[idx] += add;
+    rem = Math.max(0, rem - add);
   }
   const starts = [
     new Array(n).fill(1 / n),
-    solveMinVol(covAnn, hi),
-    solveErc(covAnn, hi),
+    solveMinVol(covAnn, hi, lo),
+    solveErc(covAnn, hi, lo),
     corner
   ];
 
@@ -750,16 +789,16 @@ function computeBiasRatiosAt(priceMatrix, prefixPrice, t, len) {
   return { ratios, biasesPct };
 }
 
-function solvePfByKey(key, muAnn, covAnn, cap, ratios = null, biasOpts = null) {
+function solvePfByKey(key, muAnn, covAnn, cap, floor = 0, ratios = null, biasOpts = null) {
   const n = covAnn.length;
   if (key === "rel_bias") {
-    return solveRelBias(ratios, covAnn, cap, biasOpts?.dir || "revert", biasOpts?.strength ?? 1.0);
+    return solveRelBias(ratios, covAnn, cap, biasOpts?.dir || "revert", biasOpts?.strength ?? 1.0, floor);
   }
-  if (key === "inv_vol") return solveInvVol(covAnn, cap);
-  if (key === "max_sharpe") return solveMaxSharpe(muAnn, covAnn, cap);
-  if (key === "min_vol") return solveMinVol(covAnn, cap);
-  if (key === "erc") return solveErc(covAnn, cap);
-  if (key === "max_div") return solveMaxDiv(covAnn, cap);
+  if (key === "inv_vol") return solveInvVol(covAnn, cap, floor);
+  if (key === "max_sharpe") return solveMaxSharpe(muAnn, covAnn, cap, floor);
+  if (key === "min_vol") return solveMinVol(covAnn, cap, floor);
+  if (key === "erc") return solveErc(covAnn, cap, floor);
+  if (key === "max_div") return solveMaxDiv(covAnn, cap, floor);
   return new Array(n).fill(1 / n);
 }
 
@@ -770,6 +809,7 @@ function simulateDynamicPortfolio(
   prefixPrice,
   key,
   cap,
+  floor,
   rebalMode,
   effLookback,
   volEstimator = "ewma",
@@ -805,7 +845,7 @@ function simulateDynamicPortfolio(
       const prevW = isInitial ? null : vals.map(v => (curTotal > 0 ? v / curTotal : 0));
       const { muAnn, covAnn, volsAnn } = computePfWindowStats(retMatrix, t - effLookback + 1, t + 1, volEstimator);
       const { ratios, biasesPct } = computeBiasRatiosAt(priceMatrix, prefixPrice, t, effLookback);
-      const nextW = fixedW ? fixedW.slice() : solvePfByKey(key, muAnn, covAnn, cap, ratios, biasOpts);
+      const nextW = fixedW ? fixedW.slice() : solvePfByKey(key, muAnn, covAnn, cap, floor, ratios, biasOpts);
       let to = 0;
       if (prevW) {
         let l1 = 0;
@@ -1149,6 +1189,9 @@ function computePortfolioAnalysis() {
 
   const capStr = String(Number(st.weightCap) || 0.35);
   const cap = Number(capStr);
+  const floorRaw = Number(st.weightFloor);
+  const floor = Number.isFinite(floorRaw) && floorRaw >= 0 ? floorRaw : 0;
+  const floorStr = String(floor);
   const isDynamicMode = st.optMode === "dynamic" && s1.commonDates.length >= 60;
   const volEstimator = st.volEstimator === "simple" ? "simple" : "ewma";
   const biasDir = st.biasDir === "momentum" ? "momentum" : "revert";
@@ -1158,8 +1201,8 @@ function computePortfolioAnalysis() {
     ? Math.min(Number(st.lookback) || 120, Math.max(30, Math.floor(s1.commonDates.length * 0.38)))
     : 0;
 
-  // Stage 2 cache: solved static weights (depends on Stage 1 + weightCap + biasOpts)
-  const s2Key = `${capStr}|${biasDir}|${biasStrength}|${Number(st.lookback) || 120}`;
+  // Stage 2 cache: solved static weights (depends on Stage 1 + weightCap + weightFloor + biasOpts)
+  const s2Key = `${capStr}|${floorStr}|${biasDir}|${biasStrength}|${Number(st.lookback) || 120}`;
   let s2;
   if (_pfStage2Cache.s1Ref === s1 && _pfStage2Cache.cap === s2Key && _pfStage2Cache.val) {
     s2 = _pfStage2Cache.val;
@@ -1167,12 +1210,12 @@ function computePortfolioAnalysis() {
     const staLb = Math.min(Number(st.lookback) || 120, s1.commonDates.length);
     const { ratios: latestRatios } = computeBiasRatiosAt(s1.priceMatrix, s1.prefixPrice, s1.commonDates.length - 1, staLb);
     s2 = {
-      rel_bias: solveRelBias(latestRatios, s1.covAnn, cap, biasDir, biasStrength),
-      inv_vol: solveInvVol(s1.covAnn, cap),
-      erc: solveErc(s1.covAnn, cap),
-      min_vol: solveMinVol(s1.covAnn, cap),
-      max_div: solveMaxDiv(s1.covAnn, cap),
-      max_sharpe: solveMaxSharpe(s1.muAnn, s1.covAnn, cap),
+      rel_bias: solveRelBias(latestRatios, s1.covAnn, cap, biasDir, biasStrength, floor),
+      inv_vol: solveInvVol(s1.covAnn, cap, floor),
+      erc: solveErc(s1.covAnn, cap, floor),
+      min_vol: solveMinVol(s1.covAnn, cap, floor),
+      max_div: solveMaxDiv(s1.covAnn, cap, floor),
+      max_sharpe: solveMaxSharpe(s1.muAnn, s1.covAnn, cap, floor),
       equal: new Array(n).fill(1 / n)
     };
     _pfStage2Cache = { s1Ref: s1, cap: s2Key, val: s2 };
@@ -1180,7 +1223,7 @@ function computePortfolioAnalysis() {
   }
 
   // Stage 3 cache: backtest simulations for fixed strategies + Buy&Hold baseline + OOS-aligned stockStats
-  const s3Key = `${st.rebalance}|${isDynamicMode ? "dyn" : "sta"}|${effLookback}|${volEstimator}|${biasDir}|${biasStrength}`;
+  const s3Key = `${st.rebalance}|${isDynamicMode ? "dyn" : "sta"}|${effLookback}|${volEstimator}|${biasDir}|${biasStrength}|${floorStr}`;
   let fixedResults;
   let activeDates;
   let activeBenchDiag;
@@ -1224,6 +1267,7 @@ function computePortfolioAnalysis() {
         s1.prefixPrice,
         key,
         cap,
+        floor,
         st.rebalance,
         effLookback,
         volEstimator,
@@ -1268,7 +1312,7 @@ function computePortfolioAnalysis() {
   }
   const customRes = hasCustom
     ? (isDynamicMode
-      ? simulateDynamicPortfolio(s1.commonDates, s1.retMatrix, s1.priceMatrix, s1.prefixPrice, "custom", cap, st.rebalance, effLookback, volEstimator, biasOpts, wCustom)
+      ? simulateDynamicPortfolio(s1.commonDates, s1.retMatrix, s1.priceMatrix, s1.prefixPrice, "custom", cap, floor, st.rebalance, effLookback, volEstimator, biasOpts, wCustom)
       : buildStrategyResult("custom", wCustom, s1.commonDates, s1.retMatrix, s1.covAnn, st.rebalance))
     : { ...fixedResults.equal, key: "custom", label: STRATEGY_LABELS.custom };
 
@@ -2076,6 +2120,7 @@ export function syncPortfolioControls() {
   document.querySelectorAll("#seg-pf-window button").forEach(b => b.classList.toggle("active", b.dataset.val === st.window));
   document.querySelectorAll("#seg-pf-strategy button").forEach(b => b.classList.toggle("active", b.dataset.val === st.strategy));
   document.querySelectorAll("#seg-pf-cap button").forEach(b => b.classList.toggle("active", String(b.dataset.val) === String(st.weightCap)));
+  document.querySelectorAll("#seg-pf-floor button").forEach(b => b.classList.toggle("active", Number(b.dataset.val) === Number(st.weightFloor ?? 0.05)));
   document.querySelectorAll("#seg-pf-rebal button").forEach(b => {
     const disableBh = isDyn && b.dataset.val === "buy_hold";
     b.disabled = disableBh;
@@ -2092,9 +2137,12 @@ export function syncPortfolioControls() {
   document.getElementById("wrap-pf-bias-strength")?.classList.toggle("hidden", !isRelBias);
   const fHint = document.getElementById("pf-dyn-formula-hint");
   if (fHint) {
+    const flPct = Math.round((Number(st.weightFloor ?? 0.05) || 0) * 100);
+    const capPct = Math.round((Number(st.weightCap) || 0.35) * 100);
+    const boundTxt = `单股约束 ${flPct}%~${capPct >= 100 ? "不限" : `${capPct}%`}`;
     fHint.textContent = isRelBias
-      ? `相对乖离公式：Rᵢ = Pᵢ/MA_${Number(st.lookback) || 120}，相对乖离 ΔBᵢ = Rᵢ/R̄ − 1，按 wᵢ ∝ (1/σᵢ)·exp(${st.biasDir === "momentum" ? "+" : "−"}${Number(st.biasStrength) || 1}·ΔBᵢ/σᵢ) 调仓并受单股上限约束`
-      : "完全样本外 Walk-Forward：每次调仓仅用调仓日前历史数据测算各股波动率并分配目标比例，自动验证相对不调仓与等权再平衡的真实净增效";
+      ? `相对乖离公式：Rᵢ = Pᵢ/MA_${Number(st.lookback) || 120}，相对乖离 ΔBᵢ = Rᵢ/R̄ − 1，按 wᵢ ∝ (1/σᵢ)·exp(${st.biasDir === "momentum" ? "+" : "−"}${Number(st.biasStrength) || 1}·ΔBᵢ/σᵢ) 调仓（${boundTxt}）`
+      : `完全样本外 Walk-Forward：每次调仓仅用调仓日前历史数据测算各股波动率并分配目标比例（${boundTxt}），自动验证相对不调仓与等权再平衡的真实净增效`;
   }
 }
 
@@ -2160,6 +2208,7 @@ export function bindPortfolioEvents() {
   bindSeg("seg-pf-window", "window", true);
   bindSeg("seg-pf-strategy", "strategy", false);
   bindSeg("seg-pf-cap", "weightCap", false);
+  bindSeg("seg-pf-floor", "weightFloor", false);
   bindSeg("seg-pf-rebal", "rebalance", false);
   bindSeg("seg-pf-opt-mode", "optMode", false);
   bindSeg("seg-pf-lookback", "lookback", false);
