@@ -20,6 +20,7 @@ const WINDOW_LIMIT_MAP = {
 };
 
 const STRATEGY_LABELS = {
+  rel_bias: "相对乖离/波动",
   inv_vol: "波动率倒数",
   erc: "风险平价 ERC",
   min_vol: "最小波动",
@@ -114,23 +115,22 @@ function portRet(mu, w) {
   return s;
 }
 
-function solveInvVol(cov, wCap) {
-  const n = cov.length;
+function waterfillCap(rawScores, wCap) {
+  const n = rawScores.length;
   if (n <= 1) return [1];
   const hi = Math.max(Number(wCap) || 0.35, 1 / n + 1e-6);
-  const invSig = Array.from({ length: n }, (_, i) => 1 / Math.sqrt(Math.max(cov[i][i], 1e-12)));
   const w = new Array(n).fill(0);
   let free = Array.from({ length: n }, (_, i) => i);
   let rem = 1.0;
 
   for (let pass = 0; pass < n; pass++) {
     let sumA = 0;
-    for (const i of free) sumA += invSig[i];
+    for (const i of free) sumA += Math.max(rawScores[i], 1e-12);
     if (sumA <= 0 || rem <= 1e-12) break;
     const nextFree = [];
     let cappedAny = false;
     for (const i of free) {
-      const wi = (rem * invSig[i]) / sumA;
+      const wi = (rem * Math.max(rawScores[i], 1e-12)) / sumA;
       if (wi > hi + 1e-9) {
         w[i] = hi;
         rem = Math.max(0, rem - hi);
@@ -145,6 +145,41 @@ function solveInvVol(cov, wCap) {
   }
   const tot = w.reduce((s, x) => s + x, 0) || 1;
   return w.map(x => x / tot);
+}
+
+function solveInvVol(cov, wCap) {
+  const n = cov.length;
+  if (n <= 1) return [1];
+  const invSig = Array.from({ length: n }, (_, i) => 1 / Math.sqrt(Math.max(cov[i][i], 1e-12)));
+  return waterfillCap(invSig, wCap);
+}
+
+/**
+ * Relative BIAS / Volatility Rebalancing Solver:
+ * - R_i = P_i / MA_L (= 1 + BIAS_i > 0)
+ * - Relative BIAS vs peers: dB_i = R_i / mean(R) - 1
+ * - Volatility-normalized relative BIAS score: z_i = clamp(dB_i / sigma_i, -2.5, 2.5)
+ * - Raw target weight: w_i ∝ (1 / sigma_i) * exp(sign * strength * z_i)
+ *   (sign = -1 for mean-reversion buy-low/sell-high; sign = +1 for momentum)
+ */
+function solveRelBias(ratios, cov, wCap, biasDir = "revert", biasStrength = 1.0) {
+  const n = cov.length;
+  if (n <= 1) return [1];
+  const validR = ratios && ratios.length === n ? ratios : new Array(n).fill(1);
+  let meanR = 0;
+  for (let i = 0; i < n; i++) meanR += validR[i];
+  meanR = meanR > 1e-9 ? meanR / n : 1.0;
+
+  const sign = biasDir === "momentum" ? 1 : -1;
+  const gamma = Number.isFinite(Number(biasStrength)) ? Number(biasStrength) : 1.0;
+  const raw = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const sig = Math.sqrt(Math.max(cov[i][i], 1e-12));
+    const relBias = validR[i] / meanR - 1;
+    const z = clamp(relBias / sig, -2.5, 2.5);
+    raw[i] = (1 / sig) * Math.exp(sign * gamma * z);
+  }
+  return waterfillCap(raw, wCap);
 }
 
 function solveMinVol(cov, wCap) {
@@ -700,8 +735,26 @@ function computePfWindowStats(retMatrix, startT, endT, volEstimator = "ewma") {
   return { muAnn, covAnn, volsAnn };
 }
 
-function solvePfByKey(key, muAnn, covAnn, cap) {
+function computeBiasRatiosAt(priceMatrix, prefixPrice, t, len) {
+  const n = priceMatrix.length;
+  const startK = Math.max(0, t - len + 1);
+  const cnt = Math.max(1, t - startK + 1);
+  const ratios = new Array(n);
+  const biasesPct = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const ma = (prefixPrice[i][t + 1] - prefixPrice[i][startK]) / cnt;
+    const r = ma > 1e-12 ? priceMatrix[i][t] / ma : 1.0;
+    ratios[i] = r;
+    biasesPct[i] = (r - 1) * 100;
+  }
+  return { ratios, biasesPct };
+}
+
+function solvePfByKey(key, muAnn, covAnn, cap, ratios = null, biasOpts = null) {
   const n = covAnn.length;
+  if (key === "rel_bias") {
+    return solveRelBias(ratios, covAnn, cap, biasOpts?.dir || "revert", biasOpts?.strength ?? 1.0);
+  }
   if (key === "inv_vol") return solveInvVol(covAnn, cap);
   if (key === "max_sharpe") return solveMaxSharpe(muAnn, covAnn, cap);
   if (key === "min_vol") return solveMinVol(covAnn, cap);
@@ -710,7 +763,19 @@ function solvePfByKey(key, muAnn, covAnn, cap) {
   return new Array(n).fill(1 / n);
 }
 
-function simulateDynamicPortfolio(dates, retMatrix, key, cap, rebalMode, effLookback, volEstimator = "ewma", fixedW = null) {
+function simulateDynamicPortfolio(
+  dates,
+  retMatrix,
+  priceMatrix,
+  prefixPrice,
+  key,
+  cap,
+  rebalMode,
+  effLookback,
+  volEstimator = "ewma",
+  biasOpts = null,
+  fixedW = null
+) {
   const n = retMatrix.length;
   const T = dates.length;
   const oosDates = dates.slice(effLookback);
@@ -739,7 +804,8 @@ function simulateDynamicPortfolio(dates, retMatrix, key, cap, rebalMode, effLook
     if (isRebal) {
       const prevW = isInitial ? null : vals.map(v => (curTotal > 0 ? v / curTotal : 0));
       const { muAnn, covAnn, volsAnn } = computePfWindowStats(retMatrix, t - effLookback + 1, t + 1, volEstimator);
-      const nextW = fixedW ? fixedW.slice() : solvePfByKey(key, muAnn, covAnn, cap);
+      const { ratios, biasesPct } = computeBiasRatiosAt(priceMatrix, prefixPrice, t, effLookback);
+      const nextW = fixedW ? fixedW.slice() : solvePfByKey(key, muAnn, covAnn, cap, ratios, biasOpts);
       let to = 0;
       if (prevW) {
         let l1 = 0;
@@ -751,7 +817,7 @@ function simulateDynamicPortfolio(dates, retMatrix, key, cap, rebalMode, effLook
       curW = nextW;
       vals = curW.map(w => curTotal * w);
       netVals = curW.map(w => netTotal * w);
-      rebalHistory.push({ date: dates[t], w: curW.slice(), vols: volsAnn, turnoverPct: to * 100 });
+      rebalHistory.push({ date: dates[t], w: curW.slice(), vols: volsAnn, biases: biasesPct, turnoverPct: to * 100 });
     }
 
     if (t + 1 < T) {
@@ -777,6 +843,7 @@ function simulateDynamicPortfolio(dates, retMatrix, key, cap, rebalMode, effLook
   const diag = computeSeriesDiagnostics(oosDates, nav, dailyRets);
   const netDiag = computeSeriesDiagnostics(oosDates, netNav, netRets);
   const { covAnn: latestCov, volsAnn: latestVols } = computePfWindowStats(retMatrix, Math.max(1, T - effLookback), T, volEstimator);
+  const { biasesPct: latestBiases } = computeBiasRatiosAt(priceMatrix, prefixPrice, T - 1, effLookback);
   const pV = portVar(latestCov, curW);
   let wSig = 0;
   for (let i = 0; i < n; i++) wSig += curW[i] * Math.sqrt(Math.max(latestCov[i][i], 1e-12));
@@ -806,7 +873,8 @@ function simulateDynamicPortfolio(dates, retMatrix, key, cap, rebalMode, effLook
       mean: (sum / cnt) * 100,
       min: mn * 100,
       max: mx * 100,
-      volCur: latestVols[i]
+      volCur: latestVols[i],
+      biasCur: latestBiases[i]
     };
   });
 
@@ -957,10 +1025,17 @@ function computePortfolioAnalysis() {
 
     const T = commonDates.length;
     const retMatrix = Array.from({ length: n }, () => new Float64Array(T));
+    const priceMatrix = Array.from({ length: n }, () => new Float64Array(T));
+    const prefixPrice = Array.from({ length: n }, () => new Float64Array(T + 1));
     const benchNav = new Array(T);
     const benchRets = new Array(T - 1);
     const b0 = benchMap.get(commonDates[0]);
     benchNav[0] = 100.0;
+    for (let i = 0; i < n; i++) {
+      const p0 = stockMaps[i].get(commonDates[0]);
+      priceMatrix[i][0] = p0;
+      prefixPrice[i][1] = p0;
+    }
 
     for (let t = 1; t < T; t++) {
       const dPrev = commonDates[t - 1];
@@ -973,6 +1048,8 @@ function computePortfolioAnalysis() {
       for (let i = 0; i < n; i++) {
         const p0 = stockMaps[i].get(dPrev);
         const p1 = stockMaps[i].get(dCur);
+        priceMatrix[i][t] = p1;
+        prefixPrice[i][t + 1] = prefixPrice[i][t] + p1;
         retMatrix[i][t] = p0 > 0 ? (p1 / p0 - 1) : 0;
       }
     }
@@ -1052,6 +1129,8 @@ function computePortfolioAnalysis() {
     s1 = {
       commonDates,
       retMatrix,
+      priceMatrix,
+      prefixPrice,
       benchNav,
       benchRets,
       stockStats,
@@ -1072,16 +1151,23 @@ function computePortfolioAnalysis() {
   const cap = Number(capStr);
   const isDynamicMode = st.optMode === "dynamic" && s1.commonDates.length >= 60;
   const volEstimator = st.volEstimator === "simple" ? "simple" : "ewma";
+  const biasDir = st.biasDir === "momentum" ? "momentum" : "revert";
+  const biasStrength = Number(st.biasStrength) || 1.0;
+  const biasOpts = { dir: biasDir, strength: biasStrength };
   const effLookback = isDynamicMode
-    ? Math.min(Number(st.lookback) || 250, Math.max(30, Math.floor(s1.commonDates.length * 0.38)))
+    ? Math.min(Number(st.lookback) || 120, Math.max(30, Math.floor(s1.commonDates.length * 0.38)))
     : 0;
 
-  // Stage 2 cache: solved static weights (only depends on Stage 1 + weightCap)
+  // Stage 2 cache: solved static weights (depends on Stage 1 + weightCap + biasOpts)
+  const s2Key = `${capStr}|${biasDir}|${biasStrength}|${Number(st.lookback) || 120}`;
   let s2;
-  if (_pfStage2Cache.s1Ref === s1 && _pfStage2Cache.cap === capStr && _pfStage2Cache.val) {
+  if (_pfStage2Cache.s1Ref === s1 && _pfStage2Cache.cap === s2Key && _pfStage2Cache.val) {
     s2 = _pfStage2Cache.val;
   } else {
+    const staLb = Math.min(Number(st.lookback) || 120, s1.commonDates.length);
+    const { ratios: latestRatios } = computeBiasRatiosAt(s1.priceMatrix, s1.prefixPrice, s1.commonDates.length - 1, staLb);
     s2 = {
+      rel_bias: solveRelBias(latestRatios, s1.covAnn, cap, biasDir, biasStrength),
       inv_vol: solveInvVol(s1.covAnn, cap),
       erc: solveErc(s1.covAnn, cap),
       min_vol: solveMinVol(s1.covAnn, cap),
@@ -1089,12 +1175,12 @@ function computePortfolioAnalysis() {
       max_sharpe: solveMaxSharpe(s1.muAnn, s1.covAnn, cap),
       equal: new Array(n).fill(1 / n)
     };
-    _pfStage2Cache = { s1Ref: s1, cap: capStr, val: s2 };
+    _pfStage2Cache = { s1Ref: s1, cap: s2Key, val: s2 };
     _pfStage3Cache = { s2Ref: null, rebalance: "", val: null };
   }
 
   // Stage 3 cache: backtest simulations for fixed strategies + Buy&Hold baseline + OOS-aligned stockStats
-  const s3Key = `${st.rebalance}|${isDynamicMode ? "dyn" : "sta"}|${effLookback}|${volEstimator}`;
+  const s3Key = `${st.rebalance}|${isDynamicMode ? "dyn" : "sta"}|${effLookback}|${volEstimator}|${biasDir}|${biasStrength}`;
   let fixedResults;
   let activeDates;
   let activeBenchDiag;
@@ -1130,15 +1216,18 @@ function computePortfolioAnalysis() {
     buyHoldDiag = simulatePortfolio(s1.commonDates, s1.retMatrix, s2.equal, "buy_hold", effLookback);
 
     fixedResults = {};
-    for (const key of ["inv_vol", "erc", "min_vol", "max_div", "max_sharpe", "equal"]) {
+    for (const key of ["rel_bias", "inv_vol", "erc", "min_vol", "max_div", "max_sharpe", "equal"]) {
       fixedResults[key] = simulateDynamicPortfolio(
         s1.commonDates,
         s1.retMatrix,
+        s1.priceMatrix,
+        s1.prefixPrice,
         key,
         cap,
         st.rebalance,
         effLookback,
         volEstimator,
+        biasOpts,
         key === "equal" ? s2.equal : null
       );
     }
@@ -1179,12 +1268,12 @@ function computePortfolioAnalysis() {
   }
   const customRes = hasCustom
     ? (isDynamicMode
-      ? simulateDynamicPortfolio(s1.commonDates, s1.retMatrix, "custom", cap, st.rebalance, effLookback, volEstimator, wCustom)
+      ? simulateDynamicPortfolio(s1.commonDates, s1.retMatrix, s1.priceMatrix, s1.prefixPrice, "custom", cap, st.rebalance, effLookback, volEstimator, biasOpts, wCustom)
       : buildStrategyResult("custom", wCustom, s1.commonDates, s1.retMatrix, s1.covAnn, st.rebalance))
     : { ...fixedResults.equal, key: "custom", label: STRATEGY_LABELS.custom };
 
   const stratResults = { ...fixedResults, custom: customRes };
-  const activeKey = stratResults[st.strategy] ? st.strategy : "inv_vol";
+  const activeKey = stratResults[st.strategy] ? st.strategy : "rel_bias";
   const activeRes = stratResults[activeKey];
 
   // Counterfactual #3: Initial-period weights held with static periodic rebalancing (isolates rolling re-estimation alpha)
@@ -1370,15 +1459,19 @@ function renderPortfolioKpis(ctx) {
     if (ctx.isDynamicMode && activeRes.rebalHistory?.length) {
       pfLogDetails.classList.remove("hidden");
       if (pfLogSummary) {
-        pfLogSummary.textContent = `展开「${activeRes.label}」动态调仓历史明细（共 ${activeRes.rebalHistory.length} 期 · 年化单边换手 ${(activeRes.annTurnoverPct || 0).toFixed(1)}% · 含每期滚动波动率）`;
+        pfLogSummary.textContent = `展开「${activeRes.label}」动态调仓历史明细（共 ${activeRes.rebalHistory.length} 期 · 年化单边换手 ${(activeRes.annTurnoverPct || 0).toFixed(1)}% · 含每期乖离率与波动率）`;
       }
       pfLogBody.innerHTML = activeRes.rebalHistory.slice().reverse().map((reg, revIdx) => {
         const no = activeRes.rebalHistory.length - revIdx;
         const chips = reg.w
-          .map((wt, i) => ({ nm: ctx.stocks[i]?.name || "", pct: wt * 100, vol: reg.vols?.[i] }))
+          .map((wt, i) => ({ nm: ctx.stocks[i]?.name || "", pct: wt * 100, vol: reg.vols?.[i], bias: reg.biases?.[i] }))
           .filter(x => x.pct >= 0.5)
           .sort((a, b) => b.pct - a.pct)
-          .map(x => `<span class="ind-rebal-chip">${esc(x.nm)} <strong>${x.pct.toFixed(1)}%</strong>${Number.isFinite(x.vol) ? ` <small class="flat">σ${x.vol.toFixed(0)}%</small>` : ""}</span>`)
+          .map(x => {
+            const bStr = Number.isFinite(x.bias) ? `乖${x.bias >= 0 ? "+" : ""}${x.bias.toFixed(0)}% ` : "";
+            const vStr = Number.isFinite(x.vol) ? `σ${x.vol.toFixed(0)}%` : "";
+            return `<span class="ind-rebal-chip">${esc(x.nm)} <strong>${x.pct.toFixed(1)}%</strong>${(bStr || vStr) ? ` <small class="flat">${bStr}${vStr}</small>` : ""}</span>`;
+          })
           .join(" ");
         return `<tr>
           <td class="mono">#${no}</td>
@@ -1641,13 +1734,20 @@ function renderDynamicWeightsChart(ctx) {
           idx,
           name: stocks[idx].name,
           pct: (reg.w[idx] || 0) * 100,
-          vol: reg.vols?.[idx]
+          vol: reg.vols?.[idx],
+          bias: reg.biases?.[idx]
         }))
         .sort((a, b) => b.pct - a.pct);
 
       tip.innerHTML = `
         <div class="tt-date">${esc(reg.date)} ${isDynamicMode ? `· 第 #${k + 1} 期 · 换手 ${k === 0 ? "建仓" : `${reg.turnoverPct.toFixed(1)}%`}` : "（静态权重）"}</div>
-        ${rows.map(r => `<div class="tt-row"><span><i class="pf-dyn-leg-swatch" style="background:${colorByIdx[r.idx]};margin-right:4px;vertical-align:middle;"></i>${esc(r.name)}</span><strong>${r.pct.toFixed(1)}%${Number.isFinite(r.vol) ? ` <small style="color:#64748b;font-weight:400;">(σ ${r.vol.toFixed(0)}%)</small>` : ""}</strong></div>`).join("")}
+        ${rows.map(r => {
+          const metaParts = [];
+          if (Number.isFinite(r.bias)) metaParts.push(`乖离 ${r.bias >= 0 ? "+" : ""}${r.bias.toFixed(1)}%`);
+          if (Number.isFinite(r.vol)) metaParts.push(`σ ${r.vol.toFixed(0)}%`);
+          const metaStr = metaParts.length ? ` <small style="color:#64748b;font-weight:400;">(${metaParts.join(" · ")})</small>` : "";
+          return `<div class="tt-row"><span><i class="pf-dyn-leg-swatch" style="background:${colorByIdx[r.idx]};margin-right:4px;vertical-align:middle;"></i>${esc(r.name)}</span><strong>${r.pct.toFixed(1)}%${metaStr}</strong></div>`;
+        }).join("")}
       `;
       tip.style.display = "block";
       const px = e.clientX - wrap.getBoundingClientRect().left;
@@ -1840,7 +1940,7 @@ function renderWeightsAndIndustryExposure(ctx) {
             <span class="ind-w-bar"><i style="width:${clamp(r.optPct * 1.8, r.optPct > 0.1 ? 4 : 0, 100).toFixed(1)}%"></i></span>
             <strong>${r.optPct.toFixed(1)}%</strong>
           </div>
-          ${r.ws && ctx.isDynamicMode ? `<span class="pf-w-range-sub">均 ${r.ws.mean.toFixed(1)}% · ${r.ws.min.toFixed(0)}~${r.ws.max.toFixed(0)}%</span>` : ""}
+          ${r.ws && ctx.isDynamicMode ? `<span class="pf-w-range-sub">均 ${r.ws.mean.toFixed(1)}% · ${r.ws.min.toFixed(0)}~${r.ws.max.toFixed(0)}%${Number.isFinite(r.ws.biasCur) ? ` · 乖离 ${r.ws.biasCur >= 0 ? "+" : ""}${r.ws.biasCur.toFixed(1)}%` : ""}</span>` : ""}
         </td>
         <td class="right">
           <input type="number" class="pf-w-input mono" data-w-code="${esc(r.s.code)}" value="${r.cusPct.toFixed(1)}" min="0" max="100" step="1" aria-label="${esc(r.s.name)}自定义权重" />
@@ -1925,7 +2025,7 @@ function renderStockCorrAndStrategyCompare(ctx) {
   // 2. Strategy PK Table vs Buy&Hold & ALL_A
   const pkBody = document.getElementById("pf-pk-tbody");
   if (pkBody) {
-    const order = ["inv_vol", "erc", "min_vol", "max_div", "max_sharpe", "equal", "custom"];
+    const order = ["rel_bias", "inv_vol", "erc", "min_vol", "max_div", "max_sharpe", "equal", "custom"];
     const rowsHtml = order.map(k => {
       const r = ctx.stratResults[k];
       const d = r.diag;
@@ -1969,6 +2069,7 @@ function renderStockCorrAndStrategyCompare(ctx) {
 export function syncPortfolioControls() {
   const st = STATE.portfolio;
   const isDyn = st.optMode === "dynamic";
+  const isRelBias = st.strategy === "rel_bias";
   if (isDyn && st.rebalance === "buy_hold") {
     st.rebalance = "quarterly";
   }
@@ -1982,9 +2083,19 @@ export function syncPortfolioControls() {
     b.classList.toggle("active", b.dataset.val === st.rebalance);
   });
   document.querySelectorAll("#seg-pf-opt-mode button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.optMode || "static")));
-  document.querySelectorAll("#seg-pf-lookback button").forEach(b => b.classList.toggle("active", Number(b.dataset.val) === Number(st.lookback || 250)));
+  document.querySelectorAll("#seg-pf-lookback button").forEach(b => b.classList.toggle("active", Number(b.dataset.val) === Number(st.lookback || 120)));
   document.querySelectorAll("#seg-pf-vol-est button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.volEstimator || "ewma")));
-  document.getElementById("pf-dyn-params-row")?.classList.toggle("hidden", !isDyn);
+  document.querySelectorAll("#seg-pf-bias-dir button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.biasDir || "revert")));
+  document.querySelectorAll("#seg-pf-bias-strength button").forEach(b => b.classList.toggle("active", Number(b.dataset.val) === Number(st.biasStrength || 1)));
+  document.getElementById("pf-dyn-params-row")?.classList.toggle("hidden", !isDyn && !isRelBias);
+  document.getElementById("wrap-pf-bias-dir")?.classList.toggle("hidden", !isRelBias);
+  document.getElementById("wrap-pf-bias-strength")?.classList.toggle("hidden", !isRelBias);
+  const fHint = document.getElementById("pf-dyn-formula-hint");
+  if (fHint) {
+    fHint.textContent = isRelBias
+      ? `相对乖离公式：Rᵢ = Pᵢ/MA_${Number(st.lookback) || 120}，相对乖离 ΔBᵢ = Rᵢ/R̄ − 1，按 wᵢ ∝ (1/σᵢ)·exp(${st.biasDir === "momentum" ? "+" : "−"}${Number(st.biasStrength) || 1}·ΔBᵢ/σᵢ) 调仓并受单股上限约束`
+      : "完全样本外 Walk-Forward：每次调仓仅用调仓日前历史数据测算各股波动率并分配目标比例，自动验证相对不调仓与等权再平衡的真实净增效";
+  }
 }
 
 export function renderPortfolioAll() {
@@ -2053,6 +2164,8 @@ export function bindPortfolioEvents() {
   bindSeg("seg-pf-opt-mode", "optMode", false);
   bindSeg("seg-pf-lookback", "lookback", false);
   bindSeg("seg-pf-vol-est", "volEstimator", false);
+  bindSeg("seg-pf-bias-dir", "biasDir", false);
+  bindSeg("seg-pf-bias-strength", "biasStrength", false);
 
   // Watchlist pill toggle & delete
   document.getElementById("pf-watchlist-pills")?.addEventListener("click", (e) => {

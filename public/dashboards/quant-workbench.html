@@ -2259,7 +2259,8 @@
           <div class="ind-ctrl-group">
             <span class="ind-ctrl-label">调仓权重方案</span>
             <div class="seg" id="seg-pf-strategy">
-              <button type="button" data-val="inv_vol" class="active" title="纯按各股滚动波动率倒数 (1/σ) 动态配权：低波多配、高波少配，直观透明">波动率倒数</button>
+              <button type="button" data-val="rel_bias" class="active" title="基于相对乖离率 ÷ 波动率调仓：wᵢ ∝ (1/σᵢ)·exp(±γ·(Rᵢ/R̄−1)/σᵢ)，相对超跌低吸、相对超涨高抛并按波动率归一">相对乖离/波动</button>
+              <button type="button" data-val="inv_vol" title="纯按各股滚动波动率倒数 (1/σ) 动态配权：低波多配、高波少配">波动率倒数</button>
               <button type="button" data-val="erc" title="风险平价 ERC：综合波动率与相关性，使每只股票贡献相等的组合风险">风险平价</button>
               <button type="button" data-val="min_vol" title="严格最小化组合年化方差">最小波动</button>
               <button type="button" data-val="max_div" title="最大化分散化比率 DR">最大分散</button>
@@ -2300,12 +2301,12 @@
         </div>
         <div id="pf-dyn-params-row" class="ind-ctrl-row ind-ctrl-row-2 pf-dyn-params-row">
           <div class="ind-ctrl-group">
-            <span class="ind-ctrl-label">波动回看窗口</span>
+            <span class="ind-ctrl-label">均线/波动回看</span>
             <div class="seg" id="seg-pf-lookback">
-              <button type="button" data-val="60" title="近 60 个交易日（约3个月），对短期波动切换反应灵敏">60日</button>
-              <button type="button" data-val="120" title="近 120 个交易日（约半年）">120日</button>
-              <button type="button" data-val="250" class="active" title="近 250 个交易日（约1年），兼顾稳健性与低换手">250日</button>
-              <button type="button" data-val="500" title="近 500 个交易日（约2年），权重更平稳">500日</button>
+              <button type="button" data-val="60" title="近 60 个交易日均线与波动率（约3个月）">60日</button>
+              <button type="button" data-val="120" class="active" title="近 120 个交易日均线与波动率（约半年，相对乖离低吸效果均衡）">120日</button>
+              <button type="button" data-val="250" title="近 250 个交易日均线与波动率（约1年）">250日</button>
+              <button type="button" data-val="500" title="近 500 个交易日均线与波动率（约2年）">500日</button>
             </div>
           </div>
           <div class="ind-ctrl-group">
@@ -2315,7 +2316,22 @@
               <button type="button" data-val="simple" title="滚动窗口内等权样本波动率/协方差">等权滚动</button>
             </div>
           </div>
-          <span class="ind-anchor-hint">完全样本外 Walk-Forward：每次调仓仅用调仓日前历史数据测算各股波动率并分配目标比例，自动验证相对不调仓与等权再平衡的真实净增效</span>
+          <div id="wrap-pf-bias-dir" class="ind-ctrl-group">
+            <span class="ind-ctrl-label">乖离方向</span>
+            <div class="seg" id="seg-pf-bias-dir">
+              <button type="button" data-val="revert" class="active" title="逆向均值回归：相对均线乖离越低（超跌）权重越高、乖离越高（超涨）权重越低">逆向低吸(均值回归)</button>
+              <button type="button" data-val="momentum" title="顺势动量：相对均线乖离越高权重越高">顺势加仓(动量)</button>
+            </div>
+          </div>
+          <div id="wrap-pf-bias-strength" class="ind-ctrl-group">
+            <span class="ind-ctrl-label">乖离强度</span>
+            <div class="seg" id="seg-pf-bias-strength">
+              <button type="button" data-val="0.5" title="温和倾斜 γ=0.5，更接近波动率倒数、换手更低">温和</button>
+              <button type="button" data-val="1" class="active" title="标准倾斜 γ=1.0，兼顾超跌加仓弹性与风险控制">标准</button>
+              <button type="button" data-val="1.6" title="激进倾斜 γ=1.6，强化高抛低吸幅度（换手略增）">激进</button>
+            </div>
+          </div>
+          <span id="pf-dyn-formula-hint" class="ind-anchor-hint">相对乖离公式：Rᵢ = Pᵢ/MA_L，相对乖离 ΔBᵢ = Rᵢ/R̄ − 1，按 wᵢ ∝ (1/σᵢ)·exp(±γ·ΔBᵢ/σᵢ) 调仓并受单股上限约束</span>
         </div>
         <div id="pf-status-banner" class="pf-status-banner hidden"></div>
       </div>
