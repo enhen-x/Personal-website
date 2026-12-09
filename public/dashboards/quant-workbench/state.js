@@ -1,5 +1,5 @@
 export const STATE = {
-  activeTab: "industry",
+  activeTab: "macro",
   health: null,
   overview: null,
   inspectLoaded: false,

@@ -2350,7 +2350,7 @@ export function bindPortfolioEvents() {
 }
 
 export function resizePortfolioCharts() {
-  if (STATE.activeTab === "industry" && STATE.industry.subView === "portfolio" && _lastComputed) {
+  if (STATE.activeTab === "portfolio" && _lastComputed) {
     renderDualNavAndDdCharts(_lastComputed);
     renderDynamicWeightsChart(_lastComputed);
   }

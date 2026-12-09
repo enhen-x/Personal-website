@@ -64,10 +64,60 @@ if (window.self !== window.top) {
   document.documentElement.classList.add("is-embedded");
 }
 
+let _macroResizeObserver = null;
+
+function syncMacroFrameHeight() {
+  const frame = document.getElementById("macro-embed-frame");
+  if (!(frame instanceof HTMLIFrameElement)) return;
+  try {
+    const doc = frame.contentDocument;
+    if (!doc) return;
+    const root = doc.querySelector(".wrap") || doc.body;
+    if (!root) return;
+    const h = Math.ceil(Math.max(root.getBoundingClientRect().height, root.scrollHeight || 0)) + 12;
+    if (h > 300) frame.style.height = `${h}px`;
+  } catch {
+    // Ignore transient iframe access errors
+  }
+}
+
+function initMacroIframeAutoResize() {
+  const frame = document.getElementById("macro-embed-frame");
+  if (!(frame instanceof HTMLIFrameElement)) return;
+  const bind = () => {
+    try {
+      const doc = frame.contentDocument;
+      if (!doc) return;
+      doc.documentElement.style.overflowY = "hidden";
+      if (_macroResizeObserver) {
+        _macroResizeObserver.disconnect();
+        _macroResizeObserver = null;
+      }
+      const target = doc.querySelector(".wrap") || doc.body;
+      if (target && typeof ResizeObserver !== "undefined") {
+        _macroResizeObserver = new ResizeObserver(() => {
+          requestAnimationFrame(syncMacroFrameHeight);
+        });
+        _macroResizeObserver.observe(target);
+      }
+      syncMacroFrameHeight();
+      setTimeout(syncMacroFrameHeight, 300);
+      setTimeout(syncMacroFrameHeight, 1000);
+    } catch {
+      // Ignore transient iframe errors
+    }
+  };
+  frame.addEventListener("load", bind);
+  if (frame.contentDocument?.readyState === "complete") {
+    bind();
+  }
+}
+
 function parseHash() {
   const raw = (window.location.hash || "").replace(/^#/, "");
-  if (!raw || raw === "industry") return { tab: "industry", subView: "industry" };
-  if (raw === "portfolio") return { tab: "industry", subView: "portfolio" };
+  if (!raw || raw === "macro") return { tab: "macro" };
+  if (raw === "industry") return { tab: "industry" };
+  if (raw === "portfolio") return { tab: "portfolio" };
   if (raw === "compare") return { tab: "compare" };
   if (raw === "stock") return { tab: "stock", code: STATE.stock.code };
   if (raw.startsWith("stock/")) {
@@ -76,48 +126,11 @@ function parseHash() {
   }
   if (raw === "screener") return { tab: "screener" };
   if (raw === "inspect") return { tab: "inspect" };
-  return { tab: "industry", subView: "industry" };
-}
-
-function setTab5SubView(view, updateHash = true) {
-  const v = view === "portfolio" ? "portfolio" : "industry";
-  STATE.industry.subView = v;
-  document.querySelectorAll("#seg-tab5-view button").forEach(b => b.classList.toggle("active", b.dataset.val === v));
-  document.getElementById("tab5-view-industry")?.classList.toggle("hidden", v !== "industry");
-  document.getElementById("tab5-view-portfolio")?.classList.toggle("hidden", v !== "portfolio");
-  const hintEl = document.getElementById("tab5-subhint");
-  if (hintEl) {
-    hintEl.textContent = v === "portfolio"
-      ? "自选观察池多策略权重优化，与全A流通市值加权对比全收益净值与回撤"
-      : "31 个申万一级行业流通市值加权（剔除次新<1年）相关性、PCA 因子拆解与低波对冲";
-  }
-  if (v === "industry") {
-    syncIndustryControls();
-    const wantKey = `${STATE.industry.window}|${STATE.industry.freq}|${STATE.industry.weighting}`;
-    if (!STATE.industry.loaded || STATE.industry.loadedKey !== wantKey || !STATE.industry.data) {
-      loadIndustryCorrelation(false);
-    } else {
-      requestAnimationFrame(() => renderIndustryCorrelation());
-    }
-  } else {
-    syncPortfolioControls();
-    renderPortfolioWatchlistBar();
-    const activeCodes = STATE.watchlist.map(x => x.code).filter(c => !STATE.portfolio.excludedCodes.includes(c));
-    const wantKey = `${STATE.portfolio.window}|${activeCodes.join(",")}`;
-    if (!STATE.portfolio.loaded || STATE.portfolio.loadedKey !== wantKey) {
-      loadPortfolioData(false);
-    } else {
-      requestAnimationFrame(() => renderPortfolioAll());
-    }
-  }
-  if (updateHash && STATE.activeTab === "industry") {
-    const targetHash = v === "portfolio" ? "#portfolio" : "#industry";
-    if (window.location.hash !== targetHash) history.replaceState(null, "", targetHash);
-  }
+  return { tab: "macro" };
 }
 
 function setTab(tab, opts = {}) {
-  const { updateHash = true, stockCode = null, subView = null } = opts;
+  const { updateHash = true, stockCode = null } = opts;
   if (stockCode) {
     STATE.stock.code = stockCode.trim().toUpperCase();
   }
@@ -126,29 +139,42 @@ function setTab(tab, opts = {}) {
   document.querySelectorAll("#primary-tabs button").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   });
-  document.getElementById("pane-inspect").classList.toggle("hidden", tab !== "inspect");
-  document.getElementById("pane-screener").classList.toggle("hidden", tab !== "screener");
-  document.getElementById("pane-stock").classList.toggle("hidden", tab !== "stock");
-  const cmpPane = document.getElementById("pane-compare");
-  if (cmpPane) cmpPane.classList.toggle("hidden", tab !== "compare");
-  const indPane = document.getElementById("pane-industry");
-  if (indPane) indPane.classList.toggle("hidden", tab !== "industry");
+  document.getElementById("pane-macro")?.classList.toggle("hidden", tab !== "macro");
+  document.getElementById("pane-industry")?.classList.toggle("hidden", tab !== "industry");
+  document.getElementById("pane-portfolio")?.classList.toggle("hidden", tab !== "portfolio");
+  document.getElementById("pane-compare")?.classList.toggle("hidden", tab !== "compare");
+  document.getElementById("pane-stock")?.classList.toggle("hidden", tab !== "stock");
+  document.getElementById("pane-screener")?.classList.toggle("hidden", tab !== "screener");
+  document.getElementById("pane-inspect")?.classList.toggle("hidden", tab !== "inspect");
 
   const noteEl = document.getElementById("tab-context-note");
-  if (tab === "inspect") {
-    noteEl.textContent = "全库就绪度、数据新鲜度、同步任务与个股样本交叉检验";
-    if (!STATE.inspectLoaded) loadInspectData();
-  } else if (tab === "screener") {
-    noteEl.textContent = "54 字段全市场预计算快照筛选，含申万行业、估值与股息率";
-    if (!STATE.screenerLoaded) runScreener(false);
-  } else if (tab === "stock") {
-    noteEl.textContent = "个股复权行情、历史分位带、多维绝对估值、财报排雷与三表";
-    syncStockWatchButton();
-    renderWatchlistBar();
-    if (STATE.stock.loadedCode !== STATE.stock.code || !STATE.stock.klineData) {
-      loadStockDashboard(STATE.stock.code);
+  if (tab === "macro") {
+    noteEl.textContent = "沪深300动态相对分位、股债风险溢价 ERP、实时股息率与历史回测";
+    requestAnimationFrame(() => {
+      syncMacroFrameHeight();
+      try {
+        document.getElementById("macro-embed-frame")?.contentWindow?.dispatchEvent(new Event("resize"));
+      } catch {}
+    });
+  } else if (tab === "industry") {
+    noteEl.textContent = "31 个申万一级行业流通市值加权（剔除次新<1年）相关性、PCA 因子拆解与固定行业对冲";
+    syncIndustryControls();
+    const wantKey = `${STATE.industry.window}|${STATE.industry.freq}|${STATE.industry.weighting}`;
+    if (!STATE.industry.loaded || STATE.industry.loadedKey !== wantKey || !STATE.industry.data) {
+      loadIndustryCorrelation(false);
     } else {
-      requestAnimationFrame(() => renderAllStockCharts());
+      requestAnimationFrame(() => renderIndustryCorrelation());
+    }
+  } else if (tab === "portfolio") {
+    noteEl.textContent = "自选股组合多策略权重优化（相对乖离/波动率动态调仓、单股上下限与有效性反事实检验）";
+    syncPortfolioControls();
+    renderPortfolioWatchlistBar();
+    const activeCodes = STATE.watchlist.map(x => x.code).filter(c => !STATE.portfolio.excludedCodes.includes(c));
+    const wantKey = `${STATE.portfolio.window}|${activeCodes.join(",")}`;
+    if (!STATE.portfolio.loaded || STATE.portfolio.loadedKey !== wantKey) {
+      loadPortfolioData(false);
+    } else {
+      requestAnimationFrame(() => renderPortfolioAll());
     }
   } else if (tab === "compare") {
     noteEl.textContent = "同业多维横比：申万行业直选 + 红利 / 白马质量 / 周期三模式定位";
@@ -170,15 +196,27 @@ function setTab(tab, opts = {}) {
     } else {
       renderCompareResults();
     }
-  } else if (tab === "industry") {
-    noteEl.textContent = "申万一级行业相关性、PCA 低波对冲与自选股组合权重优化";
-    setTab5SubView(subView || STATE.industry.subView || "industry", false);
+  } else if (tab === "stock") {
+    noteEl.textContent = "个股复权行情、历史分位带、多维绝对估值、财报排雷与三表";
+    syncStockWatchButton();
+    renderWatchlistBar();
+    if (STATE.stock.loadedCode !== STATE.stock.code || !STATE.stock.klineData) {
+      loadStockDashboard(STATE.stock.code);
+    } else {
+      requestAnimationFrame(() => renderAllStockCharts());
+    }
+  } else if (tab === "screener") {
+    noteEl.textContent = "54 字段全市场预计算快照筛选，含申万行业、估值与股息率";
+    if (!STATE.screenerLoaded) runScreener(false);
+  } else if (tab === "inspect") {
+    noteEl.textContent = "全库就绪度、数据新鲜度、同步任务与个股样本交叉检验";
+    if (!STATE.inspectLoaded) loadInspectData();
   }
 
   if (updateHash) {
     const targetHash = tab === "stock"
       ? `#stock/${encodeURIComponent(STATE.stock.code)}`
-      : (tab === "industry" && STATE.industry.subView === "portfolio" ? "#portfolio" : `#${tab}`);
+      : `#${tab}`;
     if (window.location.hash !== targetHash) {
       history.replaceState(null, "", targetHash);
     }
@@ -687,9 +725,11 @@ function bindEvents() {
     if (STATE.activeTab === "inspect") loadInspectData(true);
     else if (STATE.activeTab === "screener") runScreener(false);
     else if (STATE.activeTab === "compare") loadComparePeers(true);
-    else if (STATE.activeTab === "industry") {
-      if (STATE.industry.subView === "portfolio") loadPortfolioData(true);
-      else loadIndustryCorrelation(true);
+    else if (STATE.activeTab === "industry") loadIndustryCorrelation(true);
+    else if (STATE.activeTab === "portfolio") loadPortfolioData(true);
+    else if (STATE.activeTab === "macro") {
+      const f = document.getElementById("macro-embed-frame");
+      if (f instanceof HTMLIFrameElement) f.src = f.src;
     }
     else loadStockDashboard(STATE.stock.code);
   });
@@ -1439,13 +1479,7 @@ function bindEvents() {
 
   window.addEventListener("hashchange", () => {
     const parsed = parseHash();
-    setTab(parsed.tab, { updateHash: false, stockCode: parsed.code, subView: parsed.subView });
-  });
-
-  document.getElementById("seg-tab5-view")?.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-val]");
-    if (!btn) return;
-    setTab5SubView(btn.dataset.val, true);
+    setTab(parsed.tab, { updateHash: false, stockCode: parsed.code });
   });
 
   let lastViewportWidth = window.innerWidth;
@@ -1457,16 +1491,20 @@ function bindEvents() {
     if (resizeTimer) clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       resizeStockCharts();
-      if (STATE.activeTab === "compare") {
+      if (STATE.activeTab === "macro") {
+        syncMacroFrameHeight();
+      } else if (STATE.activeTab === "compare") {
         renderCompareScatter(getCompareRows());
       } else if (STATE.activeTab === "industry") {
         resizeIndustryCharts();
+      } else if (STATE.activeTab === "portfolio") {
         resizePortfolioCharts();
       }
     }, 120);
   });
   bindIndustryEvents();
   bindPortfolioEvents();
+  initMacroIframeAutoResize();
 }
 
 function openStockTab(code, forceReloadIfSame = false) {
@@ -1504,7 +1542,7 @@ function initApp() {
   renderWatchlistBar();
 
   const initial = parseHash();
-  setTab(initial.tab, { updateHash: false, stockCode: initial.code, subView: initial.subView });
+  setTab(initial.tab, { updateHash: false, stockCode: initial.code });
 
   if (initial.tab !== "inspect") {
     quantFetch("/health").then(renderHealthAndStatus).catch(() => {});

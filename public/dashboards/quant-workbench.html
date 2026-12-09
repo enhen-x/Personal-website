@@ -31,7 +31,7 @@
     });
   }
   var h = (window.location.hash || '').replace(/^#/, '');
-  if (!h || h === 'industry') {
+  if (h === 'industry') {
     kick('/api/industries/indices', { window: 'all', freq: 'weekly', weighting: 'mcap', compact: 1 });
   } else if (h === 'compare') {
     kick('/api/industries/catalog');
@@ -107,18 +107,30 @@
   <!-- Primary Tabs -->
   <div class="primary-tabs-bar">
     <div class="primary-tabs" id="primary-tabs">
-      <button type="button" data-tab="industry" class="active">1. 行业与组合</button>
-      <button type="button" data-tab="compare">2. 同业对比</button>
-      <button type="button" data-tab="stock">3. 个股看板</button>
-      <button type="button" data-tab="screener">4. 多维筛选</button>
-      <button type="button" data-tab="inspect">5. 数据检验</button>
+      <button type="button" data-tab="macro" class="active">1. 大盘估值</button>
+      <button type="button" data-tab="industry">2. 行业相关性</button>
+      <button type="button" data-tab="portfolio">3. 自选组合</button>
+      <button type="button" data-tab="compare">4. 同业对比</button>
+      <button type="button" data-tab="stock">5. 个股看板</button>
+      <button type="button" data-tab="screener">6. 多维筛选</button>
+      <button type="button" data-tab="inspect">7. 数据检验</button>
     </div>
     <div class="tab-subinfo">
-      <span id="tab-context-note">申万一级行业相关性、PCA 低波对冲与自选股组合权重优化</span>
+      <span id="tab-context-note">沪深300动态相对分位、股债风险溢价 ERP、实时股息率与历史回测</span>
     </div>
   </div>
 
-  <!-- ==================== TAB 5: 数据检验 ==================== -->
+  <!-- ==================== TAB 1: 大盘估值（沪深300观测台） ==================== -->
+  <section id="pane-macro">
+    <iframe
+      id="macro-embed-frame"
+      class="macro-embed-frame"
+      src="/dashboards/csi300-valuation-dashboard.html?embed=tab"
+      title="沪深300动态相对分位与绝对估值观测台"
+    ></iframe>
+  </section>
+
+  <!-- ==================== TAB 7: 数据检验 ==================== -->
   <section id="pane-inspect" class="hidden">
     <!-- 4-DB Readiness Strip -->
     <div class="readiness-grid" id="readiness-grid">
@@ -1790,18 +1802,8 @@
     </div>
   </section>
 
-  <!-- ==================== TAB 1: 行业与组合 ==================== -->
-  <section id="pane-industry">
-    <!-- Tab 5 Sub-View Bar -->
-    <div class="tab5-subbar">
-      <div class="seg tab5-subseg" id="seg-tab5-view">
-        <button type="button" data-val="industry" class="active">申万行业相关性与PCA对冲</button>
-        <button type="button" data-val="portfolio">自选股组合透视与最佳权重</button>
-      </div>
-      <span id="tab5-subhint" class="tab5-subhint">31 个申万一级行业流通市值加权（剔除次新&lt;1年）相关性、PCA 因子拆解与低波对冲</span>
-    </div>
-
-    <div id="tab5-view-industry">
+  <!-- ==================== TAB 2: 行业相关性 ==================== -->
+  <section id="pane-industry" class="hidden">
     <!-- Industry Controls -->
     <div class="module-card ind-ctrl-card">
       <div class="ind-ctrl-row">
@@ -1924,7 +1926,7 @@
       </div>
       <div id="ind-matrix-wrap" class="ind-matrix-wrap">
         <div id="ind-matrix-scroll" class="ind-matrix-scroll">
-          <div class="ind-loading-box">切换至「5. 行业与组合」后自动加载全市场 31 个申万一级行业指数…</div>
+          <div class="ind-loading-box">切换至「2. 行业相关性」后自动加载全市场 31 个申万一级行业指数…</div>
         </div>
         <div id="ind-matrix-tooltip" class="chart-tooltip ind-matrix-tooltip"></div>
       </div>
@@ -2228,10 +2230,10 @@
         </div>
       </details>
     </div>
-    </div><!-- /#tab5-view-industry -->
+  </section>
 
-    <!-- ==================== TAB 5 SUB-VIEW 2: 自选股组合透视与最佳权重 ==================== -->
-    <div id="tab5-view-portfolio" class="hidden">
+  <!-- ==================== TAB 3: 自选组合与权重 ==================== -->
+  <section id="pane-portfolio" class="hidden">
       <!-- Watchlist Pool & Optimizer Controls -->
       <div class="module-card ind-ctrl-card">
         <div class="pf-wl-row">
@@ -2585,7 +2587,6 @@
           </div>
         </div>
       </div>
-    </div><!-- /#tab5-view-portfolio -->
   </section>
 </div>
 

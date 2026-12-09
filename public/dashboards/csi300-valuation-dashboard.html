@@ -63,6 +63,15 @@
   html.is-embedded .wrap {
     padding-top: 14px;
   }
+  html.is-tab-embed,
+  html.is-tab-embed body {
+    background: transparent;
+    overflow-y: hidden;
+  }
+  html.is-tab-embed .wrap {
+    max-width: none;
+    padding: 0 0 18px 0;
+  }
 
   /* Masthead */
   .masthead {
@@ -2004,6 +2013,9 @@ function bindEvents() {
 document.addEventListener("DOMContentLoaded", async () => {
   if (window.self !== window.top) {
     document.documentElement.classList.add("is-embedded");
+    if (window.location.search.includes("embed=tab")) {
+      document.documentElement.classList.add("is-tab-embed");
+    }
   }
   bindEvents();
   syncUIControls();

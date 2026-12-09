@@ -231,6 +231,7 @@ html.is-embedded .wrap {
 }
 .primary-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
   background: #F3F4F6;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -244,9 +245,10 @@ html.is-embedded .wrap {
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 600;
-  padding: 7px 16px;
+  padding: 7px 12px;
   border-radius: 7px;
   cursor: pointer;
+  white-space: nowrap;
   transition: all 0.15s ease;
 }
 .primary-tabs button.active {
@@ -264,6 +266,13 @@ html.is-embedded .wrap {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+.macro-embed-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  min-height: 1500px;
 }
 
 /* Alert Banner */
