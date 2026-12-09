@@ -2250,19 +2250,20 @@
             <span class="ind-ctrl-label">窗口</span>
             <div class="seg" id="seg-pf-window">
               <button type="button" data-val="250d">1年</button>
-              <button type="button" data-val="750d" class="active">3年</button>
+              <button type="button" data-val="750d">3年</button>
               <button type="button" data-val="1250d">5年</button>
               <button type="button" data-val="2500d">10年</button>
-              <button type="button" data-val="all">全史</button>
+              <button type="button" data-val="all" class="active">全史</button>
             </div>
           </div>
           <div class="ind-ctrl-group">
-            <span class="ind-ctrl-label">最佳权重方案</span>
+            <span class="ind-ctrl-label">调仓权重方案</span>
             <div class="seg" id="seg-pf-strategy">
-              <button type="button" data-val="max_sharpe" class="active" title="无风险利率 2.0% 下最大化夏普比率">最大夏普</button>
+              <button type="button" data-val="inv_vol" class="active" title="纯按各股滚动波动率倒数 (1/σ) 动态配权：低波多配、高波少配，直观透明">波动率倒数</button>
+              <button type="button" data-val="erc" title="风险平价 ERC：综合波动率与相关性，使每只股票贡献相等的组合风险">风险平价</button>
               <button type="button" data-val="min_vol" title="严格最小化组合年化方差">最小波动</button>
-              <button type="button" data-val="erc" title="每只股票贡献完全相等的组合风险">风险平价</button>
               <button type="button" data-val="max_div" title="最大化分散化比率 DR">最大分散</button>
+              <button type="button" data-val="max_sharpe" title="无风险利率 2.0% 下最大化夏普比率">最大夏普</button>
               <button type="button" data-val="equal">等权</button>
               <button type="button" data-val="custom">自定义</button>
             </div>
@@ -2279,22 +2280,42 @@
           <div class="ind-ctrl-group">
             <span class="ind-ctrl-label">再平衡</span>
             <div class="seg" id="seg-pf-rebal">
-              <button type="button" data-val="quarterly" class="active">季度</button>
               <button type="button" data-val="monthly">月度</button>
+              <button type="button" data-val="quarterly" class="active">季度</button>
               <button type="button" data-val="semiannual">半年度</button>
+              <button type="button" data-val="annual">年度</button>
               <button type="button" data-val="buy_hold">买入持有</button>
             </div>
           </div>
           <div class="ind-ctrl-group">
             <span class="ind-ctrl-label">调仓口径</span>
             <div class="seg" id="seg-pf-opt-mode">
-              <button type="button" data-val="static" class="active" title="全窗口协方差一次定权，按周期再平衡至固定目标权重">静态全样本</button>
-              <button type="button" data-val="dynamic" title="完全样本外Walk-Forward：每个调仓日仅用过去1年滚动数据重新求解最优权重">滚动动态调仓</button>
+              <button type="button" data-val="static" title="全窗口协方差一次定权，按周期再平衡至固定目标权重">静态全样本</button>
+              <button type="button" data-val="dynamic" class="active" title="完全样本外Walk-Forward：每个调仓日仅用历史滚动波动率/协方差动态更新各股比例">滚动动态调仓</button>
             </div>
           </div>
           <div class="ind-ctrl-actions">
             <button id="btn-pf-csv" class="btn btn-sm" type="button">导出CSV</button>
           </div>
+        </div>
+        <div id="pf-dyn-params-row" class="ind-ctrl-row ind-ctrl-row-2 pf-dyn-params-row">
+          <div class="ind-ctrl-group">
+            <span class="ind-ctrl-label">波动回看窗口</span>
+            <div class="seg" id="seg-pf-lookback">
+              <button type="button" data-val="60" title="近 60 个交易日（约3个月），对短期波动切换反应灵敏">60日</button>
+              <button type="button" data-val="120" title="近 120 个交易日（约半年）">120日</button>
+              <button type="button" data-val="250" class="active" title="近 250 个交易日（约1年），兼顾稳健性与低换手">250日</button>
+              <button type="button" data-val="500" title="近 500 个交易日（约2年），权重更平稳">500日</button>
+            </div>
+          </div>
+          <div class="ind-ctrl-group">
+            <span class="ind-ctrl-label">波动率估计</span>
+            <div class="seg" id="seg-pf-vol-est">
+              <button type="button" data-val="ewma" class="active" title="指数加权移动波动率（半衰期=窗口/3）：近期波动变化权重更高，消除矩形窗口悬崖跳变">EWMA指数加权</button>
+              <button type="button" data-val="simple" title="滚动窗口内等权样本波动率/协方差">等权滚动</button>
+            </div>
+          </div>
+          <span class="ind-anchor-hint">完全样本外 Walk-Forward：每次调仓仅用调仓日前历史数据测算各股波动率并分配目标比例，自动验证相对不调仓与等权再平衡的真实净增效</span>
         </div>
         <div id="pf-status-banner" class="pf-status-banner hidden"></div>
       </div>
@@ -2388,12 +2409,79 @@
         </details>
       </div>
 
-      <!-- Section 2: Optimal Weights Table & Shenwan Industry Exposure -->
+      <!-- Section 2: Dynamic Weight Evolution & Rebalancing Effectiveness Verification -->
+      <div id="pf-dyn-panel" class="module-card">
+        <div class="mod-header">
+          <div>
+            <h2 id="pf-dyn-panel-title" class="mod-title">二、各股动态调仓比例演变与有效性验证</h2>
+            <span id="pf-val-summary" class="mod-desc">对比不调仓买入持有、等权同频再平衡与首期固定权重，量化检验动态调仓与扣费后净增效…</span>
+          </div>
+          <span id="pf-val-verdict" class="status-pill pill-mid">检验中…</span>
+        </div>
+
+        <div id="pf-val-kpis" class="pf-val-kpis"></div>
+
+        <div class="pf-dyn-grid">
+          <div id="pf-dyn-w-box" class="ind-chart-box">
+            <div class="ind-chart-head">
+              <span id="pf-dyn-w-title" class="ind-chart-title">各股动态目标比例演变（100% 堆叠 · 悬停查看当期权重与滚动波动率）</span>
+            </div>
+            <div id="pf-dyn-w-legend" class="pf-dyn-legend"></div>
+            <div id="pf-dyn-w-wrap" class="ind-svg-wrap">
+              <svg id="pf-dyn-w-svg" class="ind-svg pf-dyn-w-svg"></svg>
+              <div id="pf-dyn-w-tip" class="chart-tooltip ind-svg-tip"></div>
+            </div>
+          </div>
+
+          <div class="ind-chart-box">
+            <div class="ind-chart-head">
+              <span class="ind-chart-title">反事实对照检验（完全相同区间 · 扣费按单边 0.15% 测算）</span>
+            </div>
+            <div class="table-wrap pf-table-wrap">
+              <table class="ind-hedge-table pf-val-table">
+                <thead>
+                  <tr>
+                    <th>对照基准 / 策略</th>
+                    <th class="right">年化收益</th>
+                    <th class="right">年化波动</th>
+                    <th class="right">最大回撤</th>
+                    <th class="right">夏普比</th>
+                    <th class="right">年化换手</th>
+                  </tr>
+                </thead>
+                <tbody id="pf-val-tbody">
+                  <tr><td colspan="6" class="center flat" style="padding:18px;">等待计算…</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <details id="pf-val-yearly-details" class="ind-rebal-log" style="margin-top:10px;">
+              <summary id="pf-val-yearly-summary" class="ind-rebal-summary">展开分年度有效性检验明细</summary>
+              <div class="table-wrap ind-rebal-table-wrap">
+                <table class="ind-rebal-table">
+                  <thead>
+                    <tr>
+                      <th style="width:60px;">年份</th>
+                      <th class="right">当前方案</th>
+                      <th class="right">买入持有</th>
+                      <th class="right">超额(vs持有)</th>
+                      <th class="right">等权再平衡</th>
+                      <th class="right">波动(方案/等权)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="pf-val-yearly-tbody"></tbody>
+                </table>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 3: Optimal Weights Table & Shenwan Industry Exposure -->
       <div class="module-card">
         <div class="mod-header">
           <div>
-            <h2 class="mod-title">二、最佳权重配置方案与申万行业暴露透视</h2>
-            <span class="mod-desc">右侧可输入实际持仓权重（自动归一化并持久保存），与最优方案及全A对比</span>
+            <h2 id="pf-weights-title" class="mod-title">三、最新动态权重配置与申万行业暴露透视</h2>
+            <span id="pf-weights-desc" class="mod-desc">动态模式下展示最新一期目标权重及历史区间（个股统计与样本外区间严格对齐）；右侧可输入自定义权重</span>
           </div>
           <div class="ind-ctrl-actions">
             <button id="btn-pf-apply-opt" class="preset-btn" type="button">填入当前最佳权重</button>
@@ -2408,7 +2496,7 @@
                   <tr>
                     <th>自选标的</th>
                     <th>申万一级</th>
-                    <th class="right">最佳权重</th>
+                    <th class="right">目标权重 (动态区间)</th>
                     <th class="right">自定义(%)</th>
                     <th class="right">风险贡献</th>
                     <th class="right">年化收益</th>
@@ -2432,12 +2520,12 @@
         </div>
       </div>
 
-      <!-- Section 3: Stock Correlation Matrix & 6-Strategy PK vs ALL_A -->
+      <!-- Section 4: Stock Correlation Matrix & Strategy PK vs ALL_A -->
       <div class="module-card">
         <div class="mod-header">
           <div>
-            <h2 class="mod-title">三、自选股相关性矩阵与多方案绩效横向 PK</h2>
-            <span class="mod-desc">左侧识别高度同涨同跌的伪分散标的；右侧点击策略行切换为主方案</span>
+            <h2 class="mod-title">四、自选股相关性矩阵与多方案绩效横向 PK</h2>
+            <span class="mod-desc">左侧识别高度同涨同跌的伪分散标的；右侧点击策略行切换为主方案，并附「等权买入持有(不调仓)」对照</span>
           </div>
         </div>
         <div class="pf-bottom-grid">

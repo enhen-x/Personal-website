@@ -4,6 +4,12 @@ import { quantFetch, showGlobalAlert, clearGlobalAlert } from "./api.js";
 
 const LS_PF_WEIGHTS_KEY = "quant_workbench_pf_weights_v1";
 const RF_ANNUAL = 0.02; // 2.0% risk-free rate for Sharpe ratio
+const ONE_WAY_COST_RATE = 0.0015; // 15 bps single-side (30 bps round-trip) for net-of-cost audit
+
+const PF_PALETTE = [
+  "#0f766e", "#1d4ed8", "#d97706", "#b91c1c", "#7c3aed", "#0284c7",
+  "#15803d", "#c2410c", "#475569", "#be185d", "#0d9488", "#4f46e5"
+];
 
 const WINDOW_LIMIT_MAP = {
   "250d": 320,
@@ -14,10 +20,11 @@ const WINDOW_LIMIT_MAP = {
 };
 
 const STRATEGY_LABELS = {
-  max_sharpe: "最大夏普",
-  min_vol: "最小波动",
+  inv_vol: "波动率倒数",
   erc: "风险平价 ERC",
+  min_vol: "最小波动",
   max_div: "最大分散度",
+  max_sharpe: "最大夏普",
   equal: "自选等权",
   custom: "自定义权重"
 };
@@ -105,6 +112,39 @@ function portRet(mu, w) {
   let s = 0;
   for (let i = 0; i < w.length; i++) s += w[i] * mu[i];
   return s;
+}
+
+function solveInvVol(cov, wCap) {
+  const n = cov.length;
+  if (n <= 1) return [1];
+  const hi = Math.max(Number(wCap) || 0.35, 1 / n + 1e-6);
+  const invSig = Array.from({ length: n }, (_, i) => 1 / Math.sqrt(Math.max(cov[i][i], 1e-12)));
+  const w = new Array(n).fill(0);
+  let free = Array.from({ length: n }, (_, i) => i);
+  let rem = 1.0;
+
+  for (let pass = 0; pass < n; pass++) {
+    let sumA = 0;
+    for (const i of free) sumA += invSig[i];
+    if (sumA <= 0 || rem <= 1e-12) break;
+    const nextFree = [];
+    let cappedAny = false;
+    for (const i of free) {
+      const wi = (rem * invSig[i]) / sumA;
+      if (wi > hi + 1e-9) {
+        w[i] = hi;
+        rem = Math.max(0, rem - hi);
+        cappedAny = true;
+      } else {
+        w[i] = wi;
+        nextFree.push(i);
+      }
+    }
+    if (!cappedAny) break;
+    free = nextFree;
+  }
+  const tot = w.reduce((s, x) => s + x, 0) || 1;
+  return w.map(x => x / tot);
 }
 
 function solveMinVol(cov, wCap) {
@@ -248,32 +288,70 @@ function solveMaxSharpe(muAnn, covAnn, wCap) {
 
 // ==================== Rebalanced Backtest & Drawdown Details ====================
 
-function simulatePortfolio(dates, retMatrix, weights, rebalMode) {
+function simulatePortfolio(dates, retMatrix, weights, rebalMode, startIdx = 0) {
   const n = weights.length;
   const T = dates.length;
-  const nav = new Array(T);
-  const dailyRets = new Array(T).fill(0);
+  const subLen = T - startIdx;
+  const subDates = startIdx > 0 ? dates.slice(startIdx) : dates;
+  const nav = new Array(subLen);
+  const netNav = new Array(subLen);
+  const dailyRets = new Array(Math.max(0, subLen - 1)).fill(0);
+  const netRets = new Array(Math.max(0, subLen - 1)).fill(0);
   nav[0] = 100.0;
+  netNav[0] = 100.0;
 
   let vals = weights.map(w => 100.0 * w);
-  for (let t = 1; t < T; t++) {
-    // Rebalance at start of new month / quarter / half-year before applying day t return
+  let netVals = weights.map(w => 100.0 * w);
+  let curTotal = 100.0;
+  let netTotal = 100.0;
+  let rebalCount = 1;
+  let totalTurnover = 0;
+
+  for (let t = startIdx + 1; t < T; t++) {
+    const outIdx = t - startIdx;
+    // Rebalance at start of new period before applying day t return
     if (rebalMode !== "buy_hold" && isPfRebalDate(dates[t - 1] || "", dates[t] || "", rebalMode)) {
-      const curTotal = nav[t - 1];
+      let l1 = 0;
+      if (curTotal > 0) {
+        for (let i = 0; i < n; i++) l1 += Math.abs(weights[i] - vals[i] / curTotal);
+      }
+      const to = 0.5 * l1;
+      totalTurnover += to;
+      rebalCount += 1;
+      netTotal *= Math.max(1 - 2 * ONE_WAY_COST_RATE * to, 0.5);
       vals = weights.map(w => curTotal * w);
+      netVals = weights.map(w => netTotal * w);
     }
 
-    let total = 0;
+    let nextTotal = 0;
+    let nextNetTotal = 0;
     for (let i = 0; i < n; i++) {
       const r = retMatrix[i][t];
-      vals[i] *= Math.max(1 + (Number.isFinite(r) ? r : 0), 1e-6);
-      total += vals[i];
+      const mult = Math.max(1 + (Number.isFinite(r) ? r : 0), 1e-6);
+      vals[i] *= mult;
+      netVals[i] *= mult;
+      nextTotal += vals[i];
+      nextNetTotal += netVals[i];
     }
-    nav[t] = total;
-    dailyRets[t] = nav[t - 1] > 0 ? (total / nav[t - 1] - 1) : 0;
+    dailyRets[outIdx - 1] = curTotal > 0 ? (nextTotal / curTotal - 1) : 0;
+    netRets[outIdx - 1] = netTotal > 0 ? (nextNetTotal / netTotal - 1) : 0;
+    curTotal = nextTotal;
+    netTotal = nextNetTotal;
+    nav[outIdx] = curTotal;
+    netNav[outIdx] = netTotal;
   }
 
-  return computeSeriesDiagnostics(dates, nav, dailyRets.slice(1));
+  const diag = computeSeriesDiagnostics(subDates, nav, dailyRets);
+  const netDiag = computeSeriesDiagnostics(subDates, netNav, netRets);
+  const years = dailyRets.length / 252;
+  const annTurnoverPct = years > 0.15 ? (totalTurnover / years) * 100 : totalTurnover * 100;
+  return {
+    ...diag,
+    netDiag,
+    rebalCount,
+    annTurnoverPct,
+    costDragAnnPp: diag.annRet - netDiag.annRet
+  };
 }
 
 function computeSeriesDiagnostics(dates, nav, obsRets) {
@@ -542,6 +620,7 @@ export async function loadPortfolioData(forceFresh = false) {
 function isPfRebalDate(prevD, curD, rebalMode) {
   if (!prevD || !curD) return false;
   if (rebalMode === "monthly") return curD.slice(0, 7) !== prevD.slice(0, 7);
+  if (rebalMode === "annual") return curD.slice(0, 4) !== prevD.slice(0, 4);
   if (rebalMode === "semiannual") {
     const ph = Number(prevD.slice(5, 7)) <= 6 ? 0 : 1;
     const ch = Number(curD.slice(5, 7)) <= 6 ? 0 : 1;
@@ -552,36 +631,78 @@ function isPfRebalDate(prevD, curD, rebalMode) {
   return prevD.slice(0, 4) !== curD.slice(0, 4) || pq !== cq;
 }
 
-function computePfWindowStats(retMatrix, startT, endT) {
+function computePfWindowStats(retMatrix, startT, endT, volEstimator = "ewma") {
   const n = retMatrix.length;
   const len = endT - startT;
   const muDaily = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    let s = 0;
-    const row = retMatrix[i];
-    for (let t = startT; t < endT; t++) s += row[t];
-    muDaily[i] = len > 0 ? s / len : 0;
-  }
   const covAnn = Array.from({ length: n }, () => new Float64Array(n));
-  const denom = Math.max(1, len - 1);
-  for (let i = 0; i < n; i++) {
-    const ri = retMatrix[i];
-    const mi = muDaily[i];
-    for (let j = i; j < n; j++) {
-      const rj = retMatrix[j];
-      const mj = muDaily[j];
+
+  if (volEstimator === "ewma" && len >= 10) {
+    const halfLife = Math.max(15, len / 3);
+    const lam = Math.pow(0.5, 1 / halfLife);
+    const wt = new Float64Array(len);
+    let wSum = 0;
+    let pw = 1.0;
+    for (let k = len - 1; k >= 0; k--) {
+      wt[k] = pw;
+      wSum += pw;
+      pw *= lam;
+    }
+    let wSqSum = 0;
+    for (let k = 0; k < len; k++) {
+      wt[k] /= wSum;
+      wSqSum += wt[k] * wt[k];
+    }
+    const denom = Math.max(1e-6, 1 - wSqSum);
+    for (let i = 0; i < n; i++) {
       let s = 0;
-      for (let t = startT; t < endT; t++) s += (ri[t] - mi) * (rj[t] - mj);
-      const c = (s / denom) * 252;
-      covAnn[i][j] = covAnn[j][i] = c;
+      const row = retMatrix[i];
+      for (let k = 0; k < len; k++) s += wt[k] * row[startT + k];
+      muDaily[i] = s;
+    }
+    for (let i = 0; i < n; i++) {
+      const ri = retMatrix[i];
+      const mi = muDaily[i];
+      for (let j = i; j < n; j++) {
+        const rj = retMatrix[j];
+        const mj = muDaily[j];
+        let s = 0;
+        for (let k = 0; k < len; k++) {
+          s += wt[k] * (ri[startT + k] - mi) * (rj[startT + k] - mj);
+        }
+        const c = (s / denom) * 252;
+        covAnn[i][j] = covAnn[j][i] = c;
+      }
+    }
+  } else {
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      const row = retMatrix[i];
+      for (let t = startT; t < endT; t++) s += row[t];
+      muDaily[i] = len > 0 ? s / len : 0;
+    }
+    const denom = Math.max(1, len - 1);
+    for (let i = 0; i < n; i++) {
+      const ri = retMatrix[i];
+      const mi = muDaily[i];
+      for (let j = i; j < n; j++) {
+        const rj = retMatrix[j];
+        const mj = muDaily[j];
+        let s = 0;
+        for (let t = startT; t < endT; t++) s += (ri[t] - mi) * (rj[t] - mj);
+        const c = (s / denom) * 252;
+        covAnn[i][j] = covAnn[j][i] = c;
+      }
     }
   }
   const muAnn = Array.from({ length: n }, (_, i) => muDaily[i] * 252);
-  return { muAnn, covAnn };
+  const volsAnn = Array.from({ length: n }, (_, i) => Math.sqrt(Math.max(covAnn[i][i], 1e-12)) * 100);
+  return { muAnn, covAnn, volsAnn };
 }
 
 function solvePfByKey(key, muAnn, covAnn, cap) {
   const n = covAnn.length;
+  if (key === "inv_vol") return solveInvVol(covAnn, cap);
   if (key === "max_sharpe") return solveMaxSharpe(muAnn, covAnn, cap);
   if (key === "min_vol") return solveMinVol(covAnn, cap);
   if (key === "erc") return solveErc(covAnn, cap);
@@ -589,17 +710,22 @@ function solvePfByKey(key, muAnn, covAnn, cap) {
   return new Array(n).fill(1 / n);
 }
 
-function simulateDynamicPortfolio(dates, retMatrix, key, cap, rebalMode, effLookback, fixedW = null) {
+function simulateDynamicPortfolio(dates, retMatrix, key, cap, rebalMode, effLookback, volEstimator = "ewma", fixedW = null) {
   const n = retMatrix.length;
   const T = dates.length;
   const oosDates = dates.slice(effLookback);
   const oosLen = oosDates.length;
   const nav = new Array(oosLen);
+  const netNav = new Array(oosLen);
   const dailyRets = new Array(Math.max(0, oosLen - 1)).fill(0);
+  const netRets = new Array(Math.max(0, oosLen - 1)).fill(0);
   nav[0] = 100.0;
+  netNav[0] = 100.0;
 
   let curTotal = 100.0;
+  let netTotal = 100.0;
   let vals = new Array(n).fill(100.0 / n);
+  let netVals = new Array(n).fill(100.0 / n);
   let curW = new Array(n).fill(1 / n);
   let totalTurnover = 0;
   const rebalHistory = [];
@@ -612,40 +738,45 @@ function simulateDynamicPortfolio(dates, retMatrix, key, cap, rebalMode, effLook
 
     if (isRebal) {
       const prevW = isInitial ? null : vals.map(v => (curTotal > 0 ? v / curTotal : 0));
-      let nextW;
-      if (fixedW) {
-        nextW = fixedW.slice();
-      } else {
-        const { muAnn, covAnn } = computePfWindowStats(retMatrix, t - effLookback + 1, t + 1);
-        nextW = solvePfByKey(key, muAnn, covAnn, cap);
-      }
+      const { muAnn, covAnn, volsAnn } = computePfWindowStats(retMatrix, t - effLookback + 1, t + 1, volEstimator);
+      const nextW = fixedW ? fixedW.slice() : solvePfByKey(key, muAnn, covAnn, cap);
       let to = 0;
       if (prevW) {
         let l1 = 0;
         for (let i = 0; i < n; i++) l1 += Math.abs(nextW[i] - prevW[i]);
         to = 0.5 * l1;
         totalTurnover += to;
+        netTotal *= Math.max(1 - 2 * ONE_WAY_COST_RATE * to, 0.5);
       }
       curW = nextW;
       vals = curW.map(w => curTotal * w);
-      rebalHistory.push({ date: dates[t], w: curW.slice(), turnoverPct: to * 100 });
+      netVals = curW.map(w => netTotal * w);
+      rebalHistory.push({ date: dates[t], w: curW.slice(), vols: volsAnn, turnoverPct: to * 100 });
     }
 
     if (t + 1 < T) {
       let nextTotal = 0;
+      let nextNetTotal = 0;
       for (let i = 0; i < n; i++) {
         const r = retMatrix[i][t + 1];
-        vals[i] *= Math.max(1 + (Number.isFinite(r) ? r : 0), 1e-6);
+        const mult = Math.max(1 + (Number.isFinite(r) ? r : 0), 1e-6);
+        vals[i] *= mult;
+        netVals[i] *= mult;
         nextTotal += vals[i];
+        nextNetTotal += netVals[i];
       }
       dailyRets[oosIdx] = curTotal > 0 ? (nextTotal / curTotal - 1) : 0;
+      netRets[oosIdx] = netTotal > 0 ? (nextNetTotal / netTotal - 1) : 0;
       curTotal = nextTotal;
+      netTotal = nextNetTotal;
       nav[oosIdx + 1] = curTotal;
+      netNav[oosIdx + 1] = netTotal;
     }
   }
 
   const diag = computeSeriesDiagnostics(oosDates, nav, dailyRets);
-  const { covAnn: latestCov } = computePfWindowStats(retMatrix, Math.max(1, T - effLookback), T);
+  const netDiag = computeSeriesDiagnostics(oosDates, netNav, netRets);
+  const { covAnn: latestCov, volsAnn: latestVols } = computePfWindowStats(retMatrix, Math.max(1, T - effLookback), T, volEstimator);
   const pV = portVar(latestCov, curW);
   let wSig = 0;
   for (let i = 0; i < n; i++) wSig += curW[i] * Math.sqrt(Math.max(latestCov[i][i], 1e-12));
@@ -659,19 +790,102 @@ function simulateDynamicPortfolio(dates, retMatrix, key, cap, rebalMode, effLook
   const years = dailyRets.length / 252;
   const annTurnoverPct = years > 0.15 ? (totalTurnover / years) * 100 : totalTurnover * 100;
 
+  const weightStats = Array.from({ length: n }, (_, i) => {
+    let sum = 0;
+    let mn = 1;
+    let mx = 0;
+    for (const reg of rebalHistory) {
+      const wi = reg.w[i] || 0;
+      sum += wi;
+      if (wi < mn) mn = wi;
+      if (wi > mx) mx = wi;
+    }
+    const cnt = Math.max(1, rebalHistory.length);
+    return {
+      cur: curW[i] * 100,
+      mean: (sum / cnt) * 100,
+      min: mn * 100,
+      max: mx * 100,
+      volCur: latestVols[i]
+    };
+  });
+
   return {
     key,
     label: STRATEGY_LABELS[key],
     w: curW,
-    diag,
+    diag: { ...diag, netDiag, rebalCount: rebalHistory.length, annTurnoverPct, costDragAnnPp: diag.annRet - netDiag.annRet },
     dr,
     effN,
     riskContrib,
     isDynamic: true,
     rebalHistory,
+    weightStats,
     rebalCount: rebalHistory.length,
     annTurnoverPct
   };
+}
+
+function computeYearlyAudit(dates, mainNav, bhNav, eqNav) {
+  const byYr = new Map();
+  for (let i = 0; i < dates.length; i++) {
+    const yr = dates[i]?.slice(0, 4);
+    if (!yr) continue;
+    if (!byYr.has(yr)) byYr.set(yr, []);
+    byYr.get(yr).push(i);
+  }
+  const rows = [];
+  for (const [yr, idxs] of byYr.entries()) {
+    if (idxs.length < 40) continue;
+    const first = idxs[0];
+    const baseIdx = first > 0 ? first - 1 : first;
+    const last = idxs[idxs.length - 1];
+
+    const mRet = mainNav[baseIdx] > 0 ? (mainNav[last] / mainNav[baseIdx] - 1) * 100 : 0;
+    const bRet = bhNav[baseIdx] > 0 ? (bhNav[last] / bhNav[baseIdx] - 1) * 100 : 0;
+    const eRet = eqNav[baseIdx] > 0 ? (eqNav[last] / eqNav[baseIdx] - 1) * 100 : 0;
+
+    const mDr = [];
+    const eDr = [];
+    let mPeak = mainNav[baseIdx];
+    let bPeak = bhNav[baseIdx];
+    let mDd = 0;
+    let bDd = 0;
+    for (const k of idxs) {
+      if (k > 0) {
+        if (mainNav[k - 1] > 0) mDr.push(mainNav[k] / mainNav[k - 1] - 1);
+        if (eqNav[k - 1] > 0) eDr.push(eqNav[k] / eqNav[k - 1] - 1);
+      }
+      if (mainNav[k] > mPeak) mPeak = mainNav[k];
+      if (bhNav[k] > bPeak) bPeak = bhNav[k];
+      const dm = mPeak > 0 ? (mainNav[k] / mPeak - 1) * 100 : 0;
+      const db = bPeak > 0 ? (bhNav[k] / bPeak - 1) * 100 : 0;
+      if (dm < mDd) mDd = dm;
+      if (db < bDd) bDd = db;
+    }
+    const calcVol = (arr) => {
+      if (arr.length < 2) return 0;
+      const mu = arr.reduce((s, x) => s + x, 0) / arr.length;
+      const v = arr.reduce((s, x) => s + (x - mu) ** 2, 0) / (arr.length - 1);
+      return Math.sqrt(Math.max(v, 0) * 252) * 100;
+    };
+    rows.push({
+      yr,
+      mRet,
+      bRet,
+      eRet,
+      excessBh: mRet - bRet,
+      mVol: calcVol(mDr),
+      eVol: calcVol(eDr),
+      mDd,
+      bDd
+    });
+  }
+  const total = rows.length;
+  const winRetBh = rows.filter(r => r.mRet > r.bRet).length;
+  const winVolEq = rows.filter(r => r.mVol < r.eVol).length;
+  const winDdBh = rows.filter(r => r.mDd > r.bDd).length;
+  return { rows, total, winRetBh, winVolEq, winDdBh };
 }
 
 function buildStrategyResult(key, w, commonDates, retMatrix, covAnn, rebalance) {
@@ -857,6 +1071,7 @@ function computePortfolioAnalysis() {
   const capStr = String(Number(st.weightCap) || 0.35);
   const cap = Number(capStr);
   const isDynamicMode = st.optMode === "dynamic" && s1.commonDates.length >= 60;
+  const volEstimator = st.volEstimator === "simple" ? "simple" : "ewma";
   const effLookback = isDynamicMode
     ? Math.min(Number(st.lookback) || 250, Math.max(30, Math.floor(s1.commonDates.length * 0.38)))
     : 0;
@@ -867,23 +1082,26 @@ function computePortfolioAnalysis() {
     s2 = _pfStage2Cache.val;
   } else {
     s2 = {
-      max_sharpe: solveMaxSharpe(s1.muAnn, s1.covAnn, cap),
-      min_vol: solveMinVol(s1.covAnn, cap),
+      inv_vol: solveInvVol(s1.covAnn, cap),
       erc: solveErc(s1.covAnn, cap),
+      min_vol: solveMinVol(s1.covAnn, cap),
       max_div: solveMaxDiv(s1.covAnn, cap),
+      max_sharpe: solveMaxSharpe(s1.muAnn, s1.covAnn, cap),
       equal: new Array(n).fill(1 / n)
     };
     _pfStage2Cache = { s1Ref: s1, cap: capStr, val: s2 };
     _pfStage3Cache = { s2Ref: null, rebalance: "", val: null };
   }
 
-  // Stage 3 cache: backtest simulations for the 5 fixed strategies (depends on Stage 2 + rebalance + optMode)
-  const s3Key = `${st.rebalance}|${isDynamicMode ? "dyn" : "sta"}|${effLookback}`;
+  // Stage 3 cache: backtest simulations for fixed strategies + Buy&Hold baseline + OOS-aligned stockStats
+  const s3Key = `${st.rebalance}|${isDynamicMode ? "dyn" : "sta"}|${effLookback}|${volEstimator}`;
   let fixedResults;
   let activeDates;
   let activeBenchDiag;
+  let activeStockStats;
+  let buyHoldDiag;
   if (_pfStage3Cache.s2Ref === s2 && _pfStage3Cache.rebalance === s3Key && _pfStage3Cache.val) {
-    ({ fixedResults, activeDates, activeBenchDiag } = _pfStage3Cache.val);
+    ({ fixedResults, activeDates, activeBenchDiag, activeStockStats, buyHoldDiag } = _pfStage3Cache.val);
   } else if (isDynamicMode) {
     activeDates = s1.commonDates.slice(effLookback);
     const bSliceNav = s1.benchNav.slice(effLookback);
@@ -892,8 +1110,27 @@ function computePortfolioAnalysis() {
     const bSliceRets = s1.benchRets.slice(effLookback);
     activeBenchDiag = computeSeriesDiagnostics(activeDates, normBNav, bSliceRets);
 
+    // Compute OOS-aligned individual stock stats so Table 3 strictly matches the OOS backtest window
+    const T_all = s1.commonDates.length;
+    const oosLen = activeDates.length;
+    activeStockStats = [];
+    for (let i = 0; i < n; i++) {
+      const navS = new Array(oosLen);
+      const obs = new Array(Math.max(0, oosLen - 1));
+      navS[0] = 100.0;
+      for (let t = effLookback + 1; t < T_all; t++) {
+        const r = s1.retMatrix[i][t];
+        const k = t - effLookback;
+        obs[k - 1] = r;
+        navS[k] = navS[k - 1] * Math.max(1 + (Number.isFinite(r) ? r : 0), 1e-6);
+      }
+      activeStockStats.push(computeSeriesDiagnostics(activeDates, navS, obs));
+    }
+
+    buyHoldDiag = simulatePortfolio(s1.commonDates, s1.retMatrix, s2.equal, "buy_hold", effLookback);
+
     fixedResults = {};
-    for (const key of ["max_sharpe", "min_vol", "erc", "max_div", "equal"]) {
+    for (const key of ["inv_vol", "erc", "min_vol", "max_div", "max_sharpe", "equal"]) {
       fixedResults[key] = simulateDynamicPortfolio(
         s1.commonDates,
         s1.retMatrix,
@@ -901,18 +1138,29 @@ function computePortfolioAnalysis() {
         cap,
         st.rebalance,
         effLookback,
+        volEstimator,
         key === "equal" ? s2.equal : null
       );
     }
-    _pfStage3Cache = { s2Ref: s2, rebalance: s3Key, val: { fixedResults, activeDates, activeBenchDiag } };
+    _pfStage3Cache = {
+      s2Ref: s2,
+      rebalance: s3Key,
+      val: { fixedResults, activeDates, activeBenchDiag, activeStockStats, buyHoldDiag }
+    };
   } else {
     activeDates = s1.commonDates;
     activeBenchDiag = s1.benchDiag;
+    activeStockStats = s1.stockStats;
+    buyHoldDiag = simulatePortfolio(s1.commonDates, s1.retMatrix, s2.equal, "buy_hold", 0);
     fixedResults = {};
     for (const [key, w] of Object.entries(s2)) {
       fixedResults[key] = buildStrategyResult(key, w, s1.commonDates, s1.retMatrix, s1.covAnn, st.rebalance);
     }
-    _pfStage3Cache = { s2Ref: s2, rebalance: s3Key, val: { fixedResults, activeDates, activeBenchDiag } };
+    _pfStage3Cache = {
+      s2Ref: s2,
+      rebalance: s3Key,
+      val: { fixedResults, activeDates, activeBenchDiag, activeStockStats, buyHoldDiag }
+    };
   }
 
   // Custom weights (fast, only re-simulates custom when edited)
@@ -931,13 +1179,54 @@ function computePortfolioAnalysis() {
   }
   const customRes = hasCustom
     ? (isDynamicMode
-      ? simulateDynamicPortfolio(s1.commonDates, s1.retMatrix, "custom", cap, st.rebalance, effLookback, wCustom)
+      ? simulateDynamicPortfolio(s1.commonDates, s1.retMatrix, "custom", cap, st.rebalance, effLookback, volEstimator, wCustom)
       : buildStrategyResult("custom", wCustom, s1.commonDates, s1.retMatrix, s1.covAnn, st.rebalance))
     : { ...fixedResults.equal, key: "custom", label: STRATEGY_LABELS.custom };
 
   const stratResults = { ...fixedResults, custom: customRes };
-  const activeKey = stratResults[st.strategy] ? st.strategy : "max_sharpe";
+  const activeKey = stratResults[st.strategy] ? st.strategy : "inv_vol";
   const activeRes = stratResults[activeKey];
+
+  // Counterfactual #3: Initial-period weights held with static periodic rebalancing (isolates rolling re-estimation alpha)
+  const effRebal = isDynamicMode && st.rebalance === "buy_hold" ? "quarterly" : st.rebalance;
+  const initW = (isDynamicMode && activeRes.rebalHistory?.length)
+    ? activeRes.rebalHistory[0].w
+    : activeRes.w;
+  const initStaticDiag = simulatePortfolio(
+    s1.commonDates,
+    s1.retMatrix,
+    initW,
+    effRebal,
+    isDynamicMode ? effLookback : 0
+  );
+
+  // Calendar-year audit & validation metrics
+  const yearlyAudit = computeYearlyAudit(
+    activeDates,
+    activeRes.diag.nav,
+    buyHoldDiag.nav,
+    stratResults.equal.diag.nav
+  );
+  const pD = activeRes.diag;
+  const eqD = stratResults.equal.diag;
+  const netD = pD.netDiag || pD;
+  const validation = {
+    vsBhRetPp: pD.annRet - buyHoldDiag.annRet,
+    vsBhNetRetPp: netD.annRet - buyHoldDiag.annRet,
+    vsBhDdPp: pD.maxDd - buyHoldDiag.maxDd,
+    vsBhSharpe: pD.sharpe - buyHoldDiag.sharpe,
+    vsEqRetPp: pD.annRet - eqD.annRet,
+    vsEqVolPp: pD.annVol - eqD.annVol,
+    vsEqDdPp: pD.maxDd - eqD.maxDd,
+    vsEqSharpe: pD.sharpe - eqD.sharpe,
+    vsInitRetPp: pD.annRet - initStaticDiag.annRet,
+    vsInitSharpe: pD.sharpe - initStaticDiag.sharpe,
+    vsInitDdPp: pD.maxDd - initStaticDiag.maxDd,
+    costDragAnnPp: pD.costDragAnnPp || 0,
+    buyHoldDiag,
+    initStaticDiag,
+    yearlyAudit
+  };
 
   // Shenwan L1 industry exposure under active weights & equal weights
   const indMap = new Map();
@@ -955,11 +1244,13 @@ function computePortfolioAnalysis() {
   _lastComputed = {
     dates: activeDates,
     stocks: activeList,
-    stockStats: s1.stockStats,
+    stockStats: activeStockStats,
     corrMat: s1.corrMat,
     avgCorrPerStock: s1.avgCorrPerStock,
     meanCorr: s1.meanCorr,
     benchDiag: activeBenchDiag,
+    buyHoldDiag,
+    validation,
     stratResults,
     activeKey,
     activeRes,
@@ -967,7 +1258,8 @@ function computePortfolioAnalysis() {
     industryExposure,
     shortestStock: s1.shortestStock,
     isDynamicMode,
-    effLookback
+    effLookback,
+    volEstimator
   };
   return _lastComputed;
 }
@@ -1014,7 +1306,10 @@ function renderPortfolioKpis(ctx) {
       k1p.className = `status-pill ${excessAnn >= 0 ? "pill-pass" : "pill-hot"}`;
       k1p.textContent = `超额全A ${excessAnn >= 0 ? "+" : ""}${excessAnn.toFixed(1)}pp`;
     }
-    if (k1m) k1m.textContent = `区间 ${fmtPct(p.periodRet, 1, true)} · 全A年化 ${fmtPct(b.annRet, 1, true)} · 等权 ${fmtPct(eq.annRet, 1, true)}`;
+    if (k1m) {
+      const bonus = ctx.validation?.vsBhRetPp ?? 0;
+      k1m.textContent = `区间 ${fmtPct(p.periodRet, 1, true)} · 不调仓持有 ${fmtPct(ctx.buyHoldDiag.annRet, 1, true)} · 再平衡红利 ${bonus >= 0 ? "+" : ""}${bonus.toFixed(2)}pp/年`;
+    }
   }
 
   const k2 = document.getElementById("pf-kpi2-val");
@@ -1058,10 +1353,11 @@ function renderPortfolioKpis(ctx) {
 
   const noteEl = document.getElementById("pf-align-note");
   if (noteEl) {
-    const rbMap = { buy_hold: "买入持有", monthly: "月度再平衡", quarterly: "季度再平衡", semiannual: "半年度再平衡" };
+    const rbMap = { buy_hold: "买入持有", monthly: "月度再平衡", quarterly: "季度再平衡", semiannual: "半年度再平衡", annual: "年度再平衡" };
     const rbLabel = rbMap[STATE.portfolio.rebalance] || "季度再平衡";
+    const volLbl = ctx.volEstimator === "ewma" ? "EWMA波动" : "等权滚动";
     const dynTag = ctx.isDynamicMode
-      ? ` · 滚动动态调仓(样本外 · 回看${ctx.effLookback}日 · 调仓${activeRes.rebalCount || 0}次 · 年化换手${(activeRes.annTurnoverPct || 0).toFixed(0)}%)`
+      ? ` · 滚动动态调仓(样本外 · ${volLbl}${ctx.effLookback}日 · 调仓${activeRes.rebalCount || 0}次 · 年化换手${(activeRes.annTurnoverPct || 0).toFixed(0)}%)`
       : " · 静态全样本权重";
     const extra = shortestStock ? ` · 提示：受 ${shortestStock.name} 上市/区间起点 (${shortestStock.start}) 限制，可取消勾选该股以拉长区间` : "";
     noteEl.textContent = `${ctx.isDynamicMode ? "样本外回测区间" : "共同对齐区间"}：${dates[0]} ~ ${dates[dates.length - 1]}（共 ${dates.length - 1} 个交易日 · 全收益含分红复投 · ${rbLabel}${dynTag} · 当前主方案：${activeRes.label}）${extra}`;
@@ -1074,15 +1370,15 @@ function renderPortfolioKpis(ctx) {
     if (ctx.isDynamicMode && activeRes.rebalHistory?.length) {
       pfLogDetails.classList.remove("hidden");
       if (pfLogSummary) {
-        pfLogSummary.textContent = `展开「${activeRes.label}」动态调仓历史明细（共 ${activeRes.rebalHistory.length} 期 · 年化单边换手 ${(activeRes.annTurnoverPct || 0).toFixed(1)}%）`;
+        pfLogSummary.textContent = `展开「${activeRes.label}」动态调仓历史明细（共 ${activeRes.rebalHistory.length} 期 · 年化单边换手 ${(activeRes.annTurnoverPct || 0).toFixed(1)}% · 含每期滚动波动率）`;
       }
       pfLogBody.innerHTML = activeRes.rebalHistory.slice().reverse().map((reg, revIdx) => {
         const no = activeRes.rebalHistory.length - revIdx;
         const chips = reg.w
-          .map((wt, i) => ({ nm: ctx.stocks[i]?.name || "", pct: wt * 100 }))
+          .map((wt, i) => ({ nm: ctx.stocks[i]?.name || "", pct: wt * 100, vol: reg.vols?.[i] }))
           .filter(x => x.pct >= 0.5)
           .sort((a, b) => b.pct - a.pct)
-          .map(x => `<span class="ind-rebal-chip">${esc(x.nm)} <strong>${x.pct.toFixed(1)}%</strong></span>`)
+          .map(x => `<span class="ind-rebal-chip">${esc(x.nm)} <strong>${x.pct.toFixed(1)}%</strong>${Number.isFinite(x.vol) ? ` <small class="flat">σ${x.vol.toFixed(0)}%</small>` : ""}</span>`)
           .join(" ");
         return `<tr>
           <td class="mono">#${no}</td>
@@ -1227,12 +1523,300 @@ function renderPfCurveSvg(svgId, tipId, wrapId, ctx, isDd) {
   }
 }
 
+function renderDynamicWeightsChart(ctx) {
+  const svg = document.getElementById("pf-dyn-w-svg");
+  const wrap = document.getElementById("pf-dyn-w-wrap");
+  const tip = document.getElementById("pf-dyn-w-tip");
+  const legEl = document.getElementById("pf-dyn-w-legend");
+  const titleEl = document.getElementById("pf-dyn-w-title");
+  if (!svg || !ctx) return;
+
+  const { activeRes, stocks, isDynamicMode } = ctx;
+  const n = stocks.length;
+  const hist = (isDynamicMode && activeRes.rebalHistory?.length >= 2)
+    ? activeRes.rebalHistory
+    : [
+        { date: ctx.dates[0] || "", w: activeRes.w, vols: ctx.stockStats.map(s => s.annVol), turnoverPct: 0 },
+        { date: ctx.dates[ctx.dates.length - 1] || "", w: activeRes.w, vols: ctx.stockStats.map(s => s.annVol), turnoverPct: 0 }
+      ];
+  const m = hist.length;
+
+  if (titleEl) {
+    titleEl.textContent = isDynamicMode
+      ? `各股动态目标比例演变（共 ${m} 期 · 悬停查看当期比例与滚动波动率）`
+      : "当前静态目标权重（切至「滚动动态调仓」即可查看各股随波动率动态演变曲线）";
+  }
+
+  // Order stacks by average weight descending so core holdings sit smoothly at the bottom
+  const avgW = Array.from({ length: n }, (_, i) => {
+    let s = 0;
+    for (let k = 0; k < m; k++) s += (hist[k].w[i] || 0);
+    return s / m;
+  });
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => avgW[b] - avgW[a]);
+  const colorByIdx = new Array(n);
+  order.forEach((stockIdx, rank) => {
+    colorByIdx[stockIdx] = PF_PALETTE[rank % PF_PALETTE.length];
+  });
+
+  if (legEl) {
+    legEl.innerHTML = order.map((idx) => {
+      const s = stocks[idx];
+      const curPct = (activeRes.w[idx] || 0) * 100;
+      const ws = activeRes.weightStats?.[idx];
+      const extra = ws && isDynamicMode ? ` (均${ws.mean.toFixed(0)}%)` : "";
+      return `<span class="pf-dyn-leg-item"><i class="pf-dyn-leg-swatch" style="background:${colorByIdx[idx]}"></i>${esc(s.name)} <strong class="mono">${curPct.toFixed(1)}%</strong><small class="flat">${extra}</small></span>`;
+    }).join("");
+  }
+
+  const W = Math.max(420, Math.round(wrap?.clientWidth || 520));
+  const H = 256;
+  const pad = { top: 14, right: 16, bottom: 26, left: 38 };
+  const plotW = W - pad.left - pad.right;
+  const plotH = H - pad.top - pad.bottom;
+
+  const xOf = (k) => pad.left + (m > 1 ? (k / (m - 1)) * plotW : plotW / 2);
+  const yOf = (pct) => pad.top + ((100 - clamp(pct, 0, 100)) / 100) * plotH;
+
+  // Build cumulative percentage bands [0..100]
+  const cumLower = new Float64Array(m);
+  const cumUpper = new Float64Array(m);
+  let areasHtml = "";
+
+  for (const stockIdx of order) {
+    for (let k = 0; k < m; k++) {
+      cumUpper[k] = Math.min(100, cumLower[k] + (hist[k].w[stockIdx] || 0) * 100);
+    }
+    let d = "";
+    for (let k = 0; k < m; k++) {
+      d += (k ? "L" : "M") + xOf(k).toFixed(1) + "," + yOf(cumUpper[k]).toFixed(1);
+    }
+    for (let k = m - 1; k >= 0; k--) {
+      d += "L" + xOf(k).toFixed(1) + "," + yOf(cumLower[k]).toFixed(1);
+    }
+    d += "Z";
+    areasHtml += `<path d="${d}" fill="${colorByIdx[stockIdx]}" fill-opacity="0.80" stroke="#ffffff" stroke-width="0.7" />`;
+    for (let k = 0; k < m; k++) cumLower[k] = cumUpper[k];
+  }
+
+  let gridHtml = "";
+  for (const pct of [0, 25, 50, 75, 100]) {
+    const y = yOf(pct);
+    gridHtml += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="rgba(15,23,42,0.14)" stroke-dasharray="2,3" />`;
+    gridHtml += `<text x="${pad.left - 5}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#6b7280">${pct}%</text>`;
+  }
+
+  const tickIdxs = m <= 2 ? [0, m - 1] : [0, Math.floor((m - 1) * 0.33), Math.floor((m - 1) * 0.66), m - 1];
+  const seenTicks = new Set();
+  for (const ti of tickIdxs) {
+    if (seenTicks.has(ti)) continue;
+    seenTicks.add(ti);
+    const anchor = ti === 0 ? "start" : (ti === m - 1 ? "end" : "middle");
+    gridHtml += `<text x="${xOf(ti).toFixed(1)}" y="${H - 8}" text-anchor="${anchor}" font-size="10" fill="#6b7280">${esc((hist[ti]?.date || "").slice(0, 7))}</text>`;
+  }
+
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = `
+    ${areasHtml}
+    ${gridHtml}
+    <line class="pf-dyn-xhair" x1="0" y1="${pad.top}" x2="0" y2="${H - pad.bottom}" stroke="#0f172a" stroke-width="1.2" stroke-dasharray="3,2" visibility="hidden" />
+    <rect class="pf-dyn-hit" x="${pad.left}" y="${pad.top}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair;" />
+  `;
+
+  const hit = svg.querySelector(".pf-dyn-hit");
+  const xhair = svg.querySelector(".pf-dyn-xhair");
+  if (hit && xhair && tip && wrap) {
+    hit.onmousemove = (e) => {
+      const rect = svg.getBoundingClientRect();
+      const relX = ((e.clientX - rect.left) / rect.width) * W;
+      const k = Math.round(clamp((relX - pad.left) / plotW, 0, 1) * (m - 1));
+      const x = xOf(k);
+      xhair.setAttribute("x1", x.toFixed(1));
+      xhair.setAttribute("x2", x.toFixed(1));
+      xhair.setAttribute("visibility", "visible");
+
+      const reg = hist[k];
+      const rows = order
+        .map(idx => ({
+          idx,
+          name: stocks[idx].name,
+          pct: (reg.w[idx] || 0) * 100,
+          vol: reg.vols?.[idx]
+        }))
+        .sort((a, b) => b.pct - a.pct);
+
+      tip.innerHTML = `
+        <div class="tt-date">${esc(reg.date)} ${isDynamicMode ? `· 第 #${k + 1} 期 · 换手 ${k === 0 ? "建仓" : `${reg.turnoverPct.toFixed(1)}%`}` : "（静态权重）"}</div>
+        ${rows.map(r => `<div class="tt-row"><span><i class="pf-dyn-leg-swatch" style="background:${colorByIdx[r.idx]};margin-right:4px;vertical-align:middle;"></i>${esc(r.name)}</span><strong>${r.pct.toFixed(1)}%${Number.isFinite(r.vol) ? ` <small style="color:#64748b;font-weight:400;">(σ ${r.vol.toFixed(0)}%)</small>` : ""}</strong></div>`).join("")}
+      `;
+      tip.style.display = "block";
+      const px = e.clientX - wrap.getBoundingClientRect().left;
+      const tw = tip.offsetWidth || 215;
+      tip.style.left = `${px + tw + 16 > wrap.clientWidth ? Math.max(8, px - tw - 12) : px + 12}px`;
+      tip.style.top = "10px";
+    };
+    hit.onmouseleave = () => {
+      xhair.setAttribute("visibility", "hidden");
+      tip.style.display = "none";
+    };
+  }
+}
+
+function renderDynamicValidationPanel(ctx) {
+  const { activeRes, stratResults, validation, isDynamicMode } = ctx;
+  const p = activeRes.diag;
+  const net = p.netDiag || p;
+  const eq = stratResults.equal.diag;
+  const bh = validation.buyHoldDiag;
+  const initS = validation.initStaticDiag;
+  const ya = validation.yearlyAudit;
+
+  const titleEl = document.getElementById("pf-dyn-panel-title");
+  if (titleEl) {
+    titleEl.textContent = isDynamicMode
+      ? `二、各股动态调仓比例演变与有效性验证（${activeRes.label}）`
+      : `二、目标权重与再平衡有效性验证（${activeRes.label} · 静态模式）`;
+  }
+
+  // Overall quantitative verdict
+  const beatsBhNet = validation.vsBhNetRetPp > 0.25 || (validation.vsBhSharpe > 0.03 && validation.vsBhDdPp > 1.0);
+  const beatsEqRisk = validation.vsEqSharpe >= 0.015 || (validation.vsEqVolPp <= -0.8 && validation.vsEqDdPp >= 0.8);
+  const beatsInit = validation.vsInitSharpe >= 0.01 || validation.vsInitRetPp >= 0.2;
+
+  let verdictText = "效果中性";
+  let verdictCls = "pill-mid";
+  let verdictNote = "";
+  if (beatsBhNet && beatsEqRisk && (!isDynamicMode || beatsInit)) {
+    verdictText = isDynamicMode ? "动态调仓综合有效" : "定期再平衡显著有效";
+    verdictCls = "pill-pass";
+    verdictNote = `扣费后仍跑赢不调仓买入持有 ${validation.vsBhNetRetPp >= 0 ? "+" : ""}${validation.vsBhNetRetPp.toFixed(2)}pp/年，且夏普高于等权再平衡（${p.sharpe.toFixed(2)} vs ${eq.sharpe.toFixed(2)}）、波动降低 ${Math.abs(validation.vsEqVolPp).toFixed(1)}pp。`;
+  } else if (beatsBhNet && beatsEqRisk) {
+    verdictText = "风控降波有效";
+    verdictCls = "pill-pass";
+    verdictNote = `相对不调仓净增厚 ${validation.vsBhNetRetPp >= 0 ? "+" : ""}${validation.vsBhNetRetPp.toFixed(2)}pp/年、回撤收窄 ${validation.vsBhDdPp.toFixed(1)}pp；相对等权再平衡降低波动 ${Math.abs(validation.vsEqVolPp).toFixed(1)}pp，但收益弹性略低于等权。`;
+  } else if (beatsBhNet) {
+    verdictText = "再平衡红利有效 · 动态改权增益弱";
+    verdictCls = "pill-mid";
+    verdictNote = `定期再平衡本身带来 ${validation.vsBhNetRetPp >= 0 ? "+" : ""}${validation.vsBhNetRetPp.toFixed(2)}pp/年净红利，但相对固定等权再平衡的夏普差值为 ${validation.vsEqSharpe >= 0 ? "+" : ""}${validation.vsEqSharpe.toFixed(2)}，直接等权再平衡可能更简洁。`;
+  } else {
+    verdictText = "当前参数未跑赢买入持有";
+    verdictCls = "pill-hot";
+    verdictNote = `当前方案扣费后年化较买入持有 ${validation.vsBhNetRetPp >= 0 ? "+" : ""}${validation.vsBhNetRetPp.toFixed(2)}pp/年，建议拉长回看窗口或切换「波动率倒数 / 最小波动 / 半年度」降低逆向磨损。`;
+  }
+
+  const vPill = document.getElementById("pf-val-verdict");
+  if (vPill) {
+    vPill.className = `status-pill ${verdictCls}`;
+    vPill.textContent = verdictText;
+  }
+  const vSum = document.getElementById("pf-val-summary");
+  if (vSum) vSum.textContent = verdictNote;
+
+  // 4 validation cards
+  const kpisEl = document.getElementById("pf-val-kpis");
+  if (kpisEl) {
+    const winBhPct = ya.total ? (ya.winRetBh / ya.total) * 100 : 0;
+    const winVolPct = ya.total ? (ya.winVolEq / ya.total) * 100 : 0;
+    const fmtDiff = (v, u = "pp") => `${v >= 0 ? "+" : ""}${v.toFixed(2)}${u}`;
+    kpisEl.innerHTML = `
+      <div class="pf-val-card">
+        <div class="pf-val-card-head">
+          <span class="pf-val-card-title">① 相对「不调仓持有」总红利</span>
+          <span class="status-pill ${validation.vsBhNetRetPp >= 0 ? "pill-pass" : "pill-hot"}">${fmtDiff(validation.vsBhNetRetPp, "pp/年")}</span>
+        </div>
+        <div class="pf-val-card-val mono">回撤 ${validation.vsBhDdPp >= 0 ? "收窄" : "扩大"} ${Math.abs(validation.vsBhDdPp).toFixed(1)}pp</div>
+        <div class="pf-val-card-sub">费前年化 ${fmtDiff(validation.vsBhRetPp)} · 夏普 ${fmtDiff(validation.vsBhSharpe, "")} · 跑赢年份 ${ya.winRetBh}/${ya.total} (${winBhPct.toFixed(0)}%)</div>
+      </div>
+      <div class="pf-val-card">
+        <div class="pf-val-card-head">
+          <span class="pf-val-card-title">② 相对「等权再平衡」动态增益</span>
+          <span class="status-pill ${validation.vsEqSharpe >= 0 ? "pill-pass" : "pill-mid"}">夏普 ${fmtDiff(validation.vsEqSharpe, "")}</span>
+        </div>
+        <div class="pf-val-card-val mono">波动 ${validation.vsEqVolPp <= 0 ? "降" : "增"} ${Math.abs(validation.vsEqVolPp).toFixed(1)}pp</div>
+        <div class="pf-val-card-sub">年化差 ${fmtDiff(validation.vsEqRetPp)} · 回撤差 ${fmtDiff(validation.vsEqDdPp)} · 降波年份 ${ya.winVolEq}/${ya.total} (${winVolPct.toFixed(0)}%)</div>
+      </div>
+      <div class="pf-val-card">
+        <div class="pf-val-card-head">
+          <span class="pf-val-card-title">③ 相对「首期固定权重」滚算价值</span>
+          <span class="status-pill ${validation.vsInitSharpe >= 0 ? "pill-pass" : "pill-mid"}">夏普 ${fmtDiff(validation.vsInitSharpe, "")}</span>
+        </div>
+        <div class="pf-val-card-val mono">年化 ${fmtDiff(validation.vsInitRetPp, "pp/年")}</div>
+        <div class="pf-val-card-sub">${isDynamicMode ? `检验每期按最新波动率重算是否优于首期定权不动（回撤差 ${fmtDiff(validation.vsInitDdPp)}）` : "静态模式下与首期固定权重一致，切至「滚动动态调仓」即可对比"}</div>
+      </div>
+      <div class="pf-val-card">
+        <div class="pf-val-card-head">
+          <span class="pf-val-card-title">④ 扣费稳健性（单边 0.15%）</span>
+          <span class="status-pill ${validation.costDragAnnPp <= 0.25 ? "pill-pass" : "pill-mid"}">损耗 -${validation.costDragAnnPp.toFixed(2)}pp</span>
+        </div>
+        <div class="pf-val-card-val mono">费后年化 ${fmtPct(net.annRet, 2, true)}</div>
+        <div class="pf-val-card-sub">年化单边换手 ${(p.annTurnoverPct || 0).toFixed(1)}% · 费后夏普 ${net.sharpe.toFixed(2)} · 调仓 ${p.rebalCount || 0} 期</div>
+      </div>
+    `;
+  }
+
+  // Counterfactual comparison table
+  const tbody = document.getElementById("pf-val-tbody");
+  if (tbody) {
+    const rowHtml = (name, diag, toPct, cls = "") => `
+      <tr class="${cls}">
+        <td>${name}</td>
+        <td class="right mono ${diag.annRet >= 0 ? "up" : "down"}">${fmtPct(diag.annRet, 2, true)}</td>
+        <td class="right mono">${diag.annVol.toFixed(1)}%</td>
+        <td class="right mono down">${diag.maxDd.toFixed(1)}%</td>
+        <td class="right mono"><strong>${diag.sharpe.toFixed(2)}</strong></td>
+        <td class="right mono">${toPct === null ? "0.0%" : `${toPct.toFixed(1)}%`}</td>
+      </tr>
+    `;
+    tbody.innerHTML = [
+      rowHtml(`<strong>${esc(activeRes.label)}（费前）</strong>`, p, p.annTurnoverPct || 0, "pf-val-row-main"),
+      rowHtml(`${esc(activeRes.label)}（扣单边0.15%后）`, net, p.annTurnoverPct || 0, "pf-val-row-net"),
+      isDynamicMode ? rowHtml("首期权重 · 同频固定再平衡", initS, initS.annTurnoverPct || 0) : "",
+      rowHtml("自选等权 · 同频再平衡", eq, eq.annTurnoverPct || 0),
+      rowHtml("自选等权 · 买入持有（不调仓）", bh, 0)
+    ].join("");
+  }
+
+  // Yearly audit details
+  const yDetails = document.getElementById("pf-val-yearly-details");
+  const ySummary = document.getElementById("pf-val-yearly-summary");
+  const yBody = document.getElementById("pf-val-yearly-tbody");
+  if (yDetails && yBody) {
+    if (ya.total > 0) {
+      yDetails.classList.remove("hidden");
+      if (ySummary) {
+        ySummary.textContent = `展开分年度有效性检验（${ya.total} 个完整年 · 跑赢不调仓 ${ya.winRetBh}/${ya.total} 年 · 波动低于等权 ${ya.winVolEq}/${ya.total} 年 · 回撤优于不调仓 ${ya.winDdBh}/${ya.total} 年）`;
+      }
+      yBody.innerHTML = ya.rows.slice().reverse().map(r => `
+        <tr>
+          <td class="mono"><strong>${esc(r.yr)}</strong></td>
+          <td class="right mono ${r.mRet >= 0 ? "up" : "down"}">${fmtPct(r.mRet, 1, true)}</td>
+          <td class="right mono ${r.bRet >= 0 ? "up" : "down"}">${fmtPct(r.bRet, 1, true)}</td>
+          <td class="right mono ${r.excessBh >= 0 ? "up" : "down"}">${fmtPct(r.excessBh, 1, true)}</td>
+          <td class="right mono ${r.eRet >= 0 ? "up" : "down"}">${fmtPct(r.eRet, 1, true)}</td>
+          <td class="right mono ${r.mVol <= r.eVol ? "up" : ""}">${r.mVol.toFixed(1)}% / ${r.eVol.toFixed(1)}%</td>
+        </tr>
+      `).join("");
+    } else {
+      yDetails.classList.add("hidden");
+    }
+  }
+
+  renderDynamicWeightsChart(ctx);
+}
+
 function renderWeightsAndIndustryExposure(ctx) {
+  const titleEl = document.getElementById("pf-weights-title");
+  if (titleEl) {
+    titleEl.textContent = ctx.isDynamicMode
+      ? `三、最新一期动态权重（${ctx.dates[ctx.dates.length - 1] || ""}）与申万行业暴露`
+      : "三、静态目标权重配置方案与申万行业暴露透视";
+  }
   const tbody = document.getElementById("pf-weights-tbody");
   if (tbody) {
     const wAct = ctx.activeRes.w;
     const rc = ctx.activeRes.riskContrib;
     const wCus = ctx.stratResults.custom.w;
+    const wsArr = ctx.activeRes.weightStats || null;
     const rows = ctx.stocks.map((s, i) => ({
       i,
       s,
@@ -1240,7 +1824,8 @@ function renderWeightsAndIndustryExposure(ctx) {
       cusPct: wCus[i] * 100,
       riskPct: rc[i],
       st: ctx.stockStats[i],
-      avgR: ctx.avgCorrPerStock[i]
+      avgR: ctx.avgCorrPerStock[i],
+      ws: wsArr ? wsArr[i] : null
     })).sort((a, b) => b.optPct - a.optPct);
 
     tbody.innerHTML = rows.map(r => `
@@ -1255,6 +1840,7 @@ function renderWeightsAndIndustryExposure(ctx) {
             <span class="ind-w-bar"><i style="width:${clamp(r.optPct * 1.8, r.optPct > 0.1 ? 4 : 0, 100).toFixed(1)}%"></i></span>
             <strong>${r.optPct.toFixed(1)}%</strong>
           </div>
+          ${r.ws && ctx.isDynamicMode ? `<span class="pf-w-range-sub">均 ${r.ws.mean.toFixed(1)}% · ${r.ws.min.toFixed(0)}~${r.ws.max.toFixed(0)}%</span>` : ""}
         </td>
         <td class="right">
           <input type="number" class="pf-w-input mono" data-w-code="${esc(r.s.code)}" value="${r.cusPct.toFixed(1)}" min="0" max="100" step="1" aria-label="${esc(r.s.name)}自定义权重" />
@@ -1336,10 +1922,10 @@ function renderStockCorrAndStrategyCompare(ctx) {
     matWrap.innerHTML = html;
   }
 
-  // 2. Strategy PK Table vs ALL_A
+  // 2. Strategy PK Table vs Buy&Hold & ALL_A
   const pkBody = document.getElementById("pf-pk-tbody");
   if (pkBody) {
-    const order = ["max_sharpe", "min_vol", "erc", "max_div", "equal", "custom"];
+    const order = ["inv_vol", "erc", "min_vol", "max_div", "max_sharpe", "equal", "custom"];
     const rowsHtml = order.map(k => {
       const r = ctx.stratResults[k];
       const d = r.diag;
@@ -1355,6 +1941,17 @@ function renderStockCorrAndStrategyCompare(ctx) {
       </tr>`;
     }).join("");
 
+    const bh = ctx.buyHoldDiag;
+    const bhRow = `<tr class="pf-pk-bh">
+      <td><strong>等权买入持有 (不调仓)</strong></td>
+      <td class="right mono ${bh.periodRet >= 0 ? "up" : "down"}">${fmtPct(bh.periodRet, 1, true)}</td>
+      <td class="right mono ${bh.annRet >= 0 ? "up" : "down"}">${fmtPct(bh.annRet, 1, true)}</td>
+      <td class="right mono">${bh.annVol.toFixed(1)}%</td>
+      <td class="right mono down">${bh.maxDd.toFixed(1)}%</td>
+      <td class="right mono"><strong>${bh.sharpe.toFixed(2)}</strong></td>
+      <td class="right mono flat">0换手</td>
+    </tr>`;
+
     const b = ctx.benchDiag;
     const benchRow = `<tr class="pf-pk-bench">
       <td><strong>全A流通市值加权 (基准)</strong></td>
@@ -1365,17 +1962,29 @@ function renderStockCorrAndStrategyCompare(ctx) {
       <td class="right mono"><strong>${b.sharpe.toFixed(2)}</strong></td>
       <td class="right mono flat">--</td>
     </tr>`;
-    pkBody.innerHTML = rowsHtml + benchRow;
+    pkBody.innerHTML = rowsHtml + bhRow + benchRow;
   }
 }
 
 export function syncPortfolioControls() {
   const st = STATE.portfolio;
+  const isDyn = st.optMode === "dynamic";
+  if (isDyn && st.rebalance === "buy_hold") {
+    st.rebalance = "quarterly";
+  }
   document.querySelectorAll("#seg-pf-window button").forEach(b => b.classList.toggle("active", b.dataset.val === st.window));
   document.querySelectorAll("#seg-pf-strategy button").forEach(b => b.classList.toggle("active", b.dataset.val === st.strategy));
   document.querySelectorAll("#seg-pf-cap button").forEach(b => b.classList.toggle("active", String(b.dataset.val) === String(st.weightCap)));
-  document.querySelectorAll("#seg-pf-rebal button").forEach(b => b.classList.toggle("active", b.dataset.val === st.rebalance));
+  document.querySelectorAll("#seg-pf-rebal button").forEach(b => {
+    const disableBh = isDyn && b.dataset.val === "buy_hold";
+    b.disabled = disableBh;
+    if (disableBh) b.title = "滚动动态调仓需按周期触发，若需对比不调仓请直接查看下方「等权买入持有」对照行";
+    b.classList.toggle("active", b.dataset.val === st.rebalance);
+  });
   document.querySelectorAll("#seg-pf-opt-mode button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.optMode || "static")));
+  document.querySelectorAll("#seg-pf-lookback button").forEach(b => b.classList.toggle("active", Number(b.dataset.val) === Number(st.lookback || 250)));
+  document.querySelectorAll("#seg-pf-vol-est button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.volEstimator || "ewma")));
+  document.getElementById("pf-dyn-params-row")?.classList.toggle("hidden", !isDyn);
 }
 
 export function renderPortfolioAll() {
@@ -1389,6 +1998,7 @@ export function renderPortfolioAll() {
   }
   renderPortfolioKpis(ctx);
   renderDualNavAndDdCharts(ctx);
+  renderDynamicValidationPanel(ctx);
   renderWeightsAndIndustryExposure(ctx);
   renderStockCorrAndStrategyCompare(ctx);
 }
@@ -1441,6 +2051,8 @@ export function bindPortfolioEvents() {
   bindSeg("seg-pf-cap", "weightCap", false);
   bindSeg("seg-pf-rebal", "rebalance", false);
   bindSeg("seg-pf-opt-mode", "optMode", false);
+  bindSeg("seg-pf-lookback", "lookback", false);
+  bindSeg("seg-pf-vol-est", "volEstimator", false);
 
   // Watchlist pill toggle & delete
   document.getElementById("pf-watchlist-pills")?.addEventListener("click", (e) => {
@@ -1578,5 +2190,6 @@ export function bindPortfolioEvents() {
 export function resizePortfolioCharts() {
   if (STATE.activeTab === "industry" && STATE.industry.subView === "portfolio" && _lastComputed) {
     renderDualNavAndDdCharts(_lastComputed);
+    renderDynamicWeightsChart(_lastComputed);
   }
 }

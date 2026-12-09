@@ -3440,10 +3440,115 @@ html, body {
   background: var(--surface-alt);
   border-top: 1.5px solid var(--border-strong) !important;
 }
+.pf-pk-bh td {
+  background: #fafafa;
+  border-top: 1px dashed var(--border-strong) !important;
+}
+
+.pf-dyn-params-row {
+  background: rgba(15, 118, 110, 0.035);
+  border-radius: 8px;
+  padding: 8px 10px !important;
+  margin-top: 8px;
+}
+.seg button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.pf-val-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.pf-val-card {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-alt);
+}
+.pf-val-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.pf-val-card-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.pf-val-card-val {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.pf-val-card-sub {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--ink-faint);
+  line-height: 1.4;
+}
+
+.pf-dyn-grid {
+  display: grid;
+  grid-template-columns: 1.06fr 0.94fr;
+  gap: 14px;
+  align-items: start;
+}
+.pf-dyn-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 2px 0 6px;
+}
+.pf-dyn-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+.pf-dyn-leg-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.pf-dyn-w-svg {
+  min-height: 256px;
+}
+.pf-val-table td,
+.pf-val-table th {
+  padding: 7px 6px !important;
+  font-size: 11.5px;
+}
+.pf-val-row-main td {
+  background: rgba(15, 118, 110, 0.07);
+  font-weight: 600;
+}
+.pf-val-row-net td {
+  background: rgba(15, 118, 110, 0.03);
+}
+.pf-w-range-sub {
+  display: block;
+  font-size: 10px;
+  color: var(--ink-faint);
+  margin-top: 1px;
+}
 
 @media (max-width: 1024px) {
   .pf-weights-grid,
-  .pf-bottom-grid {
+  .pf-bottom-grid,
+  .pf-dyn-grid {
     grid-template-columns: 1fr;
+  }
+  .pf-val-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
