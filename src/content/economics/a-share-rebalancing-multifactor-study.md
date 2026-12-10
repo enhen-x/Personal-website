@@ -1,1031 +1,1183 @@
 ---
-title: 动态调仓到底有没有效？A股跨行业龙头 30 万次回测的多因素实证
+title: 动态再平衡与风险权重配置的有效性检验：基于 A 股跨行业龙头的多因素实证研究
 date: 2026-12-10
-description: 严格复刻本站「自选组合」优化引擎，跨 9 个标的池、7 种权重方案、4 种再平衡周期与 4 档回看窗口执行 302,400 组主析因样本外回测（2011–2026），结合行业刀切法显著性检验、停牌偏差修复与 A 股历史周期特征，回答最优权重方案、最佳均线/波动回看窗口与未来可迁移性。
-tags:
-  - 量化实证
-  - A股
-  - 资产配置
-  - 风险平价
-  - 低波动异象
+description: 基于本站「自选组合」优化引擎，跨 9 个标的池执行 302,400 组五因子全析因样本外日频回测（2011—2026），系统检验 A 股跨行业龙头组合的权重方案有效性、回看窗口交互结构与长期可迁移性。
 ---
 
 <style>
-  .mf-kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.85rem;
-    margin: 1.75rem 0 !important;
+  .entry-content p > img {
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    margin-top: 1.9rem !important;
+    background: #ffffff;
   }
-  .mf-kpi {
-    border: 1px solid #e2e8f0;
-    border-radius: 0.85rem;
-    padding: 0.9rem 1rem;
-    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  .entry-content p.tbl-title {
+    margin-top: 2rem !important;
+    margin-bottom: 0.45rem !important;
+    font-family: 'Noto Serif SC', serif;
+    font-size: 0.94rem !important;
+    font-weight: 700;
+    color: #111827;
+    text-align: center;
+    line-height: 1.5 !important;
   }
-  .mf-kpi-label {
-    font-size: 0.74rem;
-    color: #64748b;
-    letter-spacing: 0.04em;
-    line-height: 1.35;
+  .entry-content p.tbl-note {
+    margin-top: 0.45rem !important;
+    margin-bottom: 1.65rem !important;
+    font-size: 0.8rem !important;
+    line-height: 1.68 !important;
+    color: #6b7280;
   }
-  .mf-kpi-val {
-    margin-top: 0.3rem;
-    font-size: 1.28rem;
-    font-weight: 750;
-    color: #0f172a;
-    font-variant-numeric: tabular-nums;
-    line-height: 1.2;
-  }
-  .mf-kpi-val.teal { color: #0f766e; }
-  .mf-kpi-val.red { color: #b91c1c; }
-  .mf-kpi-sub {
-    margin-top: 0.25rem;
-    font-size: 0.72rem;
-    color: #64748b;
-    line-height: 1.4;
-  }
-  .mf-callout {
-    border: 1px solid #ccfbf1;
-    border-left: 3.5px solid #0f766e;
-    background: #f0fdfa;
-    border-radius: 0.85rem;
-    padding: 1.05rem 1.25rem;
-    margin: 1.65rem 0 !important;
-    font-size: 0.94rem;
-    line-height: 1.82;
-    color: #134e4a;
-  }
-  .mf-callout strong { color: #0f172a; }
-  .mf-warn {
-    border: 1px solid #fde68a;
-    border-left: 3.5px solid #d97706;
-    background: #fffbeb;
-    border-radius: 0.85rem;
-    padding: 1.05rem 1.25rem;
-    margin: 1.65rem 0 !important;
-    font-size: 0.93rem;
-    line-height: 1.82;
-    color: #451a03;
-  }
-  .mf-formula {
-    border: 1px solid #e2e8f0;
-    background: #f8fafc;
-    border-radius: 0.75rem;
-    padding: 0.85rem 1.1rem;
-    margin: 1.2rem 0 !important;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Noto Sans SC', monospace;
-    font-size: 0.86rem;
-    line-height: 1.78;
-    color: #0f172a;
-    overflow-x: auto;
-    white-space: pre-wrap;
-  }
-  .mf-table-wrap {
+  .acad-tbl-wrap {
     width: 100%;
     overflow-x: auto;
-    margin: 1.5rem 0 0.6rem !important;
-    border: 1px solid #e2e8f0;
-    border-radius: 0.9rem;
-    background: #ffffff;
+    margin: 0 !important;
     -webkit-overflow-scrolling: touch;
   }
-  .entry-content table.mf-table {
+  .entry-content table.three-line {
     width: 100% !important;
-    min-width: 560px;
+    min-width: 540px;
     table-layout: auto !important;
     border-collapse: collapse !important;
     border: 0 !important;
+    border-top: 1.5px solid #111827 !important;
+    border-bottom: 1.5px solid #111827 !important;
     border-radius: 0 !important;
-    font-size: 0.8rem !important;
-    line-height: 1.48 !important;
+    background: #ffffff !important;
+    font-size: 0.79rem !important;
+    line-height: 1.5 !important;
     font-variant-numeric: tabular-nums;
     margin: 0 !important;
   }
-  .entry-content table.mf-table.compact {
-    min-width: 480px;
-    font-size: 0.78rem !important;
+  .entry-content table.three-line.narrow {
+    min-width: 460px;
   }
-  .entry-content table.mf-table th,
-  .entry-content table.mf-table td {
+  .entry-content table.three-line th,
+  .entry-content table.three-line td {
     width: auto !important;
-    padding: 0.56rem 0.68rem !important;
+    padding: 0.46rem 0.56rem !important;
     text-align: right !important;
     vertical-align: middle !important;
     white-space: nowrap;
-    border-bottom: 1px solid #eef2f6 !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: #1f2937;
     word-break: normal !important;
   }
-  .entry-content table.mf-table th:first-child,
-  .entry-content table.mf-table td:first-child {
+  .entry-content table.three-line th:first-child,
+  .entry-content table.three-line td:first-child {
     width: auto !important;
     text-align: left !important;
-    font-weight: 600;
-    color: #0f172a;
+    color: #111827;
   }
-  .entry-content table.mf-table td.wrap-col,
-  .entry-content table.mf-table th.wrap-col {
-    white-space: normal;
-    min-width: 145px;
+  .entry-content table.three-line th.tl,
+  .entry-content table.three-line td.tl {
     text-align: left !important;
   }
-  .entry-content table.mf-table thead th {
-    background: #f8fafc !important;
-    color: #334155 !important;
+  .entry-content table.three-line th.tc,
+  .entry-content table.three-line td.tc {
+    text-align: center !important;
+  }
+  .entry-content table.three-line th.wrap,
+  .entry-content table.three-line td.wrap {
+    white-space: normal;
+    text-align: left !important;
+    min-width: 150px;
+    vertical-align: top !important;
+  }
+  .entry-content table.three-line thead th {
+    background: #ffffff !important;
+    color: #111827 !important;
     font-weight: 700 !important;
     font-size: 0.75rem !important;
-    border-bottom: 1.5px solid #cbd5e1 !important;
+    border-bottom: 0.9px solid #1f2937 !important;
+    padding-top: 0.55rem !important;
+    padding-bottom: 0.52rem !important;
   }
-  .entry-content table.mf-table tbody tr:last-child td {
-    border-bottom: 0 !important;
+  .entry-content table.three-line tr.mid-rule td {
+    border-top: 0.65px solid #9ca3af !important;
   }
-  .entry-content table.mf-table tbody tr.hi {
-    background: #f0fdfa;
+  .entry-content table.three-line tr.panel-row td {
+    border-top: 0.65px solid #9ca3af !important;
+    border-bottom: 0.5px solid #d1d5db !important;
+    padding-top: 0.48rem !important;
+    padding-bottom: 0.36rem !important;
+    font-style: italic;
+    font-weight: 600;
+    color: #111827;
+    text-align: left !important;
   }
-  .entry-content table.mf-table tbody tr.lo {
-    background: #fef2f2;
+  .entry-content table.three-line tbody tr:first-child.panel-row td {
+    border-top: 0 !important;
   }
-  .entry-content table.mf-table tbody tr.sep td {
-    border-top: 1.5px solid #cbd5e1 !important;
-    background: #f8fafc;
+  .acad-eq {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0.95rem 0 !important;
+    padding: 0.35rem 0.4rem;
+    font-family: 'Noto Serif SC', 'Times New Roman', Georgia, serif;
+    font-size: 0.94rem;
+    line-height: 1.75;
+    color: #111827;
+    overflow-x: auto;
   }
-  .mf-pos { color: #0f766e; font-weight: 650; }
-  .mf-neg { color: #b91c1c; font-weight: 650; }
-  .mf-muted { color: #64748b; }
-  .mf-tcap {
-    margin-top: 0.45rem !important;
-    margin-bottom: 1.4rem !important;
-    font-size: 0.8rem !important;
-    line-height: 1.65 !important;
-    color: #64748b;
+  .acad-eq .eq-body {
+    flex: 1 1 auto;
+    text-align: center;
+    white-space: nowrap;
   }
-  .mf-badge {
-    display: inline-block;
-    padding: 0.08rem 0.42rem;
-    border-radius: 999px;
-    font-size: 0.69rem;
-    font-weight: 650;
-    line-height: 1.45;
+  .acad-eq .eq-num {
+    flex: 0 0 auto;
+    font-size: 0.86rem;
+    color: #4b5563;
+    font-variant-numeric: tabular-nums;
   }
-  .mf-badge.hi { background: #ccfbf1; color: #0f766e; }
-  .mf-badge.mid { background: #fef3c7; color: #92400e; }
-  .mf-badge.lo { background: #fee2e2; color: #991b1b; }
-  @media (max-width: 720px) {
-    .mf-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .acad-ref p {
+    font-size: 0.9rem !important;
+    line-height: 1.78 !important;
+    padding-left: 2rem;
+    text-indent: -2rem;
+    color: #374151;
+    margin-top: 0.65rem !important;
   }
 </style>
 
-在搭建本站的[《A股投研与组合工作台》](/economics/a-share-quant-workbench)「3. 自选组合」模块时，一个很自然的实战疑问随之浮现：当我们跨行业挑出 3 到 7 只龙头股后，**究竟应该用哪种动态权重方案调仓？** 波动率与均线回看窗口选 **60 日、120 日、250 日还是 500 日**？在少数几只熟悉的白马股（如招商银行、伊利股份、紫金矿业等）上，「最小波动 + 120 日」或「相对乖离率/波动」往往能跑出很漂亮的净值曲线——但这究竟是可复现的统计规律，还是特定几只股票上的小样本巧合与后视镜偏差？
-
-为了给出经得起统计拷问的回答，本文**严格复刻工作台「自选组合」的求解器与回测引擎**，将样本扩大到申万一级全行业，覆盖 **2011-01-04 至 2026-12-09 共 3,869 个交易日（15.35 个交易年）**，并在 9 个独立标的池上执行了 **302,400 组全析因样本外日频回测**（另加 99,000 组精细回看扫描、机制消融与敏感性检验，合计逾 **40.1 万次**日频全收益回测）。
-
-<div class="mf-kpi-grid">
-  <div class="mf-kpi">
-    <div class="mf-kpi-label">主析因样本外回测</div>
-    <div class="mf-kpi-val">302,400</div>
-    <div class="mf-kpi-sub">9 个标的池 × 300 组合 × 112 参数（另含 9.9 万次消融）</div>
-  </div>
-  <div class="mf-kpi">
-    <div class="mf-kpi-label">点估计 9/9 池夺冠</div>
-    <div class="mf-kpi-val teal">最小波动</div>
-    <div class="mf-kpi-sub">Pool P 净年化 10.58%，较等权 +2.23 pp（t = 3.15）</div>
-  </div>
-  <div class="mf-kpi">
-    <div class="mf-kpi-label">统计稳健度最高</div>
-    <div class="mf-kpi-val teal">ERC / 1/σ</div>
-    <div class="mf-kpi-sub">Pool P Δ夏普 t = 4.36，配对胜率 96%–99%，换手仅 33%</div>
-  </div>
-  <div class="mf-kpi">
-    <div class="mf-kpi-label">9/9 池显著垫底</div>
-    <div class="mf-kpi-val red">最大夏普</div>
-    <div class="mf-kpi-sub">Pool P 净年化 6.79%，换手 120%，弱于等权与不调仓</div>
-  </div>
-</div>
-
-<div class="mf-callout">
-  <strong>核心结论速览（TL;DR）</strong><br/>
-  <strong>1. 什么权重方案在统计上最显著？</strong> 最大的单步红利首先来自<strong>「纪律性再平衡本身」</strong>（相对买入持有不调仓，等权定期再平衡在个股池稳定增厚 <strong>+1.74 ～ +2.73 pp/年</strong>）。在 7 种权重方案之间，全部 9 个标的池呈现出完全一致的四层排序（Friedman 检验 χ<sup>2</sup> = 473.8 ～ 907.3，p &lt; 10<sup>-98</sup>）：<strong>最小波动（MinVol）</strong>在 9/9 池中包揽净年化、净夏普、最低波动与最小回撤四项第一；<strong>风险平价（ERC）与波动率倒数（InvVol）</strong>因集中度更低、换手几乎减半（约 33% vs 60%），经行业刀切法聚类校正后的 <strong>t 值与胜率最高</strong>（Pool P 相对等权 Δ夏普 t = 4.36，Holm p = 0.0009，胜率 96.3%）；<strong>最大分散度（MaxDiv）与相对乖离/波动（RelBias）</strong>稳居中游——消融实验坦诚揭示，后者在全市场大池中的超额主要来自其 1/σ 底仓而非 120 日逆向偏离；<strong>历史最大夏普（MaxSharpe）</strong>在 9/9 池中全部垫底。<br/>
-  <strong>2. 均线/波动回看窗口选多少日最好？</strong> 回看窗口是典型的<strong>二阶参数</strong>（仅解释组合内部净夏普方差的 <strong>0.11%–0.57%</strong>，60–500 日极差多在 0.1–0.3 pp/年），不存在放之四海皆准的单一魔数，最优值取决于<strong>策略类型 × 资产层级</strong>：<br/>
-  · <strong>一线行业龙头股 + 风险权重（MinVol / ERC / InvVol / MaxDiv）</strong>：<strong>120 交易日（半年线，EWMA 半衰期 40 日）</strong>在 5 个龙头主池中全部位居均值第一，90–180 日构成平坦高原。<br/>
-  · <strong>逆向「相对乖离/波动」（RelBias）</strong>：<strong>短窗 40–60 交易日</strong>在全部 7 个基础池中 <strong>7/7 单调胜出</strong>；窗口拉长到 250–500 日会误把基本面趋势分化当成情绪偏离。<br/>
-  · <strong>高相关行业指数 / 高噪声二三线个股 + MinVol</strong>：<strong>长窗 250–500 交易日</strong>单调更优，用以压制协方差矩阵求逆误差。<br/>
-  <strong>3. 调仓频率：</strong> <strong>季度与半年度</strong>是跨池性价比最高区间；月度换手翻倍（约 105%/年）且在多数池子连毛收益都略降，年度在个股池明显偏慢。
-</div>
+> **摘要：** 本文复刻本站[《A股投研与组合工作台》](/economics/a-share-quant-workbench)「自选组合」模块的滚动样本外求解框架，以 2011 年 1 月 4 日至 2026 年 12 月 9 日（3,869 个交易日）为统一评估区间，构建包含 2010 年底历史时点（Point-in-Time）龙头在内的 9 个标的池，针对标的宇宙、组合持股数（<em>K</em> = 3–7）、权重配置方案（7 种策略及买入持有基准）、再平衡周期（月度、季度、半年度、年度）与均线/波动率回看窗口（<em>L</em> = 60, 120, 250, 500 交易日）五个因素，执行 302,400 组全析因日频回测及 99,000 组精细窗口扫描与消融检验。针对 A 股长期停牌导致的「零收益伪低波」失真实施活跃交易日估计与停牌仓位冻结修正，并采用逐行业留一刀切法（Delete-1-Industry Jackknife）与 Holm–Bonferroni 校正进行统计推断。实证结果表明：（1）在全样本方差中，选股差异占比达 58%–76%；锁定组合后，权重方案解释了 23.2%–42.2% 的净夏普比组内方差，而回看窗口主效应仅为 0.11%–0.57%。（2）相对买入持有基准，等权定期再平衡本身在个股池稳定产生 +1.74 至 +2.73 个百分点/年的超额收益，其与行业指数池（+0.53 个百分点/年）的量级差异与 Fernholz–Shay 理论超额增长率一致。（3）在 7 种权重方案中，全部 9 个标的池呈现高度一致的四层排序（Friedman 检验 <em>p</em> &lt; 10<sup>−98</sup>）：最小方差组合（GMV）在全部标的池的净收益率、净夏普比、波动率与最大回撤指标上均位列第一；风险平价（ERC）与波动率倒数（IV）因换手率较低（约 33%/年）与分散度更高，具备最高的统计稳健性与配对胜率（无前视池 Pool P 相对等权 Δ净夏普 <em>t</em> = 4.36，<em>p</em><sub>Holm</sub> = 0.0009，胜率 96.3%）；相对乖离率/波动率倾斜组合（RB）在宽池中的超额主要源于其 1/<em>σ</em> 底仓；历史最大夏普组合（MSR）在全部标的池均排名末位。（4）回看窗口最优解显著依赖于策略机制与资产层级：一线龙头股风险权重在 <em>L</em> = 120 交易日（90–180 日宽高原）表现最佳；逆向乖离策略在全部 7 个基础池均于短窗（40–60 交易日）单调占优；高相关性行业指数与高波动同行池的 GMV 则随窗口延长至 250–500 交易日单调改善。（5）季度与半年度为综合性价比最优的再平衡频率。最后，本文结合 A 股四轮市场周期特征探讨了收益来源的微观结构机理，并评估了各项结论在未来市场演进中的纵向可迁移性。
+>
+> **关键词：** 动态再平衡；投资组合优化；低波动异象；回看窗口；多因素方差分析；A股市场
 
 ---
 
-## 一、实验设计、数学口径与两项关键去偏
+## 一、引言
 
-### 1. 五因子全析因设计
+在经典现代投资组合理论框架下，均值—方差切点组合在总体参数已知时能够实现最高夏普比。然而，大量样本外实证研究表明，预期收益率一阶矩的估计误差远大于协方差二阶矩的估计误差，直接以样本均值驱动优化往往沦为「估计误差放大器」<sup>[2]</sup>，致使复杂优化模型在样本外难以稳定战胜朴素等权配置（1/<em>N</em>）<sup>[3]</sup>。为规避收益率预测偏差，后续研究转向仅依赖风险结构的配置范式，包括全局最小方差组合（GMV）、波动率倒数组合（IV）、最大分散度组合（MD）<sup>[5]</sup>以及等风险贡献/风险平价组合（ERC）<sup>[4]</sup>。此外，结合 A 股高波动、强均值回归的交易特征，实务界亦常在波动率倒数基础上叠加相对均线乖离率倾斜（RB），试图兼顾风险收敛与逆向波段收益。
 
-所有价格数据均直接取自本站量化后端（复权全收益序列，含分红再投资），并与工作台「3. 自选组合」保持完全一致的 **Walk-Forward 严格样本外机制**——每个调仓日 <em>t</em> 仅允许使用 <em>t</em> 日及之前的历史收盘价与收益率估算参数，当日收盘按目标权重调仓，单边交易成本按 **15 bps（双边往返 0.30%）**实时扣减净值，无风险利率统一取 <em>r<sub>f</sub></em> = 2.0%，默认双边权重约束为 **[5%, 50%]**（另设 **[5%, 35%]** 与 **[0%, 50%]** 两个完整全析因对照池）。
+在个人或机构构建 3 至 7 只跨行业龙头股票组合的实务场景中，两个基础性问题长期缺乏大样本、无前视偏差的系统检验：第一，在扣除交易成本并控制重叠抽样相关性之后，**究竟哪类动态权重方案能够相对「买入持有」与「等权定期再平衡」产生统计上最显著的风险调整收益改进**？第二，**均线与波动率回看窗口（60、120、250 与 500 交易日）是否存在跨策略、跨资产层级一致的最优刻度**？在少数人工精选的绩优白马股上观察到的局部优势（如 120 日最小方差或逆向乖离的高收益率），究竟源于可复现的统计规律，还是源于小样本偶然性与事后选股偏差？
 
-<div class="mf-table-wrap">
-  <table class="mf-table compact">
+针对上述问题，本文在既有文献基础上作出四点研究设计改进。其一，**回测引擎与实务工具同源**：所有求解器、指数加权移动平均（EWMA）估计口径与双边权重约束均严格复刻本站[《A股投研与组合工作台》](/economics/a-share-quant-workbench)「3. 自选组合」模块，确保实证结果与交互工具完全可复现。其二，**双重样本偏差控制**：通过手工回溯 105 只候选股的 2010 年底历史时点（Point-in-Time, PIT）总市值构建无前视龙头池（Pool P），并与 2026 年当代龙头池（Pool A）直接对比以度量前视偏差；同时对所有窗口固定统一起算日，消除长窗口因延迟入场带来的周期错配。其三，**A 股停牌失真修正**：识别并量化了传统收盘价前值填充在长期停牌重组股上诱发的「零收益伪低波陷阱」，引入活跃交易日窗口、复牌跳空布朗桥折算与停牌仓位冻结机制。其四，**严格统计推断**：放弃忽略组合股票重叠的常规配对 <em>t</em> 检验，采用逐行业留一刀切法（Delete-1-Industry Jackknife）估计聚类标准误，并施加 Holm–Bonferroni 多重比较校正。
+
+---
+
+## 二、研究设计、样本构建与计量方法
+
+### 1. 数据来源与多标的池样本构建
+
+本文所使用的日频全收益价格序列（等比后复权，假设分红即时再投资）、2010 年底历史总市值及申万一级动态流通市值加权全收益指数均来自本站量化数据库（v5 版本，行业指数含 365 天新股缓冲期）。全样本覆盖 2008 年 1 月 2 日至 2026 年 12 月 9 日，其中 2008—2010 年专门作为最长 500 交易日回看窗口的预热期，**所有主实验池的样本外绩效评估统一定格于 2011 年 1 月 4 日至 2026 年 12 月 9 日（共 3,869 个交易日，折合 15.35 个交易年）**。此外，另设超长周期行业指数池 C_long，自 2005 年 1 月 5 日预热、2007 年 6 月 1 日起算（共 4,747 个交易日，18.84 年），以纳入 2007—2008 年极端牛熊周期。
+
+在申万一级 31 个行业中，仅「电子」行业当前前十大市值成分股缺少 2009 年前上市且无长期数据缺口的老股，因此个股池覆盖 30 个申万一级行业（Top-2 与成熟同行池中满足上市时长与预热期交易日 ≥ 500 日条件的行业为 27 个），行业指数池覆盖全部 31 个行业。公用事业行业因长江电力在 2008—2009 年重大资产重组停牌约一年、预热期有效交易日不足，分别由国投电力（Pool A）与华能国际（Pool P）代表。各标的池的构建规则与 2011—2026 年同步连续交易日横截面统计特征汇总于表1。
+
+<p class="tbl-title">表1　各标的池构建规则与横截面描述性统计</p>
+<div class="acad-tbl-wrap">
+  <table class="three-line">
+    <thead>
+      <tr>
+        <th>标的池代码</th>
+        <th class="wrap">构建规则与样本定位</th>
+        <th>标的数</th>
+        <th>样本外起止</th>
+        <th>与 Pool A 重合</th>
+        <th>均值年化波动</th>
+        <th>均两两相关系数</th>
+        <th>平均停牌率</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Pool A</td>
+        <td class="wrap">2026 年各申万一级市值第 1 名（当代龙头）</td>
+        <td>30</td>
+        <td>2011-01—2026-12</td>
+        <td>30</td>
+        <td>35.8%</td>
+        <td>0.316</td>
+        <td>2.20%</td>
+      </tr>
+      <tr>
+        <td>Pool P</td>
+        <td class="wrap">2010-12-31 历史时点（PIT）市值第 1 名（主检验池）</td>
+        <td>30</td>
+        <td>2011-01—2026-12</td>
+        <td>19</td>
+        <td>36.0%</td>
+        <td>0.318</td>
+        <td>2.20%</td>
+      </tr>
+      <tr>
+        <td>P_clean</td>
+        <td class="wrap">Pool P 剔除盐湖股份（000792）与分众传媒（002027）</td>
+        <td>28</td>
+        <td>2011-01—2026-12</td>
+        <td>18</td>
+        <td>35.5%</td>
+        <td>0.323</td>
+        <td>1.92%</td>
+      </tr>
+      <tr>
+        <td>Pool B</td>
+        <td class="wrap">2026 年各申万一级市值第 2 名（零重合对照）</td>
+        <td>27</td>
+        <td>2011-01—2026-12</td>
+        <td>0</td>
+        <td>37.4%</td>
+        <td>0.314</td>
+        <td>2.32%</td>
+      </tr>
+      <tr>
+        <td>Pool M</td>
+        <td class="wrap">2026 年成熟同行第 3—4 名（高波动对照）</td>
+        <td>27</td>
+        <td>2011-01—2026-12</td>
+        <td>0</td>
+        <td>40.2%</td>
+        <td>0.312</td>
+        <td>1.73%</td>
+      </tr>
+      <tr>
+        <td>Pool C</td>
+        <td class="wrap">申万一级动态流通市值加权全收益指数</td>
+        <td>31</td>
+        <td>2011-01—2026-12</td>
+        <td>—</td>
+        <td>28.4%</td>
+        <td>0.637</td>
+        <td>0.00%</td>
+      </tr>
+      <tr>
+        <td>C_long</td>
+        <td class="wrap">申万一级动态流通市值加权全收益指数（超长周期）</td>
+        <td>31</td>
+        <td>2007-06—2026-12</td>
+        <td>—</td>
+        <td>31.8%</td>
+        <td>0.691</td>
+        <td>0.00%</td>
+      </tr>
+      <tr class="mid-rule">
+        <td>全A基准</td>
+        <td class="wrap">全市场流通市值加权全收益指数（2011 / 2007 起）</td>
+        <td>全市场</td>
+        <td>2011-01 / 2007-06</td>
+        <td>—</td>
+        <td>20.5% / 24.4%</td>
+        <td>—</td>
+        <td>0.00%</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p class="tbl-note"><em>注：</em>均值年化波动率按各标的活跃交易日收益率标准差乘以 √252 计算，跨日复牌跳空按 √<em>g</em> 折算；均两两相关系数仅基于双边同步连续正常交易日估算。另在 Pool A 上增设两个完整全析因权重边界对照池：A_tight（单股权重 [5%, 35%]）与 A_no_floor（单股权重 [0%, 50%]）。全A基准在 2011—2026 年化收益率为 5.13%、最大回撤 −48.78%、夏普比 0.153；2007—2026 年化收益率为 3.32%、最大回撤 −71.80%、夏普比 0.054。</p>
+
+表1 呈现出一项重要的横截面结构差异：四个个股池（Pool A、P、B、M）的平均两两相关系数高度稳定在 0.312—0.318 之间，而平均年化波动率随市值位次递减单调攀升（由 Pool A 的 35.8% 升至 Pool M 的 40.2%）。相比之下，行业指数池（Pool C）经行业内市值加权分散后，平均波动率降至 28.4%，但行业间平均两两相关系数跃升至 0.637（C_long 为 0.691），约为个股池的 2 倍。这一特征将在后文直接解释两类资产在再平衡红利量级与最优回看窗口上的显著分化。
+
+### 2. 五因子全析因实验设计与参数口径
+
+本文采用配对随机区组五因子全析因实验设计（表2）。在每个标的池内，对每种持股个数 <em>K</em> ∈ {3, 4, 5, 6, 7} 按行业大类分层不重复抽取 60 个跨行业组合，形成固定不变的 300 个测试篮子。同池内全部 7 种权重方案、4 种再平衡周期与 4 档回看窗口（共 112 组策略参数）均在完全相同的 300 个篮子上运行，从而以配对差值消除抽样基线噪声。单个标的池包含 300 × 112 = 33,600 次日频样本外回测，9 个全析因池合计 **302,400 次**（另含 2,700 条零换手买入持有基准轨迹）。在此基础上，进一步执行两类补充实验：在 Pool A、Pool P 与 Pool C 上开展季度再平衡、9 档精细回看窗口（20, 40, 60, 90, 120, 180, 250, 360, 500 交易日）扫描（48,600 次）；在 Pool A 与 Pool P 上开展 RB 策略消融、权重边界、波动率估计方法及交易费率敏感性检验（50,400 次）。
+
+<p class="tbl-title">表2　五因子全析因实验设计明细</p>
+<div class="acad-tbl-wrap">
+  <table class="three-line narrow">
     <thead>
       <tr>
         <th>实验因子</th>
-        <th>水平数</th>
-        <th class="wrap-col">具体取值与设计意图</th>
+        <th class="tc">水平数</th>
+        <th class="wrap">具体取值与执行口径</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td>因素一：标的池（Universe）</td>
-        <td>7 + 2</td>
-        <td class="wrap-col"><strong>Pool A</strong>（2026 市值 Top-1，30 个申万一级）；<strong>Pool P</strong>（2010-12-31 历史时点 PIT Top-1，30 行业，消除前视选股偏差，与 A 重合 19 只、更替 11 只）；<strong>P_clean</strong>（Pool P 剔除 000792 盐湖股份与 002027 分众传媒，28 行业）；<strong>Pool B</strong>（2026 Top-2，27 行业，与 A 零重合）；<strong>Pool M</strong>（成熟同行 #3–#4，27 行业）；<strong>Pool C</strong>（申万一级 31 个动态流通市值加权全收益指数，2011–2026）；<strong>C_long</strong>（同上，拉长至 2007-06–2026-12，含 2008 熊市，4,747 交易日）。另加 Pool A 权重上下限对照池 <code>A_tight [5%,35%]</code> 与 <code>A_no_floor [0%,50%]</code>。</td>
+        <td class="tc">7 + 2</td>
+        <td class="wrap">7 个基础宇宙（Pool A、P、P_clean、B、M、C、C_long）及 2 个 Pool A 权重约束对照池（A_tight、A_no_floor）。</td>
       </tr>
       <tr>
-        <td>因素二：组合个数 K</td>
-        <td>5</td>
-        <td class="wrap-col"><code>K ∈ {3, 4, 5, 6, 7}</code>。每个 K 按行业大类分层不重复抽样 <strong>60 个跨行业组合</strong>（单池共 <strong>300 个配对组合</strong>，同池所有策略在完全相同的 300 组篮子上逐一配对 PK）。</td>
+        <td>因素二：组合个数（<em>K</em>）</td>
+        <td class="tc">5</td>
+        <td class="wrap"><em>K</em> ∈ {3, 4, 5, 6, 7}，每一水平按行业板块分层抽样 60 个跨行业不重复组合，单池合计 300 组配对组合。</td>
       </tr>
       <tr>
-        <td>因素三：调仓权重方案</td>
-        <td>7 (+1)</td>
-        <td class="wrap-col">最小波动（<code>min_vol</code>）、风险平价（<code>erc</code>）、波动率倒数（<code>inv_vol</code>）、最大分散度（<code>max_div</code>）、相对乖离率/波动（<code>rel_bias</code>）、等权定期再平衡（<code>equal</code>）、历史最大夏普（<code>max_sharpe</code>）；另以 0 换手的<strong>等权买入持有（<code>buy_hold</code>）</strong>作为原始基准。</td>
+        <td>因素三：权重方案（Strategy）</td>
+        <td class="tc">7 (+1)</td>
+        <td class="wrap">GMV、ERC、IV、MD、RB、EW、MSR 七种定期调仓方案，另设等权买入持有（BH，零换手）作为被动基准。</td>
       </tr>
       <tr>
-        <td>因素四：再平衡周期</td>
-        <td>4</td>
-        <td class="wrap-col">月度（<code>monthly</code>）、季度（<code>quarterly</code>）、半年度（<code>semiannual</code>）、年度（<code>annual</code>），均在跨月/季/半年/年的首个交易日触发。</td>
+        <td>因素四：再平衡周期（Freq）</td>
+        <td class="tc">4</td>
+        <td class="wrap">月度、季度、半年度、年度，于跨周期首个交易日收盘按样本外目标权重调仓。</td>
       </tr>
       <tr>
-        <td>因素五：回看窗口 L</td>
-        <td>4</td>
-        <td class="wrap-col"><code>L ∈ {60, 120, 250, 500}</code> 个交易日（约 3 月 / 半年 / 1 年 / 2 年）。波动与协方差默认采用 EWMA 指数加权，半衰期 <code>h = max(15, L / 3)</code>，与工作台完全一致；另设 9 档精细曲线（<code>20, 40, 60, 90, 120, 180, 250, 360, 500d</code>）与等权简单滚动对照。</td>
+        <td>因素五：回看窗口（<em>L</em>）</td>
+        <td class="tc">4</td>
+        <td class="wrap"><em>L</em> ∈ {60, 120, 250, 500} 交易日（约 3 个月、半年、1 年、2 年）；EWMA 半衰期设定为 <em>h</em> = max(15, <em>L</em> / 3)。</td>
       </tr>
     </tbody>
   </table>
 </div>
-<p class="mf-tcap">注：单池全析因规模 = 300 组合 × 7 策略 × 4 频率 × 4 窗口 = 33,600 次日频回测；9 池合计 302,400 次（另含 2,700 条买入持有基准）。申万一级 31 个行业中，仅「电子」当前前十大市值股中缺乏 2009 年前上市且无长期数据缺口的老股，故个股龙头池覆盖 30/31 行业，指数池覆盖全部 31/31 行业。</p>
+<p class="tbl-note"><em>注：</em>基准单边交易费率设定为 15 bps（双边往返 0.30%，按实际单边换手率 <em>TO<sub>t</sub></em> = 0.5 · Σ<sub><em>i</em></sub> |<em>w<sub>i,t</sub></em><sup>+</sup> − <em>w<sub>i,t</sub></em><sup>−</sup>| 扣除净值），涵盖佣金、印花税与大盘股常规冲击成本；无风险利率取 <em>r<sub>f</sub></em> = 2.0%/年；主实验双边权重约束为 <em>w<sub>i</sub></em> ∈ [0.05, 0.50]。</p>
 
-为彻底杜绝「500 日窗口比 60 日晚启动两年、恰好避开熊市」导致的**起跑线偏移偏差**，所有 2011 池均从 2008-01-02 起加载预热数据，但**统一定格样本外绩效起算日为 2011-01-04**（`C_long` 从 2005-01-05 预热、统一自 2007-06-01 起算）。
+### 3. 权重优化模型设定
 
-各池的基础横截面统计特征（2011–2026 同步连续交易日口径）如下：
+设在任意调仓日 <em>t</em>，组合包含 <em>K</em> 只跨行业标的，仅利用截至 <em>t</em> 日的历史回看窗口 <em>L</em> 内的样本信息，通过 EWMA 衰减因子 <em>λ</em> = 0.5<sup>1/<em>h</em></sup>（其中 <em>h</em> = max(15, <em>L</em>/3)）估计年化收益率均值向量 <strong><em>μ</em></strong><sub><em>t</em></sub> 与年化协方差矩阵 <strong><em>Σ</em></strong><sub><em>t</em></sub>，令单资产年化波动率 <em>σ<sub>i,t</sub></em> = (<em>Σ<sub>ii,t</sub></em>)<sup>1/2</sup>，并定义双边盒式单纯形可行域 <em>Ω</em> = {<strong><em>w</em></strong> ∈ ℝ<sup><em>K</em></sup> : <strong>1</strong><sup>T</sup><strong><em>w</em></strong> = 1, <em>w</em><sub>min</sub> ≤ <em>w<sub>i</sub></em> ≤ <em>w</em><sub>max</sub>}。七种权重方案的数学表达式如下：
 
-- **全 A 流通市值加权基准**：2011–2026 年化收益 **5.13%**、波动率 **20.46%**、最大回撤 **-48.78%**、夏普 **0.153**；2007–2026 年化 **3.32%**、波动率 **24.41%**、最大回撤 **-71.80%**、夏普 **0.054**。
-- **个股池（A / P / B / M）**：平均两两相关系数高度接近（**0.312 ～ 0.318**），个股平均年化波动率随龙头地位递减而上升——`Pool A` **35.8%**、`Pool P` **36.0%**、`Pool B` **37.4%**、`Pool M` **40.2%**。
-- **行业指数池（Pool C）**：行业内分散抹平了个股特质波动（平均年化波动降至 **28.4%**），但同时大幅推高了行业间相关性（平均两两相关系数飙升至 **0.637**，几乎是个股池的 **2 倍**）。这一结构差异将在后文直接解释两个关键现象：再平衡红利的 3 倍落差，以及回看窗口的长短分化。
+<div class="acad-eq"><span class="eq-body"><strong>等权定期再平衡（EW）：</strong>&nbsp;&nbsp;<em>w<sub>i,t</sub></em> = 1 / <em>K</em></span><span class="eq-num">(1)</span></div>
+<div class="acad-eq"><span class="eq-body"><strong>波动率倒数（IV）：</strong>&nbsp;&nbsp;<em>w<sub>i,t</sub></em> = Π<sub><em>Ω</em></sub><sup>wf</sup>( <em>σ<sub>i,t</sub></em><sup>−1</sup> / Σ<sub><em>j</em>=1</sub><sup><em>K</em></sup> <em>σ<sub>j,t</sub></em><sup>−1</sup> )</span><span class="eq-num">(2)</span></div>
+<div class="acad-eq"><span class="eq-body"><strong>全局最小方差（GMV）：</strong>&nbsp;&nbsp;<strong><em>w</em></strong><sub><em>t</em></sub> = arg min<sub><strong><em>w</em></strong>∈<em>Ω</em></sub> &nbsp;<strong><em>w</em></strong><sup>T</sup> <strong><em>Σ</em></strong><sub><em>t</em></sub> <strong><em>w</em></strong></span><span class="eq-num">(3)</span></div>
+<div class="acad-eq"><span class="eq-body"><strong>风险平价（ERC）<sup>[4]</sup>：</strong>&nbsp;&nbsp;求 <strong><em>w</em></strong><sub><em>t</em></sub> ∈ <em>Ω</em>，最小化 &nbsp;Σ<sub><em>i</em>=1</sub><sup><em>K</em></sup> Σ<sub><em>j</em>=1</sub><sup><em>K</em></sup> [ <em>w<sub>i</sub></em>(<strong><em>Σ</em></strong><sub><em>t</em></sub><strong><em>w</em></strong>)<sub><em>i</em></sub> − <em>w<sub>j</sub></em>(<strong><em>Σ</em></strong><sub><em>t</em></sub><strong><em>w</em></strong>)<sub><em>j</em></sub> ]<sup>2</sup></span><span class="eq-num">(4)</span></div>
+<div class="acad-eq"><span class="eq-body"><strong>最大分散度（MD）<sup>[5]</sup>：</strong>&nbsp;&nbsp;<strong><em>w</em></strong><sub><em>t</em></sub> = arg max<sub><strong><em>w</em></strong>∈<em>Ω</em></sub> &nbsp;(<strong><em>w</em></strong><sup>T</sup> <strong><em>σ</em></strong><sub><em>t</em></sub>) / (<strong><em>w</em></strong><sup>T</sup> <strong><em>Σ</em></strong><sub><em>t</em></sub> <strong><em>w</em></strong>)<sup>1/2</sup></span><span class="eq-num">(5)</span></div>
+<div class="acad-eq"><span class="eq-body"><strong>相对乖离率/波动率倾斜（RB）：</strong>&nbsp;&nbsp;<em>B<sub>i,t</sub></em> = <em>P<sub>i,t</sub></em> / MA<sub><em>i,t</em></sub>(<em>L</em>) − 1，&nbsp;Δ<em>B<sub>i,t</sub></em> = <em>B<sub>i,t</sub></em> − <em>K</em><sup>−1</sup>Σ<sub><em>j</em></sub> <em>B<sub>j,t</sub></em>，&nbsp;<em>w̃<sub>i,t</sub></em> = <em>σ<sub>i,t</sub></em><sup>−1</sup> · exp[ −<em>γ</em> · clip(Δ<em>B<sub>i,t</sub></em> / <em>σ<sub>i,t</sub></em>, −2.5, 2.5) ]</span><span class="eq-num">(6)</span></div>
+<div class="acad-eq"><span class="eq-body"><strong>切点最大夏普（MSR）：</strong>&nbsp;&nbsp;<strong><em>w</em></strong><sub><em>t</em></sub> = arg max<sub><strong><em>w</em></strong>∈<em>Ω</em></sub> &nbsp;(<strong><em>w</em></strong><sup>T</sup> <strong><em>μ</em></strong><sub><em>t</em></sub> − <em>r<sub>f</sub></em>) / (<strong><em>w</em></strong><sup>T</sup> <strong><em>Σ</em></strong><sub><em>t</em></sub> <strong><em>w</em></strong>)<sup>1/2</sup></span><span class="eq-num">(7)</span></div>
 
-### 2. 七种权重求解器公式（与工作台 `portfolio-opt.js` 同源）
+其中，式 (2) 与式 (6) 的原始权重通过精确拉格朗日二分截断算子 Π<sub><em>Ω</em></sub><sup>wf</sup> 映射至可行域 <em>Ω</em>；式 (6) 默认采用逆向方向（负号）与基准倾斜强度 <em>γ</em> = 1.0，MA<sub><em>i,t</em></sub>(<em>L</em>) 为标的 <em>i</em> 最近 <em>L</em> 个活跃交易日的收盘价算术均值；式 (3)—(5) 与式 (7) 采用盒式单纯形投影梯度迭代求解，与工作台前端算法保持一致。绩效评估采用扣费后的几何年化复合收益率（<em>CAGR</em>）、日收益年化波动率（<em>Vol</em>）、最大回撤（<em>MaxDD</em>）及几何口径年化夏普比 <em>SR</em> = (<em>CAGR</em> − <em>r<sub>f</sub></em>) / <em>Vol</em>。
 
-设调仓日 <em>t</em> 上，篮子内 <em>K</em> 只标的经预热窗口 <em>L</em> 估计出的年化均值收益向量为 <strong>μ</strong>、年化协方差矩阵为 <strong>Σ</strong>、单资产年化波动率为 σ<sub>i</sub> = √Σ<sub>ii</sub>，可行域为双边盒式单纯形 Ω = { w ∈ R<sup>K</sup> : Σw<sub>i</sub> = 1, w<sub>min</sub> ≤ w<sub>i</sub> ≤ w<sub>max</sub> }：
+### 4. 停牌前值填充偏差识别与修正
 
-<div class="mf-formula">1. 等权再平衡 (equal)       :  w<sub>i</sub> = 1 / K
-2. 波动率倒数 (inv_vol)     :  w<sub>i</sub> ∝ 1 / σ<sub>i</sub>                                 （经拉格朗日二分截断投影至 Ω）
-3. 最小波动   (min_vol)     :  min<sub>w∈Ω</sub>  w<sup>T</sup> Σ w                            （全局最小方差组合 GMV）
-4. 风险平价   (erc)         :  w<sub>i</sub> · (Σw)<sub>i</sub> = w<sub>j</sub> · (Σw)<sub>j</sub>  ∀i, j         （各标的边际风险贡献相等）
-5. 最大分散度 (max_div)     :  max<sub>w∈Ω</sub>  (w<sup>T</sup> σ) / √(w<sup>T</sup> Σ w)              （Choueifaty–Coignard 分散比率 DR）
-6. 相对乖离/波动 (rel_bias) :  B<sub>i</sub> = P<sub>i,t</sub> / MA<sub>i,L</sub> − 1，ΔB<sub>i</sub> = B<sub>i</sub> − mean(B)
-                               w<sub>i</sub> ∝ (1 / σ<sub>i</sub>) · exp( −γ · clip(ΔB<sub>i</sub> / σ<sub>i</sub>, −2.5, 2.5) )，默认 γ = 1.0
-7. 最大夏普   (max_sharpe)  :  max<sub>w∈Ω</sub>  (w<sup>T</sup> μ − r<sub>f</sub>) / √(w<sup>T</sup> Σ w)         （r<sub>f</sub> = 2.0%，回看均值为期望收益）</div>
+2018 年底沪深交易所修订停复牌指引之前，A 股上市公司因重大资产重组长期停牌的现象较为普遍。统计样本外期间（2011—2026）连续停牌时长可见，盐湖股份（000792.SZ）曾于 2021 年 8 月 10 日复牌前连续停牌 311 个交易日，复牌首日单日涨幅达 +306.1%；此外，东阳光（253 日）、豫园股份（216 日）、首旅酒店（193 日）、上海家化（167 日）、格力电器（135 日）、万科 A（130 日）、新希望（129 日）、万华化学（119 日）与中国船舶（114 日）均存在超过百日的单次停牌记录。
 
-### 3. 方法论纠偏一：A 股「停牌零收益伪低波陷阱」
+若沿用常规做法对停牌日收盘价直接前值填充（forward-fill）并视停牌期日收益率为零，将同时引发两类严重偏误：一是低波优化器会把长期停牌股误判为波动率趋近于零的「无风险资产」，赋予其上限权重（50%）；二是回测引擎假设能在停牌日以静默价格成交，提前买入现实中不可交易的股票并捕获复牌跳空收益。在初始数据诊断中，Pool P 的 GMV 实现年化波动率竟达 27.59%，反常地高于 EW 的 25.68%（+1.91 个百分点），直接暴露了上述偏误。
 
-这是本次实验在第一轮体检中捕获、极具 A 股本土价值的真实回测坑。2018 年底交易所停复牌新规出台前，A 股并购重组动辄停牌数月乃至逾年——在我们的样本池中，**盐湖股份（000792.SZ）曾于 2021-08-10 复牌前连续停牌 311 个交易日，复牌首日暴涨 +306.1%**；东阳光（253 日）、豫园股份（216 日）、首旅酒店（193 日）、上海家化（167 日）、格力电器（135 日）、万科 A（130 日）、新希望（129 日）、万华化学（119 日）、中国船舶（114 日）均有逾百日停牌记录。
+据此，本文在信号估计与交易撮合两个环节引入四项修正：（1）**活跃交易日回溯**——计算 MA<sub><em>i,t</em></sub>(<em>L</em>)、均值与波动率时跳过停牌日，向前回溯取满最近 <em>L</em> 个实际交易日，并施加 8% 年化波动率下限；（2）**复牌跳空布朗桥折算**——对跨 <em>g</em> &gt; 1 个交易日的复牌首日对数收益 ln(1 + <em>r<sub>i,k</sub></em>)，均值项按 ln(1 + <em>r<sub>i,k</sub></em>) / <em>g</em>、方差项按 ln(1 + <em>r<sub>i,k</sub></em>) / √<em>g</em> 折算，以兼顾跳空风险刻画与数值稳定性；（3）**双边同步相关性估计**——任意两只标的的相关系数仅使用双方同时连续正常交易（<em>g<sub>i,k</sub></em> = <em>g<sub>j,k</sub></em> = 1）的观测日计算，同步样本不足 30 日时向 0.30 线性收缩，存在缺口时对非对角元施加 2% 轻度收缩以维持矩阵半正定性；（4）**调仓日停牌仓位冻结**——若标的在调仓日停牌，保持其持仓市值不变且不计换手，仅对剩余可交易仓位按目标权重比例进行再平衡。
 
-如果按业内粗糙做法直接用前值填充收盘价（forward-fill），停牌期间每日收益率记为 0%，会同时制造两个致命失真：① 波动率优化器误把长期停牌的重整股当成**波动率为 0% 的「无风险国债」**，强行推满 50% 权重；② 回测引擎在停牌日「成交」买入了现实中根本买不到的停牌股，白白吃下复牌首日 +306.1% 的跳空！我们在首轮核查中立刻捕捉到了异常信号——**Pool P 中 `min_vol` 的实现波动率竟高达 27.59%，反常地高于 `equal` 的 25.68%**。
-
-为此，本文对引擎实施了四项停牌真实性修复：① **活跃交易日窗口**——计算均线 MA<sub>L</sub>、漂移与波动率时跳过停牌日，向前回溯取满最近 <em>L</em> 个实际交易日（故停牌期间风险估计锚定停牌前真实波动，设 8% 年化波动下限）；② **复牌跳空布朗桥折算**——对跨 <em>g</em> &gt; 1 个交易日的复牌首日对数收益 ln(1 + <em>r</em>)，漂移按 ln(1 + <em>r</em>) / <em>g</em>、波动按 ln(1 + <em>r</em>) / √<em>g</em> 折算，既保留跳空风险又避免单日方差数值爆炸；③ **双边同步相关性**——仅在两只股票**同时连续正常交易**的日期估算 EWMA 相关系数，配对样本不足 30 日时向 0.30 线性收缩；④ **调仓日停牌仓位冻结**——若标的当日停牌，维持其现有市值不变（零成交），仅将可交易资金按目标权重比例再平衡。
-
-<div class="mf-table-wrap">
-  <table class="mf-table compact">
-    <thead>
-      <tr>
-        <th>Pool P 策略对比</th>
-        <th>修复前净年化</th>
-        <th>修复后净年化</th>
-        <th>虚增差值</th>
-        <th>修复前波动</th>
-        <th>修复后波动</th>
-        <th>修复前/后 Δ年化 t 值</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr class="hi">
-        <td>最小波动 MinVol</td>
-        <td>11.50%</td>
-        <td>10.58%</td>
-        <td class="mf-neg">-0.92 pp</td>
-        <td class="mf-neg">27.59%</td>
-        <td class="mf-pos">23.84%</td>
-        <td>3.04 → <strong>3.15</strong></td>
-      </tr>
-      <tr>
-        <td>风险平价 ERC</td>
-        <td>10.15%</td>
-        <td>9.46%</td>
-        <td class="mf-neg">-0.69 pp</td>
-        <td class="mf-neg">27.53%</td>
-        <td class="mf-pos">24.33%</td>
-        <td>2.65 → <strong>4.19</strong></td>
-      </tr>
-      <tr>
-        <td>波动率倒数 InvVol</td>
-        <td>9.99%</td>
-        <td>9.29%</td>
-        <td class="mf-neg">-0.70 pp</td>
-        <td class="mf-neg">27.42%</td>
-        <td class="mf-pos">24.21%</td>
-        <td>2.44 → <strong>3.56</strong></td>
-      </tr>
-      <tr>
-        <td>相对乖离/波动 RelBias</td>
-        <td>9.91%</td>
-        <td>9.21%</td>
-        <td class="mf-neg">-0.70 pp</td>
-        <td class="mf-neg">27.89%</td>
-        <td class="mf-pos">24.63%</td>
-        <td>2.12 → 1.54</td>
-      </tr>
-      <tr class="sep">
-        <td>等权再平衡 Equal</td>
-        <td>8.43%</td>
-        <td>8.35%</td>
-        <td>-0.08 pp</td>
-        <td>25.68%</td>
-        <td>25.42%</td>
-        <td>基准（0）</td>
-      </tr>
-    </tbody>
-  </table>
-</div>
-<p class="mf-tcap">表1　「停牌零收益伪低波陷阱」修复前后对比（Pool P，2010 PIT 无前视池）。修复后，全部 9 个标的池的 <code>min_vol</code> 实现波动率均严格低于 <code>equal</code>（低 1.12 ～ 1.67 pp），9/9 通过合理性检验。</p>
-
-<div class="mf-warn">
-  <strong>给所有做 A 股回测者的警示：</strong> 未处理停牌前值填充时，仅盐湖股份等重组股就给 <code>min_vol</code> 凭空虚增了 <strong>+0.92 pp/年</strong> 收益并扭曲了 <strong>+3.75 pp</strong> 波动率；但极其耐人寻味的是，<strong>剔除虚假红利后，`min_vol` / `erc` / `inv_vol` 的净夏普反而小幅上升，且 ERC 的行业刀切法 t 值从 2.65 跃升至 4.19</strong>——说明风险权重在 A 股的超额绝非停牌 bug 幻觉，停牌噪声反而掩盖了其真实的降波稳定性。下文中全部数据均严格基于<strong>修复后口径</strong>。
-</div>
-
-### 4. 方法论纠偏二：为什么不能直接相信「300 个组合的普通 t 检验」？
-
-300 个跨行业随机组合是从同一个 30 只行业龙头池中抽样生成的，彼此共享大量重叠股票——它们**并非 300 个独立样本**！如果直接套用普通配对 t 检验（`naiveT`），Pool P 上 `erc` 相对 `equal` 的 Δ夏普 t 值会虚高到惊人的 **28.59**（`min_vol` 高达 **23.09**），几乎任何 0.05 pp 的微小噪音都会显得「显著」。
-
-因此，本文采用远为严苛的 **Delete-1-Industry Jackknife（逐行业留一刀切法）聚类标准误**：依次将整个宇宙中的第 <em>u</em> 个申万一级行业（及所有包含该行业的组合）完整剔除，重新计算剩余组合的平均策略差值 θ<sub>(−u)</sub>，以 <em>U</em> 个留一估计值的离散度构造标准误（自由度 <em>df = U − 1</em>，即 Pool A / P 仅为 **29** 而非 299），再对 6 组策略两两比较施加 **Holm-Bonferroni 多重检验校正**。在如此严苛的口径下，Pool P 中 `erc` 的 Δ夏普 t 值从 28.59 挤干水分至 **4.36**——**但依然高度显著（Holm p = 0.0009）**！与此同时，我们在全池排序上辅以 Friedman 非参数区组检验（控制 300 个组合固定效应）。
-
----
-
-## 二、多因素方差分解：到底什么真正决定了组合结果？
-
-在钻进「哪个调仓公式更强」之前，多因素方差分析（ANOVA）先给了我们一盆清醒而宝贵的冷水——把 Pool A、Pool P、P_clean 与 Pool C 各自 **33,600 组**回测结果的总方差拆成「持股个数 K」「组内选股差异（买的是哪几只）」「调仓设计总计（策略 + 频率 + 回看 + 交互）」，再把「锁定组合后的内部方差」进一步拆解：
-
-<div class="mf-table-wrap">
-  <table class="mf-table">
-    <thead>
-      <tr>
-        <th>标的池 / 指标</th>
-        <th>选股差异（总）</th>
-        <th>个数 K（总）</th>
-        <th>调仓总计（总）</th>
-        <th>↳ 权重方案</th>
-        <th>↳ 再平衡周期</th>
-        <th>↳ 回看窗口</th>
-        <th>↳ 交互项合计</th>
-        <th>↳ 高阶残差</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td>Pool P · 净年化收益</td>
-        <td>61.52%</td>
-        <td>1.29%</td>
-        <td>37.19%</td>
-        <td class="mf-pos">27.70%</td>
-        <td>1.87%</td>
-        <td>0.19%</td>
-        <td>6.04%</td>
-        <td class="mf-muted">64.20%</td>
-      </tr>
-      <tr class="hi">
-        <td>Pool P · 净夏普比</td>
-        <td>62.07%</td>
-        <td>2.96%</td>
-        <td>34.97%</td>
-        <td class="mf-pos">42.23%</td>
-        <td>1.86%</td>
-        <td>0.19%</td>
-        <td>5.02%</td>
-        <td class="mf-muted">50.69%</td>
-      </tr>
-      <tr>
-        <td>Pool P · 年化波动率</td>
-        <td>54.05%</td>
-        <td>14.51%</td>
-        <td>31.44%</td>
-        <td class="mf-pos">57.75%</td>
-        <td>0.77%</td>
-        <td>0.00%</td>
-        <td>6.74%</td>
-        <td class="mf-muted">34.73%</td>
-      </tr>
-      <tr>
-        <td>Pool P · 最大回撤</td>
-        <td>67.53%</td>
-        <td>7.16%</td>
-        <td>25.31%</td>
-        <td class="mf-pos">43.58%</td>
-        <td>1.20%</td>
-        <td>0.29%</td>
-        <td>3.96%</td>
-        <td class="mf-muted">50.96%</td>
-      </tr>
-      <tr class="sep">
-        <td>Pool A · 净夏普比</td>
-        <td>60.83%</td>
-        <td>9.62%</td>
-        <td>29.55%</td>
-        <td class="mf-pos">34.96%</td>
-        <td>2.76%</td>
-        <td>0.11%</td>
-        <td>5.10%</td>
-        <td class="mf-muted">57.07%</td>
-      </tr>
-      <tr>
-        <td>Pool A · 年化波动率</td>
-        <td>50.21%</td>
-        <td>15.70%</td>
-        <td>34.09%</td>
-        <td class="mf-pos">80.76%</td>
-        <td>3.58%</td>
-        <td>0.03%</td>
-        <td>5.06%</td>
-        <td class="mf-muted">10.56%</td>
-      </tr>
-      <tr>
-        <td>Pool C · 净夏普比</td>
-        <td>68.57%</td>
-        <td>3.56%</td>
-        <td>27.87%</td>
-        <td class="mf-pos">23.24%</td>
-        <td>0.76%</td>
-        <td>0.57%</td>
-        <td>13.07%</td>
-        <td class="mf-muted">62.37%</td>
-      </tr>
-    </tbody>
-  </table>
-</div>
-<p class="mf-tcap">表2　两级多因素方差分解（前 3 列之和 = 100% 全样本总方差；后 5 列「↳」之和 = 100% 锁定具体股票篮子后的调仓内部方差）。交互项合计 = 策略×频率 + 策略×回看 + 频率×回看 + K×策略。</p>
-
-![多因素方差分解与净年化收益四因子归因拆解](/photos/经济/a-share-rebalancing-multifactor-study/fig4_anova_and_attribution.svg)
-
-图1　多因素方差分解与净年化收益四因子归因拆解（Pool P，2010 PIT 无前视池）。
-
-这张方差分解表确立了组合构建的**铁律优先级**：
-
-1. **选股仍然是第一决定力量（占总方差 58%–76%）**：在 `C_long` 上甚至高达 **76.34%**。没有任何调仓算法能把 5 只长期基本面崩塌的股票点石成金。
-2. **锁定标的篮子后，「权重方案」是压倒性的第一工程杠杆**：它单独解释了 **23.2%–42.2%** 的净夏普组内方差、**24.7%–43.6%** 的最大回撤组内方差，以及惊人的 **57.8%–80.8%** 的年化波动率组内方差（`A_no_floor` 上高达 **83.27%**）。
-3. **「再平衡周期」居次（约 0.8%–4.0%）**，而 **「回看窗口」的主效应微乎其微（仅 0.11%–0.57%）**，甚至显著**小于「策略 × 回看」交互项**（Pool P 中 0.74% vs 0.19%，Pool C 中 2.30% vs 0.57%）！原因很快就会揭晓：不同策略对回看窗口的偏好方向是**相反**的，在全策略边际平均中彼此抵消了大半。
-
----
-
-## 三、权重方案横向统计学裁决
-
-### 1. 主实验结果：先看无前视偏差的 Pool P（2010 PIT Top-1）
-
-为了避免「站在 2026 年回头挑过去 15 年的大赢家」污染判断，我们把 **Pool P（2010 年底真实时点各申万一级市值第一名）**作为主裁决池，并与 **Pool A（2026 Top-1）**并列报告：
-
-<div class="mf-table-wrap">
-  <table class="mf-table">
+<p class="tbl-title">表3　停牌前值填充偏误修正前后绩效对比（Pool P，2011—2026）</p>
+<div class="acad-tbl-wrap">
+  <table class="three-line">
     <thead>
       <tr>
         <th>权重方案</th>
-        <th>毛年化</th>
-        <th>净年化</th>
-        <th>年波动</th>
-        <th>最大回撤</th>
-        <th>净夏普</th>
-        <th>年换手</th>
-        <th>均秩</th>
-        <th>Δ年化 vs 等权 (t / p<sub>Holm</sub>)</th>
-        <th>Δ夏普 vs 等权 (t / p<sub>Holm</sub> / 胜率)</th>
+        <th>修正前净年化</th>
+        <th>修正后净年化</th>
+        <th>差值 (pp)</th>
+        <th>修正前波动率</th>
+        <th>修正后波动率</th>
+        <th>修正前夏普比</th>
+        <th>修正后夏普比</th>
+        <th>Δ年化 <em>t</em> 值演变</th>
       </tr>
     </thead>
     <tbody>
-      <tr class="hi">
-        <td>最小波动 MinVol</td>
-        <td>10.78%</td>
-        <td><strong>10.58%</strong></td>
-        <td><strong>23.84%</strong></td>
-        <td><strong>-45.7%</strong></td>
-        <td><strong>0.372</strong></td>
-        <td>60.5%</td>
-        <td><strong>1.82</strong></td>
-        <td class="mf-pos">+2.23 pp (3.15 / 0.015*)</td>
-        <td class="mf-pos">+0.116 (3.54 / 0.005** / 91.7%)</td>
+      <tr>
+        <td>GMV</td>
+        <td>11.50%</td>
+        <td>10.58%</td>
+        <td>−0.92</td>
+        <td>27.59%</td>
+        <td>23.84%</td>
+        <td>0.367</td>
+        <td>0.372</td>
+        <td>3.04 → 3.15</td>
       </tr>
-      <tr class="hi">
-        <td>风险平价 ERC</td>
-        <td>9.57%</td>
+      <tr>
+        <td>ERC</td>
+        <td>10.15%</td>
         <td>9.46%</td>
+        <td>−0.69</td>
+        <td>27.53%</td>
         <td>24.33%</td>
-        <td>-47.4%</td>
+        <td>0.312</td>
         <td>0.316</td>
-        <td>33.2%</td>
-        <td>3.06</td>
-        <td class="mf-pos">+1.11 pp (4.19 / 0.001**)</td>
-        <td class="mf-pos">+0.060 (4.36 / 0.0009** / 96.3%)</td>
+        <td>2.65 → 4.19</td>
       </tr>
-      <tr class="hi">
-        <td>波动率倒数 InvVol</td>
-        <td>9.40%</td>
+      <tr>
+        <td>IV</td>
+        <td>9.99%</td>
         <td>9.29%</td>
+        <td>−0.70</td>
+        <td>27.42%</td>
         <td>24.21%</td>
-        <td>-47.4%</td>
+        <td>0.307</td>
         <td>0.310</td>
-        <td>33.5%</td>
-        <td>3.51</td>
-        <td class="mf-pos">+0.94 pp (3.56 / 0.007**)</td>
-        <td class="mf-pos">+0.053 (4.21 / 0.001** / 98.3%)</td>
+        <td>2.44 → 3.56</td>
       </tr>
       <tr>
-        <td>最大分散度 MaxDiv</td>
-        <td>9.66%</td>
-        <td>9.50%</td>
-        <td>25.07%</td>
-        <td>-48.0%</td>
-        <td>0.310</td>
-        <td>50.4%</td>
-        <td>3.68</td>
-        <td class="mf-pos">+1.14 pp (2.96 / 0.018*)</td>
-        <td class="mf-pos">+0.054 (2.78 / 0.028* / 81.0%)</td>
-      </tr>
-      <tr>
-        <td>相对乖离/波动 RelBias</td>
-        <td>9.43%</td>
+        <td>RB</td>
+        <td>9.91%</td>
         <td>9.21%</td>
+        <td>−0.70</td>
+        <td>27.89%</td>
         <td>24.63%</td>
-        <td>-47.8%</td>
+        <td>0.297</td>
         <td>0.299</td>
-        <td>68.3%</td>
-        <td>3.95</td>
-        <td>+0.86 pp (1.54 / 0.268)</td>
-        <td>+0.043 (1.92 / 0.065 / 77.7%)</td>
+        <td>2.12 → 1.54</td>
       </tr>
-      <tr class="sep">
-        <td>等权再平衡 Equal</td>
-        <td>8.42%</td>
+      <tr class="mid-rule">
+        <td>EW（基准）</td>
+        <td>8.43%</td>
         <td>8.35%</td>
+        <td>−0.08</td>
+        <td>25.68%</td>
         <td>25.42%</td>
-        <td>-49.1%</td>
+        <td>0.257</td>
         <td>0.256</td>
-        <td>19.5%</td>
-        <td>5.66</td>
-        <td class="mf-muted">对照组（0）</td>
-        <td class="mf-muted">对照组（0）</td>
-      </tr>
-      <tr class="lo">
-        <td>最大夏普 MaxSharpe</td>
-        <td>7.18%</td>
-        <td>6.79%</td>
-        <td>29.08%</td>
-        <td>-55.4%</td>
-        <td>0.170</td>
-        <td>119.8%</td>
-        <td>6.32</td>
-        <td class="mf-neg">-1.56 pp (-1.52 / 0.268)</td>
-        <td class="mf-neg">-0.086 (-2.28 / 0.060 / 20.7%)</td>
-      </tr>
-      <tr class="sep">
-        <td>买入持有 B&amp;H（0换手）</td>
-        <td>6.62%</td>
-        <td>6.62%</td>
-        <td>25.59%</td>
-        <td>-51.8%</td>
-        <td>0.186</td>
-        <td>0.0%</td>
         <td>—</td>
-        <td class="mf-neg">-1.74 pp (-2.80)</td>
-        <td class="mf-neg">-0.070 (-2.78)</td>
       </tr>
     </tbody>
   </table>
 </div>
-<p class="mf-tcap">表3　<strong>Pool P（2010 PIT 无前视 Top-1，30 行业，33,600 次回测）</strong>七种权重方案边际绩效（跨 4 周期 × 4 窗口 × 300 组合均值）。Friedman 检验：净夏普 χ<sup>2</sup> = 907.33（p = 9.76×10<sup>-193</sup>），净年化 χ<sup>2</sup> = 662.99（p = 5.98×10<sup>-140</sup>）。均秩为 300 组合净夏普平均排名（1=最优，7=最差）。t 值为逐行业留一刀切法 t（df = 29），* p<sub>Holm</sub> &lt; 0.05，** p<sub>Holm</sub> &lt; 0.01。</p>
+<p class="tbl-note"><em>注：</em>修正后，全部 9 个标的池的 GMV 实现年化波动率均严格低于 EW（降幅介于 1.12 至 1.67 个百分点），全部通过合理性检验。Δ年化 <em>t</em> 值为相对 EW 的逐行业留一刀切法统计量（<em>df</em> = 29）。下文中全部实证结果均基于修正后口径。</p>
 
-![Pool P 风险-收益前沿与行业刀切法显著性检验](/photos/经济/a-share-rebalancing-multifactor-study/fig1_strategy_frontier.svg)
+表3 揭示了两点方法论事实：一方面，忽略停牌不可交易性会使 Pool P 中 GMV 的年化收益率虚增 0.92 个百分点、实现波动率虚高 3.75 个百分点；另一方面，剔除该虚假红利后，GMV、ERC 与 IV 的净夏普比反而小幅上升，且 ERC 相对等权的刀切法 <em>t</em> 值由 2.65 升至 4.19。这说明风险权重在 A 股的超额收益并非由停牌数据缺陷驱动，相反，停牌噪声扩大了横截面离差并掩盖了其真实的降波稳健性。
 
-图2　2010 PIT 无前视龙头池（Pool P）扣费风险–收益前沿与相对等权的 Δ净夏普森林图（95% 行业刀切法置信区间）。
+### 5. 统计推断框架：行业留一刀切法与多重检验校正
 
-再看 **Pool A（2026 市值 Top-1，含现实中常见的「当代龙头」视角）**——同样是 30 个申万一级行业，其中 11 个行业发生了王座更替：
+由于同一标的池内的 300 个随机组合系从 <em>U</em> 个（27—31 个）申万一级行业代表股中抽样生成，不同组合之间共享大量重叠成分股，观测值不满足独立同分布假设。若直接套用常规配对 <em>t</em> 检验，标准误将被严重低估——例如在 Pool P 上，ERC 相对 EW 的 Δ净夏普常规配对 <em>t</em> 值高达 28.59（GMV 为 23.09），导致微小的样本噪声亦呈现高度显著。
 
-<div class="mf-table-wrap">
-  <table class="mf-table">
+为控制成分股重叠引发的截面聚类相关性，本文采用**逐行业留一刀切法（Delete-1-Industry Jackknife）**估计策略差值均值 θ̂ 的标准误：依次剔除第 <em>u</em> 个行业（<em>u</em> = 1, …, <em>U</em>）以及所有包含该行业的组合，基于剩余组合重新计算配对差值均值 θ̂<sub>(−<em>u</em>)</sub>，其刀切法标准误与检验统计量定义为：
+
+<div class="acad-eq"><span class="eq-body"><em>SE</em><sub>JK</sub>(θ̂) = [ (<em>U</em> − 1) / <em>U</em> · Σ<sub><em>u</em>=1</sub><sup><em>U</em></sup> (θ̂<sub>(−<em>u</em>)</sub> − θ̄<sub>(·)</sub>)<sup>2</sup> ]<sup>1/2</sup>，&nbsp;&nbsp;<em>t</em><sub>JK</sub> = θ̂ / <em>SE</em><sub>JK</sub>(θ̂) ~ <em>t</em>(<em>U</em> − 1)</span><span class="eq-num">(8)</span></div>
+
+其中 θ̄<sub>(·)</sub> = <em>U</em><sup>−1</sup> Σ<sub><em>u</em>=1</sub><sup><em>U</em></sup> θ̂<sub>(−<em>u</em>)</sub>，检验自由度严格收紧至 <em>df</em> = <em>U</em> − 1（Pool A 与 Pool P 仅为 29）。在此基础上，针对 6 种动态策略与 EW 的多重比较施加 Holm–Bonferroni 逐步校正（记为 <em>p</em><sub>Holm</sub>），以控制族系第一类错误率（FWER）。此外，本文辅以 Friedman 非参数区组检验（以 300 个组合为区组，<em>χ</em><sup>2</sup> 近似），检验策略、频率与回看窗口秩次差异的整体显著性。
+
+---
+
+## 三、多因素方差分解与绩效归因
+
+在比较具体调仓策略之前，有必要借助两级多因素方差分析（ANOVA）识别各设计维度在组合绩效变异中的相对重要性。第一级将单池 33,600 组观测值的总平方和（TSS）分解为组合持股数 <em>K</em>、嵌套于 <em>K</em> 内的选股差异（portfolio within <em>K</em>）以及锁定具体组合后的调仓设计总变异；第二级进一步将组内调仓设计变异拆分为权重方案、再平衡周期、回看窗口三项主效应、四项二阶交互项及高阶残差。结果汇总于表4 与图1。
+
+<p class="tbl-title">表4　两级多因素方差分解结果（%）</p>
+<div class="acad-tbl-wrap">
+  <table class="three-line">
     <thead>
       <tr>
-        <th>权重方案（Pool A）</th>
+        <th>标的池与绩效指标</th>
+        <th>选股差异</th>
+        <th>持股数 <em>K</em></th>
+        <th>调仓总计</th>
+        <th>权重方案</th>
+        <th>再平衡周期</th>
+        <th>回看窗口</th>
+        <th>二阶交互</th>
+        <th>高阶残差</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="panel-row"><td colspan="9">Panel A：总方差分解占比（第 2—4 列合计 100%）与组内调仓方差占比（第 5—9 列合计 100%）</td></tr>
+      <tr>
+        <td>Pool P · 净年化收益率</td>
+        <td>61.52</td>
+        <td>1.29</td>
+        <td>37.19</td>
+        <td>27.70</td>
+        <td>1.87</td>
+        <td>0.19</td>
+        <td>6.04</td>
+        <td>64.20</td>
+      </tr>
+      <tr>
+        <td>Pool P · 净夏普比</td>
+        <td>62.07</td>
+        <td>2.96</td>
+        <td>34.97</td>
+        <td>42.23</td>
+        <td>1.86</td>
+        <td>0.19</td>
+        <td>5.02</td>
+        <td>50.69</td>
+      </tr>
+      <tr>
+        <td>Pool P · 年化波动率</td>
+        <td>54.05</td>
+        <td>14.51</td>
+        <td>31.44</td>
+        <td>57.75</td>
+        <td>0.77</td>
+        <td>0.00</td>
+        <td>6.74</td>
+        <td>34.73</td>
+      </tr>
+      <tr>
+        <td>Pool P · 最大回撤</td>
+        <td>67.53</td>
+        <td>7.16</td>
+        <td>25.31</td>
+        <td>43.58</td>
+        <td>1.20</td>
+        <td>0.29</td>
+        <td>3.96</td>
+        <td>50.96</td>
+      </tr>
+      <tr class="mid-rule">
+        <td>Pool A · 净夏普比</td>
+        <td>60.83</td>
+        <td>9.62</td>
+        <td>29.55</td>
+        <td>34.96</td>
+        <td>2.76</td>
+        <td>0.11</td>
+        <td>5.10</td>
+        <td>57.07</td>
+      </tr>
+      <tr>
+        <td>Pool A · 年化波动率</td>
+        <td>50.21</td>
+        <td>15.70</td>
+        <td>34.09</td>
+        <td>80.76</td>
+        <td>3.58</td>
+        <td>0.03</td>
+        <td>5.06</td>
+        <td>10.56</td>
+      </tr>
+      <tr>
+        <td>P_clean · 净夏普比</td>
+        <td>59.61</td>
+        <td>6.06</td>
+        <td>34.33</td>
+        <td>40.85</td>
+        <td>2.34</td>
+        <td>0.13</td>
+        <td>5.70</td>
+        <td>50.97</td>
+      </tr>
+      <tr>
+        <td>Pool C · 净夏普比</td>
+        <td>68.57</td>
+        <td>3.56</td>
+        <td>27.87</td>
+        <td>23.24</td>
+        <td>0.76</td>
+        <td>0.57</td>
+        <td>13.07</td>
+        <td>62.37</td>
+      </tr>
+      <tr>
+        <td>C_long · 净夏普比</td>
+        <td>76.34</td>
+        <td>0.25</td>
+        <td>23.41</td>
+        <td>23.57</td>
+        <td>0.37</td>
+        <td>0.51</td>
+        <td>10.50</td>
+        <td>65.05</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p class="tbl-note"><em>注：</em>单池样本量 <em>N</em> = 33,600。二阶交互项为「策略 × 周期」「策略 × 回看」「周期 × 回看」与「<em>K</em> × 策略」四项方差贡献之和；高阶残差包含组合固定效应与策略参数的交互项（即同一策略在不同股票篮子上的异质性表现）。</p>
+
+![两级多因素方差分解与扣费年化收益四因子归因](/photos/经济/a-share-rebalancing-multifactor-study/fig4_anova_and_attribution.svg)
+
+<p style="text-align:center; font-size:0.9em; color:#666;">图1 两级多因素方差分解与扣费年化收益四因子归因（Pool P，2011—2026）</p>
+
+方差分解明确了跨行业组合构建的因子层级。首先，**资产选择仍是决定组合绩效差异的首要因素**，其解释了全样本 59.6%—76.3% 的净夏普比总方差以及 67.5%（Pool P）至 78.9%（Pool C）的最大回撤总方差。其次，**在标的篮子给定的条件下，权重配置方案构成最具支配力的调仓设计变量**，单独解释了 23.2%—42.2% 的净夏普比组内方差与 57.8%—80.8% 的年化波动率组内方差（在无下限对照池 A_no_floor 上高达 83.27%）。再次，**再平衡周期的边际解释力居次（0.37%—2.76%）**，而**回看窗口的主效应极为微弱（0.11%—0.57%）**，且普遍低于「策略 × 回看」二阶交互项（Pool P 中交互项为 0.74%，Pool C 中为 2.30%）。这一统计特征预示着不同权重方案对回看窗口的响应方向存在结构性分歧，单纯考察跨策略边际均值会掩盖真实机制。
+
+---
+
+## 四、权重配置方案的实证比较
+
+### 1. 基准检验：无前视偏差池（Pool P）与当代龙头池（Pool A）
+
+为排除「站在 2026 年反向遴选历史胜出者」引入的样本选择偏误，本文以 2010 年底历史时点池 Pool P 作为基准检验样本，并在表5 Panel B 并列报告当代龙头池 Pool A 的边际绩效（跨 4 种再平衡周期、4 档回看窗口与 300 个配对组合平均）。图2 进一步给出 Pool P 的扣费风险—收益前沿与行业刀切法 95% 置信区间森林图。
+
+<p class="tbl-title">表5　七种权重配置方案边际绩效与统计显著性检验（2011—2026）</p>
+<div class="acad-tbl-wrap">
+  <table class="three-line">
+    <thead>
+      <tr>
+        <th>策略</th>
         <th>毛年化</th>
         <th>净年化</th>
-        <th>年波动</th>
+        <th>波动率</th>
         <th>最大回撤</th>
         <th>净夏普</th>
         <th>年换手</th>
         <th>均秩</th>
-        <th>Δ年化 vs 等权 (t)</th>
-        <th>Δ夏普 vs 等权 (t / 胜率)</th>
+        <th>Δ年化 vs EW (<em>t</em><sub>JK</sub>)</th>
+        <th>Δ夏普 vs EW (<em>t</em><sub>JK</sub> / 胜率)</th>
       </tr>
     </thead>
     <tbody>
-      <tr class="hi">
-        <td>最小波动 MinVol</td>
-        <td>12.32%</td>
-        <td><strong>12.12%</strong></td>
-        <td><strong>22.77%</strong></td>
-        <td><strong>-47.4%</strong></td>
-        <td><strong>0.455</strong></td>
-        <td>59.9%</td>
-        <td><strong>2.58</strong></td>
-        <td class="mf-pos">+0.84 pp (1.07)</td>
-        <td class="mf-pos">+0.067 (1.93 / 76.7%)</td>
+      <tr class="panel-row"><td colspan="10">Panel A：Pool P — 2010 年底 PIT 无前视龙头池（<em>U</em> = 30, <em>df</em> = 29, Friedman <em>χ</em><sup>2</sup><sub>SR</sub> = 907.33, <em>p</em> = 9.76×10<sup>−193</sup>）</td></tr>
+      <tr>
+        <td>GMV</td>
+        <td>10.78%</td>
+        <td>10.58%</td>
+        <td>23.84%</td>
+        <td>−45.7%</td>
+        <td>0.372</td>
+        <td>60.5%</td>
+        <td>1.82</td>
+        <td>+2.23 pp (3.15*)</td>
+        <td>+0.116 (3.54** / 91.7%)</td>
       </tr>
-      <tr class="hi">
-        <td>风险平价 ERC</td>
+      <tr>
+        <td>ERC</td>
+        <td>9.57%</td>
+        <td>9.46%</td>
+        <td>24.33%</td>
+        <td>−47.4%</td>
+        <td>0.316</td>
+        <td>33.2%</td>
+        <td>3.06</td>
+        <td>+1.11 pp (4.19**)</td>
+        <td>+0.060 (4.36** / 96.3%)</td>
+      </tr>
+      <tr>
+        <td>IV</td>
+        <td>9.40%</td>
+        <td>9.29%</td>
+        <td>24.21%</td>
+        <td>−47.4%</td>
+        <td>0.310</td>
+        <td>33.5%</td>
+        <td>3.51</td>
+        <td>+0.94 pp (3.56**)</td>
+        <td>+0.053 (4.21** / 98.3%)</td>
+      </tr>
+      <tr>
+        <td>MD</td>
+        <td>9.66%</td>
+        <td>9.50%</td>
+        <td>25.07%</td>
+        <td>−48.0%</td>
+        <td>0.310</td>
+        <td>50.4%</td>
+        <td>3.68</td>
+        <td>+1.14 pp (2.96*)</td>
+        <td>+0.054 (2.78* / 81.0%)</td>
+      </tr>
+      <tr>
+        <td>RB</td>
+        <td>9.43%</td>
+        <td>9.21%</td>
+        <td>24.63%</td>
+        <td>−47.8%</td>
+        <td>0.299</td>
+        <td>68.3%</td>
+        <td>3.95</td>
+        <td>+0.86 pp (1.54)</td>
+        <td>+0.043 (1.92 / 77.7%)</td>
+      </tr>
+      <tr>
+        <td>EW</td>
+        <td>8.42%</td>
+        <td>8.35%</td>
+        <td>25.42%</td>
+        <td>−49.1%</td>
+        <td>0.256</td>
+        <td>19.5%</td>
+        <td>5.66</td>
+        <td>0.00（基准）</td>
+        <td>0.000（基准）</td>
+      </tr>
+      <tr>
+        <td>MSR</td>
+        <td>7.18%</td>
+        <td>6.79%</td>
+        <td>29.08%</td>
+        <td>−55.4%</td>
+        <td>0.170</td>
+        <td>119.8%</td>
+        <td>6.32</td>
+        <td>−1.56 pp (−1.52)</td>
+        <td>−0.086 (−2.28 / 20.7%)</td>
+      </tr>
+      <tr class="mid-rule">
+        <td>BH</td>
+        <td>6.62%</td>
+        <td>6.62%</td>
+        <td>25.59%</td>
+        <td>−51.8%</td>
+        <td>0.186</td>
+        <td>0.0%</td>
+        <td>—</td>
+        <td>−1.74 pp (−2.80)</td>
+        <td>−0.070 (−2.78)</td>
+      </tr>
+      <tr class="panel-row"><td colspan="10">Panel B：Pool A — 2026 年当代龙头池（<em>U</em> = 30, <em>df</em> = 29, Friedman <em>χ</em><sup>2</sup><sub>SR</sub> = 660.03, <em>p</em> = 2.60×10<sup>−139</sup>）</td></tr>
+      <tr>
+        <td>GMV</td>
+        <td>12.32%</td>
+        <td>12.12%</td>
+        <td>22.77%</td>
+        <td>−47.4%</td>
+        <td>0.455</td>
+        <td>59.9%</td>
+        <td>2.58</td>
+        <td>+0.84 pp (1.07)</td>
+        <td>+0.067 (1.93 / 76.7%)</td>
+      </tr>
+      <tr>
+        <td>ERC</td>
         <td>11.92%</td>
         <td>11.81%</td>
         <td>23.19%</td>
-        <td>-48.8%</td>
+        <td>−48.8%</td>
         <td>0.431</td>
         <td>32.8%</td>
         <td>3.01</td>
-        <td class="mf-pos">+0.52 pp (1.45)</td>
-        <td class="mf-pos">+0.042 (2.68 / 88.3%)</td>
+        <td>+0.52 pp (1.45)</td>
+        <td>+0.042 (2.68 / 88.3%)</td>
       </tr>
-      <tr class="hi">
-        <td>波动率倒数 InvVol</td>
+      <tr>
+        <td>IV</td>
         <td>11.86%</td>
         <td>11.75%</td>
         <td>23.24%</td>
-        <td>-48.9%</td>
+        <td>−48.9%</td>
         <td>0.427</td>
         <td>33.0%</td>
         <td>3.29</td>
-        <td class="mf-pos">+0.46 pp (1.36)</td>
-        <td class="mf-pos">+0.038 (2.69 / 89.0%)</td>
+        <td>+0.46 pp (1.36)</td>
+        <td>+0.038 (2.69 / 89.0%)</td>
       </tr>
       <tr>
-        <td>最大分散度 MaxDiv</td>
+        <td>MD</td>
         <td>11.92%</td>
         <td>11.76%</td>
         <td>23.41%</td>
-        <td>-49.2%</td>
+        <td>−49.2%</td>
         <td>0.425</td>
         <td>50.0%</td>
         <td>3.52</td>
-        <td class="mf-pos">+0.47 pp (1.10)</td>
-        <td class="mf-pos">+0.037 (1.84 / 75.3%)</td>
+        <td>+0.47 pp (1.10)</td>
+        <td>+0.037 (1.84 / 75.3%)</td>
       </tr>
       <tr>
-        <td>相对乖离/波动 RelBias</td>
+        <td>RB</td>
         <td>11.77%</td>
         <td>11.54%</td>
         <td>23.62%</td>
-        <td>-48.5%</td>
+        <td>−48.5%</td>
         <td>0.409</td>
         <td>68.4%</td>
         <td>4.23</td>
         <td>+0.26 pp (0.39)</td>
         <td>+0.021 (0.79 / 64.7%)</td>
       </tr>
-      <tr class="sep">
-        <td>等权再平衡 Equal</td>
+      <tr>
+        <td>EW</td>
         <td>11.35%</td>
         <td>11.29%</td>
         <td>24.25%</td>
-        <td>-50.1%</td>
+        <td>−50.1%</td>
         <td>0.388</td>
         <td>19.4%</td>
         <td>5.07</td>
-        <td class="mf-muted">对照组（0）</td>
-        <td class="mf-muted">对照组（0）</td>
+        <td>0.00（基准）</td>
+        <td>0.000（基准）</td>
       </tr>
-      <tr class="lo">
-        <td>最大夏普 MaxSharpe</td>
+      <tr>
+        <td>MSR</td>
         <td>10.31%</td>
         <td>9.91%</td>
         <td>27.67%</td>
-        <td>-55.5%</td>
+        <td>−55.5%</td>
         <td>0.290</td>
         <td>120.9%</td>
         <td>6.31</td>
-        <td class="mf-neg">-1.38 pp (-1.51)</td>
-        <td class="mf-neg">-0.098 (-3.17* / 13.0%)</td>
+        <td>−1.38 pp (−1.51)</td>
+        <td>−0.098 (−3.17* / 13.0%)</td>
       </tr>
-      <tr class="sep">
-        <td>买入持有 B&amp;H（0换手）</td>
+      <tr class="mid-rule">
+        <td>BH</td>
         <td>9.16%</td>
         <td>9.16%</td>
         <td>25.18%</td>
-        <td>-51.9%</td>
+        <td>−51.9%</td>
         <td>0.290</td>
         <td>0.0%</td>
         <td>—</td>
-        <td class="mf-neg">-2.13 pp (-4.45)</td>
-        <td class="mf-neg">-0.098 (-5.03)</td>
+        <td>−2.13 pp (−4.45)</td>
+        <td>−0.098 (−5.03)</td>
       </tr>
     </tbody>
   </table>
 </div>
-<p class="mf-tcap">表4　<strong>Pool A（2026 市值 Top-1，30 行业，33,600 次回测）</strong>边际绩效。Friedman 检验：净夏普 χ<sup>2</sup> = 660.03（p = 2.60×10<sup>-139</sup>）。注：<code>erc</code> / <code>inv_vol</code> 在 Pool A 紧上限版（<code>A_tight [5%,35%]</code>）下均通过 Holm 校正（p<sub>Holm</sub> = 0.049），<code>max_sharpe</code> 在 Pool A 主池显著负向（p<sub>Holm</sub> = 0.021）。</p>
+<p class="tbl-note"><em>注：</em>均秩为 300 个配对组合按净夏普比排序的平均名次（1 为最优，7 为最差）；胜率为该策略在 300 个配对组合中净夏普比高于 EW 的比例。*、** 分别表示经 Holm–Bonferroni 多重比较校正后 <em>p</em><sub>Holm</sub> &lt; 0.05 与 <em>p</em><sub>Holm</sub> &lt; 0.01（Pool A 中 ERC 与 IV 的未校正双尾 <em>p</em> 分别为 0.012 与 0.012，<em>p</em><sub>Holm</sub> 均为 0.058；在紧上限池 A_tight [5%, 35%] 中两者 <em>p</em><sub>Holm</sub> 均为 0.049）。BH 行括号内 <em>t</em> 值反映 EW 相对 BH 的配对显著性。</p>
 
-### 2. 第一步拆解：纯再平衡红利（Fernholz–Shay 理论验证）
+![Pool P 风险-收益前沿与行业刀切法显著性检验](/photos/经济/a-share-rebalancing-multifactor-study/fig1_strategy_frontier.svg)
 
-观察表3、表4 与图1B，**整个回测中收益/费率性价比最高的一步，甚至不是任何复杂矩阵优化，而是从「买入持有不调仓（0% 换手）」迈向「等权定期再平衡（仅 19.5% 年换手）」**！它在 Pool A 带来 **+2.13 pp/年**（t = 4.45，Δ夏普 +0.098，t = 5.03），在 Pool P 带来 **+1.74 pp/年**（t = 2.80），在 Pool B 带来 **+2.73 pp/年**（t = 5.00），在 Pool M 带来 **+2.02 pp/年**（t = 3.59），而在行业指数池 Pool C 仅带来 **+0.53 pp/年**（t = 2.21）。
+<p style="text-align:center; font-size:0.9em; color:#666;">图2 无前视偏差池（Pool P）扣费风险–收益前沿与相对等权的 Δ净夏普森林图（95% 行业刀切法置信区间）</p>
 
-为什么个股池的纯再平衡红利是行业指数池的 **3.2 ～ 5.1 倍**？随机组合理论（Fernholz &amp; Shay, 1982）给出的等权组合**理论超额增长率（Excess Growth Rate）**公式给出了精准的定量解释：
+结合表5 与图1(b) 的四因子收益归因，七种权重方案呈现出清晰的四层统计梯队：
 
-<div class="mf-formula">γ<sup>*</sup><sub>equal</sub> ≈ (1 / 2) · σ̄<sup>2</sup> · (1 − ρ̄) · (K − 1) / K</div>
+**第一梯队（点估计最优）：GMV。** 作为唯一同时利用波动率异质性与完整相关性矩阵进行方差最小化的策略，GMV 在 Pool P 与 Pool A（以及后文其余 7 个对照池）中均取得最高的净年化收益率（10.58% / 12.12%）、最高的净夏普比（0.372 / 0.455）、最低的年化波动率（23.84% / 22.77%）与最小的最大回撤（−45.7% / −47.4%）。在 Pool P 上，GMV 较 EW 年化超额 +2.23 个百分点（<em>t</em><sub>JK</sub> = 3.15, <em>p</em><sub>Holm</sub> = 0.015），Δ净夏普 +0.116（<em>t</em><sub>JK</sub> = 3.54, <em>p</em><sub>Holm</sub> = 0.005）。其结构性代价在于权重向低波防御行业集中，因此行业刀切法标准误相对较大（<em>SE</em><sub>SR</sub> = 0.0328，约为 ERC 的 2.4 倍），且年化单边换手率达 60.5%。
 
-代入各池实测的年化波动率 σ̄、平均两两相关系数 ρ̄ 以及中位持股数 <em>K</em> = 5：
+**第一梯队（统计稳健性最优）：ERC 与 IV。** 与 GMV 相比，ERC 与 IV 的权重分配更为平缓（理论波动率介于 GMV 与 EW 之间<sup>[4]</sup>），年化换手率仅约 33%（年费率拖累 0.11 个百分点，仅比 EW 多 0.05 个百分点）。在极度严格的行业聚类标准误下，二者反而取得**最高的 <em>t</em> 统计量与配对胜率**：在 Pool P 上，ERC 相对 EW 的 Δ净年化为 +1.11 个百分点（<em>t</em><sub>JK</sub> = 4.19, <em>p</em><sub>Holm</sub> = 0.001），Δ净夏普为 +0.060（<em>t</em><sub>JK</sub> = 4.36, <em>p</em><sub>Holm</sub> = 0.0009，胜率 96.3%）；IV 胜率达 98.3%（<em>t</em><sub>JK</sub> = 4.21, <em>p</em><sub>Holm</sub> = 0.001）。在剔除极端样本的 P_clean 池上，ERC 与 IV 战胜 EW 的配对胜率均达到 99.0%（<em>t</em><sub>JK</sub> = 4.57 与 4.71）。此外，ERC 在全部 9 个标的池中均小幅优于 IV（净年化高 +0.04 至 +0.17 个百分点），体现出额外惩罚组内高相关行业的边际价值。
 
-- **Pool A**（σ̄ = 35.8%, ρ̄ = 0.316）：理论连续再平衡上限 `3.51 pp/年` → 实测毛红利 **`2.19 pp/年`**
-- **Pool P**（σ̄ = 36.0%, ρ̄ = 0.318）：理论上限 `3.54 pp/年` → 实测毛红利 **`1.80 pp/年`**
-- **Pool B**（σ̄ = 37.4%, ρ̄ = 0.314）：理论上限 `3.84 pp/年` → 实测毛红利 **`2.80 pp/年`**
-- **Pool C 指数**（σ̄ = 28.4%, ρ̄ = 0.637）：理论上限 `1.17 pp/年` → 实测毛红利 **`0.57 pp/年`**
+**第二梯队（稳健中游）：MD 与 RB。** MD 在 Pool P 上亦显著优于 EW（Δ净夏普 +0.054, <em>t</em><sub>JK</sub> = 2.78, <em>p</em><sub>Holm</sub> = 0.028），但其对相关性矩阵边界的敏感度高于 ERC，年换手率升至 50.4%。RB 在 Pool P（+0.86 个百分点，<em>t</em><sub>JK</sub> = 1.54）与 Pool A（+0.26 个百分点，<em>t</em><sub>JK</sub> = 0.39）中均跑赢 EW，且显著收敛最大回撤（Pool A 较 EW 收敛 1.61 个百分点，<em>t</em><sub>JK</sub> = 2.54；Pool P 收敛 1.29 个百分点，<em>t</em><sub>JK</sub> = 2.05）；但在与纯风险策略的直接配对检验中，全窗口平均的 RB（<em>γ</em> = 1.0）略逊于 IV（Pool P 差 −0.08 个百分点，<em>t</em><sub>JK</sub> = −0.18）与 GMV（Pool P Δ净夏普 −0.073，<em>t</em><sub>JK</sub> = −2.22，<em>p</em> = 0.034）。
 
-理论比值（`3.51 / 1.17 = 3.0×`）与实测比值（`2.19 / 0.57 = 3.8×`）高度吻合！（实测低于连续再平衡理论值约 35%–50%，系离散调仓间隔以及跨行业长期漂移分化所致。）换言之，**再平衡红利不是玄学，而是高特质波动（高 σ̄）与低行业相关（低 ρ̄）共同驱动的数学几何复利效应**。
+**第三梯队（显著负向）：MSR。** 历史最大夏普组合在 Pool P 与 Pool A 中均位列末席（均秩 6.32 与 6.31）。受均值估计误差放大的影响<sup>[2]</sup>，MSR 年化换手率高达 120%，年化波动率较 EW 上升 3.41—3.66 个百分点（Pool A <em>t</em><sub>JK</sub> = 11.58），最大回撤加深 5.40—6.34 个百分点（<em>t</em><sub>JK</sub> = −4.31）。在 Pool P 上，MSR 扣除 0.39 个百分点/年费率后净夏普仅 0.170，弱于零换手的买入持有基准（0.186），与 DeMiguel 等（2009）的跨市场实证结论高度吻合<sup>[3]</sup>。
 
-### 3. 第二步拆解：七种权重方案的四层统计梯队
+### 2. 再平衡红利的 Fernholz–Shay 理论校验
 
-在等权再平衡的红利之上，全部 7 个基础宇宙（加上 2 个上下限池共 9/9）给出了极其罕见的跨池一致四层梯队：
+值得注意的是，表5 中单个决策维度上收益—换手比最高的一步，是从「等权买入持有（BH）」切换至「等权定期再平衡（EW）」。仅付出约 19.5% 的年换手率（费率拖累 0.06 个百分点/年），EW 便在四个个股池中相对 BH 增厚了 +1.74 至 +2.73 个百分点/年的净收益率；但在行业指数池 Pool C 中，该红利收窄至 +0.53 个百分点/年（C_long 为 +0.36 个百分点/年）。
 
-1. **第一梯队 A — 点估计之王：`最小波动（MinVol）`（7 池均秩 2.29 / 7）**。唯一同时利用个体波动率 σ<sub>i</sub> **和** 完整协方差结构 ρ<sub>ij</sub> 的纯风险优化器。它在 9/9 池中**全部拿下净年化 #1、净夏普 #1、年波动最低 #1、最大回撤最小 #1**。但需注意其代价：它会把较大仓位集中到银行、公用事业、煤炭、铁路/公路等低波防御资产上（故行业刀切法标准误较大：SE<sub>SR</sub> ≈ 0.033，约为 ERC 的 2.4 倍），且年化换手约 **60%**。
-2. **第一梯队 B — 统计稳健度之王：`风险平价（ERC，均秩 3.10）` 与 `波动率倒数（InvVol，均秩 3.43）`**。两者不走极端权重，在 300 组随机篮子中表现出**碾压级的稳定性**：在 Pool P 上，ERC 相对等权的净夏普增量 `t = 4.36`（p<sub>Holm</sub> = 0.0009，**配对胜率 96.3%**），InvVol 胜率高达 **98.3%**；在剔除盐湖股份与分众传媒的纯净池 `P_clean` 上，**ERC 与 InvVol 击败等权的胜率同时达到惊人的 99.0%（t = 4.57 / 4.71，p<sub>Holm</sub> = 0.0005 / 0.0004）**，而年化单边换手仅 **33%**（只比等权高约 13.5 pp，年费率拖累仅多 0.05 pp！）。ERC 相对 InvVol 在 9/9 池中均微幅胜出（+0.04 ～ +0.17 pp/年），因为 ERC 额外惩罚了「组内彼此高相关」的同质行业。
-3. **第二梯队 — 稳居中游：`最大分散度（MaxDiv，均秩 3.66）` 与 `相对乖离/波动（RelBias，均秩 4.15）`**。`MaxDiv` 同样在 9/9 池击败等权，但在高相关或估计噪声下权重容易向低相关小众行业倾斜，换手（~50%）与波动均高于 ERC。`RelBias` 在 9/9 池净夏普均高于等权、8/9 池净年化高于等权（仅 Pool M 持平 -0.06 pp），且在 Pool A / P 上将最大回撤额外收敛了 **1.3–1.6 pp**（t = 2.05 / 2.54）；但在直接配对 PK 中，全窗口平均的 `RelBias (γ = 1.0)` 均略逊于 `InvVol`（Pool P 差 -0.08 pp，Pool A 差 -0.20 pp）与 `MinVol`（Pool P Δ夏普 -0.073，t = -2.22，p = 0.034）。原因见下文消融实验！
-4. **第三梯队 — 明确统计输家：`历史最大夏普（MaxSharpe，均秩 6.12 / 7）`**。在 **9/9 池全部垫底**，年化换手高达 **120%–128%**（无下限时更飙升至 **153.2%**），年波动比等权高出 **+3.1 ～ +3.7 pp**（t 高达 11.58），最大回撤加深 **-5.4 ～ -6.3 pp**（t = -4.31），甚至在 Pool P 上扣费净夏普 **0.170** 低于躺平不动的买入持有 **0.186**！这正是 Michaud（1989）经典命题的 A 股教科书级验证：均值–方差切点组合是**「估计误差放大器（Error Maximizer）」**——二阶矩（协方差 Σ）在金融市场中具有高度持续性，而一阶矩（用过去 3–24 个月涨跌幅外推未来期望收益 μ）在 A 股几乎全是噪音与反转陷阱，经 Σ<sup>-1</sup>μ 放大后，组合会反复把仓位重押在刚刚暴涨完的高波板块顶部。
+根据 Fernholz 与 Shay（1982）的随机组合理论<sup>[1]</sup>，在资产波动率同质且连续再平衡的近似条件下，<em>K</em> 资产等权组合相对买入持有的**理论超额增长率**（excess growth rate）可表示为：
 
-### 4. 坦诚剖析：「相对乖离率/波动（RelBias）」消融实验
+<div class="acad-eq"><span class="eq-body"><em>γ</em><sup>*</sup><sub>EW</sub> ≈ (1 / 2) · <em>σ̄</em><sup>2</sup> · (1 − <em>ρ̄</em>) · (<em>K</em> − 1) / <em>K</em></span><span class="eq-num">(9)</span></div>
 
-`rel_bias` 是本站工作台的特色方案：`w<sub>i</sub> ∝ (1 / σ<sub>i</sub>) · exp(−γ · ΔB<sub>i</sub> / σ<sub>i</sub>)`。它把两个机制打包在一起：**① `1/σ` 低波底仓**，以及 **② `exp(−γ · ΔB / σ)` 逆向乖离偏离**。究竟是谁贡献了超额收益？我们在季度再平衡、120 日回看下做了完整控制变量消融（Pool A 与 Pool P 同步验证）：
+将表1 中各标的池实测的平均年化波动率 <em>σ̄</em>、平均两两相关系数 <em>ρ̄</em> 及中位持股数 <em>K</em> = 5 代入式 (9)，与实测毛/净再平衡红利对照如下（表6）：
 
-<div class="mf-table-wrap">
-  <table class="mf-table compact">
+<p class="tbl-title">表6　等权定期再平衡红利的 Fernholz–Shay 理论值与实测值对照（<em>K</em> = 5，pp/年）</p>
+<div class="acad-tbl-wrap">
+  <table class="three-line narrow">
     <thead>
       <tr>
-        <th>变体设定（季度 · 120 日）</th>
-        <th>Pool A 净年化</th>
-        <th>Pool A 净夏普</th>
-        <th>Pool A 换手</th>
-        <th>Pool P 净年化</th>
-        <th>Pool P 净夏普</th>
-        <th>Pool P 回撤</th>
-        <th>Pool P 换手</th>
+        <th>标的池</th>
+        <th>均值波动 <em>σ̄</em></th>
+        <th>均相关系数 <em>ρ̄</em></th>
+        <th>理论上限 <em>γ</em><sup>*</sup><sub>EW</sub></th>
+        <th>实测毛红利</th>
+        <th>实测净红利</th>
+        <th>实现比例（毛/理）</th>
+        <th>刀切 <em>t</em><sub>JK</sub>（净）</th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td>纯逆向乖离（剥离 1/σ，γ=1.0）</td>
+        <td>Pool A</td>
+        <td>35.8%</td>
+        <td>0.316</td>
+        <td>3.51</td>
+        <td>2.19</td>
+        <td>2.13</td>
+        <td>62.4%</td>
+        <td>4.45</td>
+      </tr>
+      <tr>
+        <td>Pool P</td>
+        <td>36.0%</td>
+        <td>0.318</td>
+        <td>3.54</td>
+        <td>1.80</td>
+        <td>1.74</td>
+        <td>50.8%</td>
+        <td>2.80</td>
+      </tr>
+      <tr>
+        <td>Pool B</td>
+        <td>37.4%</td>
+        <td>0.314</td>
+        <td>3.84</td>
+        <td>2.80</td>
+        <td>2.73</td>
+        <td>72.9%</td>
+        <td>5.00</td>
+      </tr>
+      <tr>
+        <td>Pool M</td>
+        <td>40.2%</td>
+        <td>0.312</td>
+        <td>4.45</td>
+        <td>2.09</td>
+        <td>2.02</td>
+        <td>47.0%</td>
+        <td>3.59</td>
+      </tr>
+      <tr class="mid-rule">
+        <td>Pool C（指数）</td>
+        <td>28.4%</td>
+        <td>0.637</td>
+        <td>1.17</td>
+        <td>0.57</td>
+        <td>0.53</td>
+        <td>48.7%</td>
+        <td>2.21</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p class="tbl-note"><em>注：</em>实测毛（净）红利为 EW 相对 BH 的毛（净）年化收益率配对均值差（表5 中四舍五入可能造成 0.01 pp 尾差）。实测实现比例集中于 47%—73%，低于连续再平衡理论上限的原因在于离散调仓间隔及成分股长期均值收益漂移分化。</p>
+
+理论与经验在跨宇宙尺度上高度一致：Pool A 与 Pool C 的理论红利之比为 3.00 倍（3.51 / 1.17），实测毛红利之比为 3.84 倍（2.19 / 0.57）。这表明定期再平衡红利本质上源于**高个体方差与低横截面相关性共同驱动的几何复利分散收益**，而非特定样本的偶然现象。
+
+### 3. 相对乖离率/波动率倾斜策略（RB）的机制消融
+
+由式 (6) 可知，RB 策略同时复合了「1/<em>σ</em> 波动率倒数底仓」与「exp(−<em>γ</em> · Δ<em>B</em>/<em>σ</em>) 相对乖离倾斜」两个子模块。为剥离二者各自的边际贡献，表7 固定季度再平衡与 <em>L</em> = 120 交易日，在 Pool A 与 Pool P 上开展控制变量消融实验，并同步考察倾斜方向反转为顺势动量（+<em>γ</em>）后的表现。
+
+<p class="tbl-title">表7　RB 策略子模块与倾斜强度消融检验（季度再平衡，<em>L</em> = 120）</p>
+<div class="acad-tbl-wrap">
+  <table class="three-line">
+    <thead>
+      <tr>
+        <th>模型设定</th>
+        <th>A 净年化</th>
+        <th>A 净夏普</th>
+        <th>A 换手率</th>
+        <th>P 毛年化</th>
+        <th>P 净年化</th>
+        <th>P 净夏普</th>
+        <th>P 最大回撤</th>
+        <th>P 换手率</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>纯逆向乖离（无 1/<em>σ</em> 底仓，<em>γ</em> = 1.0）</td>
         <td>10.98%</td>
         <td>0.379</td>
         <td>68.0%</td>
+        <td>8.58%</td>
         <td>8.36%</td>
         <td>0.260</td>
-        <td>-48.26%</td>
+        <td>−48.26%</td>
         <td>67.7%</td>
       </tr>
       <tr>
-        <td>逆向相对乖离/波动（γ=2.2 极激进）</td>
+        <td>逆向 RB（<em>γ</em> = 2.2）</td>
         <td>11.07%</td>
         <td>0.385</td>
         <td>109.3%</td>
+        <td>9.36%</td>
         <td>9.00%</td>
         <td>0.289</td>
-        <td>-47.37%</td>
+        <td>−47.37%</td>
         <td>110.3%</td>
       </tr>
       <tr>
-        <td>逆向相对乖离/波动（γ=1.6 激进）</td>
+        <td>逆向 RB（<em>γ</em> = 1.6）</td>
         <td>11.29%</td>
         <td>0.400</td>
         <td>95.2%</td>
+        <td>9.55%</td>
         <td>9.24%</td>
         <td>0.303</td>
-        <td>-46.81%</td>
+        <td>−46.81%</td>
         <td>95.9%</td>
       </tr>
       <tr>
-        <td>逆向相对乖离/波动（γ=1.0 标准）</td>
+        <td>逆向 RB（<em>γ</em> = 1.0，默认）</td>
         <td>11.52%</td>
         <td>0.416</td>
         <td>76.1%</td>
+        <td>9.73%</td>
         <td>9.48%</td>
         <td>0.317</td>
-        <td>-46.48%</td>
+        <td>−46.48%</td>
         <td>76.8%</td>
       </tr>
       <tr>
-        <td>逆向相对乖离/波动（γ=0.5 温和）</td>
+        <td>逆向 RB（<em>γ</em> = 0.5）</td>
         <td>11.72%</td>
         <td>0.429</td>
         <td>57.0%</td>
+        <td>9.85%</td>
         <td>9.66%</td>
         <td>0.327</td>
-        <td><strong>-46.47%</strong></td>
+        <td>−46.47%</td>
         <td>57.8%</td>
       </tr>
-      <tr class="hi">
-        <td>纯波动率倒数（γ=0，无乖离倾斜）</td>
+      <tr class="mid-rule">
+        <td>纯波动率倒数 IV（<em>γ</em> = 0）</td>
         <td>11.90%</td>
-        <td><strong>0.437</strong></td>
+        <td>0.437</td>
         <td>37.8%</td>
+        <td>9.92%</td>
         <td>9.79%</td>
-        <td><strong>0.332</strong></td>
-        <td>-46.78%</td>
+        <td>0.332</td>
+        <td>−46.78%</td>
         <td>39.1%</td>
       </tr>
-      <tr class="hi">
-        <td>顺势相对乖离/波动（动量 γ=0.5）</td>
-        <td><strong>11.97%</strong></td>
+      <tr>
+        <td>顺势 RB（动量，<em>γ</em> = 0.5）</td>
+        <td>11.97%</td>
         <td>0.435</td>
-        <td><strong>30.9%</strong></td>
-        <td><strong>9.80%</strong></td>
+        <td>30.9%</td>
+        <td>9.90%</td>
+        <td>9.80%</td>
         <td>0.328</td>
-        <td>-47.39%</td>
-        <td><strong>31.6%</strong></td>
+        <td>−47.39%</td>
+        <td>31.6%</td>
       </tr>
       <tr>
-        <td>顺势相对乖离/波动（动量 γ=1.0）</td>
+        <td>顺势 RB（动量，<em>γ</em> = 1.0）</td>
         <td>11.85%</td>
         <td>0.419</td>
         <td>42.7%</td>
+        <td>9.79%</td>
         <td>9.65%</td>
         <td>0.314</td>
-        <td>-48.31%</td>
+        <td>−48.31%</td>
         <td>42.1%</td>
       </tr>
-      <tr class="sep">
-        <td>等权季度再平衡（对照）</td>
+      <tr class="mid-rule">
+        <td>等权季调 EW（对照）</td>
         <td>11.29%</td>
         <td>0.390</td>
         <td>19.7%</td>
+        <td>8.44%</td>
         <td>8.38%</td>
         <td>0.259</td>
-        <td>-48.64%</td>
+        <td>−48.64%</td>
         <td>20.0%</td>
       </tr>
     </tbody>
   </table>
 </div>
-<p class="mf-tcap">表5　「相对乖离率/波动」控制变量消融实验（Pool A 与 Pool P，固定季度再平衡、120 日回看，单边费率 15 bps）。</p>
+<p class="tbl-note"><em>注：</em>A、P 列分别对应 Pool A 与 Pool P 在 300 个配对组合上的均值。</p>
 
-结果非常坦诚，没有任何粉饰余地：
-
-- **一旦剥离 `1/σ` 底仓**，120 日纯逆向乖离在 Pool A 上掉回 **10.98%（弱于等权 11.29%）**，在 Pool P 上掉回 **8.36%（持平等权 8.38%）**，换手却高出 3.4 倍（68% vs 20%）。可见在全行业宽池上，`rel_bias (γ=1.0)` 跑赢等权的 **90% 以上功劳其实来自 `1/σ` 底仓**。
-- **在 120 日季度口径下，逆向强度 γ 越大，净收益与夏普单调下滑**：`γ` 从 `0` 提到 `2.2`，Pool P 净年化从 `9.79%` 降至 `9.00%`，换手从 `39.1%` 暴涨至 `110.3%`（连毛收益都从 `9.92%` 降至 `9.36%`，说明不只是手续费拖累，更是**逆基本面长期趋势接飞刀**）。
-- **两个令人意外的优化方向**：① 若坚持用逆向乖离，**把回看窗口缩到 40–60 日、把强度降到温和 `γ = 0.5`**，可以在几乎不牺牲 `1/σ` 夏普的前提下把最大回撤再压低约 `0.3–0.5 pp`；② 若保留 120 日窗口，把方向改为**温和顺势（动量 `γ = 0.5`）**叠加 `1/σ` 底仓，反而取得最高净年化（Pool A `11.97%`、Pool P `9.80%`）且**换手率比纯 `1/σ` 更低**（`30.9%` vs `37.8%`）——因为上涨资产自然漂移变重，顺势倾斜顺应了价格漂移而不必逆势频繁割赢家！
-- **如何解释它此前在精选 5–6 只白马股上表现很好？** 当投资者凭基本面深度研究**提前排除了长期基本面下滑的行业输家**（例如全池都是高 ROE 现金牛、没有万科/中铝式的长期戴维斯双杀），跨股价格偏离更接近平稳均值回归过程，逆向乖离就会有效得多；但一旦放进**随机抽取的 30 行业大池**（赢家与衰落龙头共存），过强、过长周期的机械逆向就会演变成「不断卖出茅台/紫金，补仓地产/钢铁」。
+消融结果给出三点清晰的机制判别。第一，剔除 1/<em>σ</em> 底仓后，120 日纯逆向乖离在 Pool A 上的净年化收益降至 10.98%（弱于 EW 的 11.29%），在 Pool P 上降至 8.36%（与 EW 的 8.38% 基本持平），而换手率高出 3.4 倍；可见在全行业宽池上，默认 RB 策略相对 EW 的超额绝大部分由 1/<em>σ</em> 风险权重底仓贡献。第二，在 <em>L</em> = 120 交易日下，随着逆向强度 <em>γ</em> 由 0 递升至 2.2，两个池子的毛收益率、净收益率与净夏普比均单调下降，表明绩效衰减并非单纯源于换手摩擦，而是反映了在长期盈利分化的宽行业池中过度逆势加仓下行标的的「价值陷阱」成本。第三，若维持 120 日窗口而采用温和逆向（<em>γ</em> = 0.5），最大回撤可较 IV 进一步收敛 0.31—0.46 个百分点；若改为温和顺势倾斜（动量 <em>γ</em> = 0.5）叠加 1/<em>σ</em> 底仓，则在取得最高净年化收益（Pool A 11.97%、Pool P 9.80%）的同时，因顺应持仓自然漂移而将年化换手率降至 30.9%—31.6%。需要指出的是，RB 在人工精选的少数高 ROE 绩优股篮子中往往表现更优，其前提是事前基本面筛选排除了永久性衰退标的，使相对价格偏离更接近平稳均值回归过程；在未经过滤的 30 行业池中，该前提并不成立。
 
 ---
 
-## 四、均线/波动回看窗口与再平衡周期的最优解
+## 五、回看窗口、再平衡周期与组合规模的交互检验
 
-### 1. 为什么「120 日最好」只对了一半？——关键的 `策略 × 回看` 交互
+### 1. 回看窗口主效应与「策略 × 回看」交互结构
 
-先把 6 个动态策略取平均看大盘边际（`60 / 120 / 250 / 500d`）：在全部 **5 个一线龙头股池**（`Pool A`、`Pool P`、`P_clean`、`A_tight`、`A_no_floor`）中，**120 交易日确实全部排名第一**（例如 `Pool A`：`120d 11.56% / 0.410` &gt; `250d 11.53% / 0.408` &gt; `500d 11.42% / 0.403` ≈ `60d 11.41% / 0.403`；`Pool P`：`120d 9.28% / 0.302` &gt; `60d 9.17% / 0.297` &gt; `250d 9.13% / 0.296` &gt; `500d 8.98% / 0.289`）。在 `A_tight` 与 `A_no_floor` 上，120 日显著优于 60 日（`p = 0.025 / 0.029`）。
+从 6 种动态策略的边际均值看，在全部 5 个一线行业龙头股池（Pool A、Pool P、P_clean、A_tight 与 A_no_floor）上，**<em>L</em> = 120 交易日均位列净收益率与净夏普比第一**（如 Pool A：120d 为 11.56%/0.410，250d 为 11.53%/0.408，500d 为 11.42%/0.403，60d 为 11.41%/0.403；在 A_tight 与 A_no_floor 上，120d 显著优于 60d，双尾 <em>p</em> = 0.025 与 0.029）。然而，在波动率更高的成熟同行池 Pool M 及行业指数池 Pool C、C_long 上，方向完全逆转：**<em>L</em> = 500 交易日单调最优**（Pool C：500d 较 120d 高 +0.25 个百分点，<em>t</em><sub>JK</sub> = 2.32, <em>p</em> = 0.027；C_long：500d 较 120d 高 +0.20 个百分点，<em>t</em><sub>JK</sub> = 2.25, <em>p</em> = 0.032）。进一步将结果按「策略 × 回看窗口」展开（表8），并绘出固定统一起跑线与季度再平衡的 9 档精细曲线（图3），可以完整识别其内在交互机理。
 
-然而，**一旦切换到 `Pool M`（成熟 #3–#4 同行）和 `Pool C / C_long`（申万一级行业指数），方向彻底翻转——500 日单调第一！** 在 `Pool C` 上：`500d 5.29% (0.143)` &gt; `250d 5.18% (0.139)` &gt; `120d 5.04% (0.134)` &gt; `60d 4.95% (0.131)`，`500d` 显著战胜 `120d`（`+0.25 pp, t = 2.32, p = 0.027`）与 `60d`（`+0.33 pp, t = 2.51`）；`C_long`（2007–2026）完全复现（`500d vs 120d: +0.20 pp, t = 2.25, p = 0.032`）。
-
-把每个策略拆开来看 **`策略 × 回看窗口`** 交互矩阵，所有谜团瞬间豁然开朗：
-
-<div class="mf-table-wrap">
-  <table class="mf-table">
+<p class="tbl-title">表8　「策略 × 回看窗口」交互绩效（净年化收益率 / 净夏普比）</p>
+<div class="acad-tbl-wrap">
+  <table class="three-line">
     <thead>
       <tr>
-        <th>池 / 策略（净年化 / 净夏普）</th>
-        <th>60 日（季线）</th>
-        <th>120 日（半年线）</th>
-        <th>250 日（年线）</th>
-        <th>500 日（两年线）</th>
-        <th>窗口形态</th>
-        <th>120d vs 500d 刀切 t（夏普）</th>
+        <th>标的池与策略</th>
+        <th><em>L</em> = 60 日</th>
+        <th><em>L</em> = 120 日</th>
+        <th><em>L</em> = 250 日</th>
+        <th><em>L</em> = 500 日</th>
+        <th class="tc">响应形态</th>
+        <th>120d vs 500d <em>t</em><sub>JK</sub>（夏普）</th>
       </tr>
     </thead>
     <tbody>
+      <tr class="panel-row"><td colspan="7">Panel A：Pool P（2010 年底 PIT 龙头池）</td></tr>
       <tr>
-        <td>Pool P · 最小波动 MinVol</td>
+        <td>GMV</td>
         <td>10.52% / 0.365</td>
-        <td class="mf-pos"><strong>10.86% / 0.383</strong></td>
+        <td><strong>10.86% / 0.383</strong></td>
         <td>10.58% / 0.374</td>
         <td>10.36% / 0.366</td>
-        <td>倒 U（峰 120d）</td>
-        <td>+1.10（年化 +0.51 pp）</td>
+        <td class="tc">倒 U 型</td>
+        <td>+1.10 (<em>p</em> = 0.281)</td>
       </tr>
       <tr>
-        <td>Pool P · 风险平价 ERC</td>
+        <td>ERC</td>
         <td>9.60% / 0.322</td>
-        <td class="mf-pos"><strong>9.63% / 0.323</strong></td>
+        <td><strong>9.63% / 0.323</strong></td>
         <td>9.41% / 0.314</td>
         <td>9.22% / 0.305</td>
-        <td>倒 U（峰 120d）</td>
-        <td class="mf-pos"><strong>+2.60*</strong>（p = 0.015，胜率 84%）</td>
+        <td class="tc">倒 U 型</td>
+        <td>+2.60* (<em>p</em> = 0.015)</td>
       </tr>
       <tr>
-        <td>Pool P · 波动率倒数 InvVol</td>
+        <td>IV</td>
         <td>9.41% / 0.315</td>
-        <td class="mf-pos"><strong>9.43% / 0.316</strong></td>
+        <td><strong>9.43% / 0.316</strong></td>
         <td>9.25% / 0.308</td>
         <td>9.08% / 0.299</td>
-        <td>倒 U（峰 120d）</td>
-        <td class="mf-pos"><strong>+2.31*</strong>（p = 0.028，胜率 83%）</td>
+        <td class="tc">倒 U 型</td>
+        <td>+2.31* (<em>p</em> = 0.028)</td>
       </tr>
       <tr>
-        <td>Pool P · 最大分散度 MaxDiv</td>
+        <td>MD</td>
         <td>9.40% / 0.303</td>
-        <td class="mf-pos"><strong>9.64% / 0.316</strong></td>
+        <td><strong>9.64% / 0.316</strong></td>
         <td>9.51% / 0.311</td>
         <td>9.42% / 0.308</td>
-        <td>倒 U（峰 120d）</td>
-        <td>+1.06（120 vs 60d p=0.046*）</td>
+        <td class="tc">倒 U 型</td>
+        <td>+1.06 (<em>p</em> = 0.298)</td>
       </tr>
       <tr>
-        <td>Pool P · 相对乖离 RelBias</td>
-        <td class="mf-pos"><strong>9.61% / 0.319</strong></td>
+        <td>RB</td>
+        <td><strong>9.61% / 0.319</strong></td>
         <td>9.37% / 0.309</td>
         <td>9.07% / 0.293</td>
         <td>8.78% / 0.275</td>
-        <td><strong>单调递减（短窗优）</strong></td>
-        <td>+1.89（60 vs 500d +0.83 pp）</td>
+        <td class="tc">单调递减</td>
+        <td>+1.89 (<em>p</em> = 0.069)</td>
       </tr>
       <tr>
-        <td>Pool P · 最大夏普 MaxSharpe</td>
+        <td>MSR</td>
         <td>6.47% / 0.159</td>
         <td>6.72% / 0.165</td>
         <td>6.94% / 0.175</td>
-        <td class="mf-pos"><strong>7.04% / 0.182</strong></td>
-        <td><strong>单调递增（少亏）</strong></td>
-        <td>-0.58（换手 164%→77%）</td>
+        <td><strong>7.04% / 0.182</strong></td>
+        <td class="tc">单调递增</td>
+        <td>−0.58 (<em>p</em> = 0.568)</td>
       </tr>
-      <tr class="sep">
-        <td>Pool A · 最小波动 MinVol</td>
+      <tr class="panel-row"><td colspan="7">Panel B：Pool A（2026 年当代龙头池，代表策略）</td></tr>
+      <tr>
+        <td>GMV</td>
         <td>12.06% / 0.447</td>
-        <td class="mf-pos"><strong>12.33% / 0.464</strong></td>
+        <td><strong>12.33% / 0.464</strong></td>
         <td>12.12% / 0.457</td>
         <td>11.97% / 0.451</td>
-        <td>倒 U（峰 120d）</td>
-        <td>+0.79（年化 +0.36 pp）</td>
+        <td class="tc">倒 U 型</td>
+        <td>+0.79 (<em>p</em> = 0.433)</td>
       </tr>
       <tr>
-        <td>Pool A · 相对乖离 RelBias</td>
-        <td class="mf-pos"><strong>11.78% / 0.424</strong></td>
+        <td>ERC</td>
+        <td>11.81% / 0.431</td>
+        <td><strong>11.90% / 0.435</strong></td>
+        <td>11.80% / 0.430</td>
+        <td>11.71% / 0.425</td>
+        <td class="tc">倒 U 型</td>
+        <td>+1.25 (<em>p</em> = 0.222)</td>
+      </tr>
+      <tr>
+        <td>RB</td>
+        <td><strong>11.78% / 0.424</strong></td>
         <td>11.65% / 0.417</td>
         <td>11.43% / 0.402</td>
         <td>11.31% / 0.393</td>
-        <td><strong>单调递减（短窗优）</strong></td>
-        <td>+1.29（60 vs 500d +0.47 pp）</td>
+        <td class="tc">单调递减</td>
+        <td>+1.29 (<em>p</em> = 0.206)</td>
       </tr>
-      <tr class="sep">
-        <td>Pool C 指数 · 最小波动 MinVol</td>
+      <tr class="panel-row"><td colspan="7">Panel C：Pool C（申万一级行业指数池，<em>ρ̄</em> = 0.637）</td></tr>
+      <tr>
+        <td>GMV</td>
         <td>5.36% / 0.158</td>
         <td>5.56% / 0.167</td>
         <td>5.83% / 0.178</td>
-        <td class="mf-pos"><strong>6.18% / 0.193</strong></td>
-        <td><strong>单调递增（长窗优）</strong></td>
-        <td>500d 较 60d +0.82 pp</td>
+        <td><strong>6.18% / 0.193</strong></td>
+        <td class="tc">单调递增</td>
+        <td>长窗优势 +0.82 pp</td>
       </tr>
       <tr>
-        <td>Pool C 指数 · 风险平价 ERC</td>
+        <td>ERC</td>
         <td>5.25% / 0.143</td>
         <td>5.26% / 0.143</td>
-        <td>5.27% / 0.143</td>
-        <td>5.27% / 0.143</td>
-        <td><strong>完全平坦（差 0.02 pp）</strong></td>
-        <td>对窗口完全钝感</td>
+        <td><strong>5.27% / 0.143</strong></td>
+        <td><strong>5.27% / 0.143</strong></td>
+        <td class="tc">完全平坦</td>
+        <td>全窗极差仅 0.02 pp</td>
       </tr>
       <tr>
-        <td>Pool C 指数 · 相对乖离 RelBias</td>
-        <td class="mf-pos"><strong>5.27% / 0.141</strong></td>
+        <td>RB</td>
+        <td><strong>5.27% / 0.141</strong></td>
         <td>5.09% / 0.133</td>
         <td>4.84% / 0.122</td>
         <td>4.94% / 0.125</td>
-        <td><strong>短窗 60d 胜出</strong></td>
-        <td>7/7 基础池一致短窗优</td>
+        <td class="tc">短窗占优</td>
+        <td>7/7 基础池一致</td>
+      </tr>
+      <tr>
+        <td>MSR</td>
+        <td>3.47% / 0.060</td>
+        <td>3.84% / 0.073</td>
+        <td>4.51% / 0.099</td>
+        <td><strong>4.66% / 0.105</strong></td>
+        <td class="tc">单调递增</td>
+        <td>换手大幅收敛</td>
       </tr>
     </tbody>
   </table>
 </div>
-<p class="mf-tcap">表6　<code>策略 × 回看窗口</code> 交互绩效表（跨 4 种再平衡周期 × 300 组合均值）。注：在纯净池 <code>P_clean</code> 中，ERC 的 120d 同样显著优于 250d（p = 0.034）与 500d（t = 2.56, p = 0.016）。</p>
+<p class="tbl-note"><em>注：</em>加粗数值表示同行最优回看窗口。* 表示未校正双尾行业刀切法 <em>p</em> &lt; 0.05。在纯净池 P_clean 上，ERC 的 120d 亦显著优于 250d（<em>t</em><sub>JK</sub> = 2.23, <em>p</em> = 0.034）与 500d（<em>t</em><sub>JK</sub> = 2.56, <em>p</em> = 0.016）；Pool P 中 MD 的 120d 显著优于 60d（<em>t</em><sub>JK</sub> = 2.09, <em>p</em> = 0.046）。</p>
 
-为了排除只看 4 个离散刻度可能遗漏的极值，我们固定季度再平衡与 2011-01-04 统一起跑线，在 `Pool A`、`Pool P`、`Pool C` 上扫描了 **20 / 40 / 60 / 90 / 120 / 180 / 250 / 360 / 500 日**共 9 档精细曲线：
+![9 档精细回看窗口净夏普曲线](/photos/经济/a-share-rebalancing-multifactor-study/fig3_lookback_curve.svg)
 
-![9 档精细回看窗口曲线（20–500 交易日）](/photos/经济/a-share-rebalancing-multifactor-study/fig3_lookback_curve.svg)
+<p style="text-align:center; font-size:0.9em; color:#666;">图3 9 档精细回看窗口（20—500 交易日）的扣费年化夏普比曲线（季度再平衡，阴影区示风险权重高原）</p>
 
-图3　9 档精细回看窗口曲线（20–500 交易日，固定季度再平衡与统一起跑线 2011-01-04）。
+上述结果揭示了支配回看窗口选择的三重统计机制。第一，对于**一线龙头股上的纯风险配置策略（GMV、ERC、IV、MD）**，20—40 日短窗易受季报与短期情绪冲击，推高换手率（GMV 在 60d 年换手 93%，120d 降至 67%）；而 500 日长窗（EWMA 半衰期 167 日）滞后过深，难以及时响应 A 股 6—12 个月尺度的波动率状态切换。**<em>L</em> = 120 交易日（EWMA 半衰期 40 日）在噪声过滤与体制追踪之间达成均衡**，并在 90—180 日区间形成平滑高原。需要区分的是，若仅以风险最小化而非夏普比最大化为目标，GMV 的实现最大回撤在 60d 至 500d 之间仍呈微弱单调收敛（Pool P 由 −47.07% 收敛至 −44.71%，年换手由 93.0% 降至 33.7%）。
 
-图3 揭示了三条极具美感的统计规律：
+第二，对于**逆向 RB 策略**，**短窗口（40—60 交易日）在全部 7 个基础标的池中呈 7/7 一致占优**（9 档精细扫描的峰值在 Pool A、Pool P 与 Pool C 上均位于 40 交易日，夏普比分别为 0.434、0.329 与 0.145）。其经济学含义在于，A 股由主题轮动与拥挤交易引发的过度反应，均值回归半衰期集中于 1—3 个月；当均线拉长至 1—2 年（250—500 日）时，相对乖离率所测度的已不再是短期超买超卖，而是跨年度产业景气与基本面分化。
 
-1. **三股相反的经济学力量决定了不同策略的最优窗口**：
-   - **一线龙头风险权重（MinVol / ERC / InvVol / MaxDiv）→ `120 日`（90–180 日宽高原）**：20–40 日短窗被财报季与情绪尖峰扰动，换手过高（MinVol 60d 年换手 93% vs 120d 67%）；500 日长窗（半衰期 167 日）又反应过慢，在 A 股典型的 6–12 个月行情加速期里，未能及时识别出正在「赶顶放波」的标的。**120 交易日（EWMA 半衰期 40 日，约两个月）**恰好卡在「过滤短期噪声」与「捕捉 A 股中期波动率体制切换」的黄金平衡点上——这也从大样本上独立解释了为何在工作台里「最小波动 + 120 日」屡屡拔得头筹。（不过若你的唯一目标是压低回撤与换手而非极致夏普，`min_vol` 的最大回撤从 60d 到 500d 仍在缓慢收敛：Pool P 从 `-47.1%` 降至 `-44.7%`，年换手从 `93%` 腰斩至 `34%`，故 `250d` 是更省心的备选。）
-   - **逆向 `rel_bias` → `40–60 日`（7/7 池铁律！）**：无论是 2026 龙头、2010 PIT 龙头、Top-2、#3–#4 同行，还是 2007/2011 申万一级行业指数，**`rel_bias` 在全部 7 个基础池都是 `60d` 胜过 `120d / 250d / 500d`**！9 档精细曲线进一步把峰值锁定在 **`40 日`**（Pool A 净夏普 0.434 / 年化 11.88%；Pool P 0.329 / 9.75%；Pool C 0.145 / 5.33%）。原因直指行为金融学：A 股由主题轮动与拥挤交易驱动的过度反应，均值回归半衰期在 **1–3 个月（40–60 个交易日）**；一旦拉长至 1–2 年（250–500 日），相对均线乖离率测量的不再是「超买超卖」，而是**产业景气周期与盈利剪刀差**，此时逆向等于螳臂当车。
-   - **`max_sharpe` → `250–500 日`**：历史收益均值信噪比极低，短窗 60d 等于高频追涨杀跌（年换手 **165%**），拉长窗口只能「减轻失血」，无法扭转其跑输等权的命运。
-2. **为什么行业指数（Pool C）与二三线个股（Pool M）上的 `MinVol` 反而越长越好（500d 夺冠）？** 矩阵条件数决定一切。行业指数平均两两相关系数高达 **0.637**（个股仅 **0.316**），协方差矩阵 <strong>Σ</strong> 的最小特征值被高度压缩；二三线个股（Pool M）平均波动高达 **40.2%**、特质噪音极大。根据随机矩阵理论（Marchenko–Pastur 定律），对高相关或高噪声的短窗样本协方差直接求逆 <strong>Σ</strong><sup>-1</sup>，估计误差会剧烈放大，因此**必须拉长至 250–500 日**换取更稳定的相关性结构。作为反证，**不求逆矩阵的 `ERC` 在 Pool C 上横跨 60d 到 500d（窗口放大 8.3 倍），净年化分别是 `5.25% / 5.26% / 5.27% / 5.27%`，稳如磐石！**
-3. **谨防过度拟合「精确天数」**：在 `120d` 与 `250d` 之间，一线龙头池大多数差异仅 **0.04–0.21 pp/年**（刀切法 p &gt; 0.25）。真正有意义的是选对**窗口量级区间**（风险权重选 120–250d、逆向乖离选 40–60d、行业指数 MinVol 选 250–500d），而非纠结 118 日还是 126 日。
+第三，对于**行业指数池（Pool C、C_long）及高波动同行池（Pool M）上的 GMV**，窗口越长绩效越优。依据大维随机矩阵理论与协方差收缩文献<sup>[8]</sup>，当资产间相关性较高（Pool C 的 <em>ρ̄</em> = 0.637）或特质方差较大（Pool M 的 <em>σ̄</em> = 40.2%）时，样本协方差矩阵条件数恶化，短窗下直接求逆 <strong><em>Σ</em></strong><sub><em>t</em></sub><sup>−1</sup> 会严重放大估计误差，因而需要 250—500 个交易日以稳定特征结构。与之形成鲜明对照，无需对协方差矩阵求逆的 ERC 在 Pool C 上横跨 60 至 500 交易日，净年化收益率分别为 5.25%、5.26%、5.27% 与 5.27%，对回看窗口几乎完全钝感。同时需强调，就单个风险策略而言，120d 与 250d 之间的多数配对差异仅 0.04—0.21 个百分点/年（<em>p</em> &gt; 0.25），实务中应把握合理区间而非对精确天数过度拟合。
 
-### 2. 再平衡周期：季度与半年度的黄金甜区
+### 2. 再平衡周期与换手摩擦权衡
 
-<div class="mf-table-wrap">
-  <table class="mf-table compact">
+表9 与图4(a) 报告了 Pool P 上「策略 × 再平衡周期」的交互绩效。除 Pool B 略倾向月度外，在 Pool A、Pool P、P_clean、Pool M 与 Pool C 等主要标的池中，所有风险权重策略与 EW 均在**季度至半年度**达到最优净夏普比（例如 Pool A 上 7 策略平均毛年化：月度 11.47%、季度 11.74%、半年度 12.08%、年度 11.24%）。月度调仓不仅使年换手率由半年度的 35.9%（季度 57.3%）跃升至 105.1%（费率拖累由 0.12 个百分点增至 0.34 个百分点），且因过早截断 1—2 个月的短期价格延续而在多数池子连毛收益亦低于季度与半年度；年度调仓则因错失年内显著振幅，在五个个股池上净收益率均较半年度回落 0.16—0.94 个百分点/年。MSR 是唯一随周期拉长而单调衰减的策略（Pool P 净夏普由月度 0.214 降至年度 0.133），因其依赖的短期历史收益动量在半年以上迅速反转。
+
+<p class="tbl-title">表9　「策略 × 再平衡周期」交互绩效（Pool P，净年化 / 净夏普 / 年换手）</p>
+<div class="acad-tbl-wrap">
+  <table class="three-line">
     <thead>
       <tr>
-        <th>Pool P 策略 × 周期（净年化 / 净夏普 / 年换手）</th>
+        <th>策略</th>
         <th>月度</th>
         <th>季度</th>
         <th>半年度</th>
@@ -1033,333 +1185,482 @@ tags:
       </tr>
     </thead>
     <tbody>
-      <tr class="hi">
-        <td>最小波动 MinVol</td>
+      <tr>
+        <td>GMV</td>
         <td>9.94% / 0.355 / 109%</td>
-        <td class="mf-pos"><strong>11.19% / 0.399 / 64%</strong></td>
-        <td class="mf-pos">11.18% / 0.394 / 42%</td>
+        <td><strong>11.19% / 0.399 / 64%</strong></td>
+        <td>11.18% / 0.394 / 42%</td>
         <td>10.00% / 0.341 / 26%</td>
       </tr>
       <tr>
-        <td>风险平价 ERC</td>
+        <td>ERC</td>
         <td>9.17% / 0.309 / 58%</td>
         <td>9.72% / 0.328 / 35%</td>
-        <td class="mf-pos"><strong>9.85% / 0.330 / 24%</strong></td>
+        <td><strong>9.85% / 0.330 / 24%</strong></td>
         <td>9.11% / 0.297 / 15%</td>
       </tr>
       <tr>
-        <td>波动率倒数 InvVol</td>
+        <td>IV</td>
         <td>9.04% / 0.304 / 58%</td>
-        <td class="mf-pos"><strong>9.61% / 0.324 / 36%</strong></td>
+        <td><strong>9.61% / 0.324 / 36%</strong></td>
         <td>9.65% / 0.322 / 25%</td>
         <td>8.88% / 0.288 / 16%</td>
       </tr>
       <tr>
-        <td>最大分散度 MaxDiv</td>
+        <td>MD</td>
         <td>9.20% / 0.301 / 97%</td>
         <td>9.55% / 0.312 / 53%</td>
-        <td class="mf-pos"><strong>9.89% / 0.325 / 32%</strong></td>
+        <td><strong>9.89% / 0.325 / 32%</strong></td>
         <td>9.34% / 0.300 / 19%</td>
       </tr>
       <tr>
-        <td>相对乖离/波动 RelBias</td>
+        <td>RB</td>
         <td>8.30% / 0.269 / 127%</td>
         <td>9.39% / 0.310 / 72%</td>
-        <td class="mf-pos"><strong>9.74% / 0.316 / 46%</strong></td>
+        <td><strong>9.74% / 0.316 / 46%</strong></td>
         <td>9.41% / 0.300 / 29%</td>
       </tr>
-      <tr class="sep">
-        <td>等权再平衡 Equal</td>
+      <tr>
+        <td>EW</td>
         <td>8.30% / 0.257 / 34%</td>
         <td>8.38% / 0.259 / 20%</td>
-        <td class="mf-pos"><strong>8.62% / 0.265 / 14%</strong></td>
+        <td><strong>8.62% / 0.265 / 14%</strong></td>
         <td>8.11% / 0.244 / 10%</td>
       </tr>
       <tr>
-        <td>最大夏普 MaxSharpe</td>
-        <td class="mf-pos">8.22% / 0.214 / 253%</td>
+        <td>MSR</td>
+        <td><strong>8.22% / 0.214 / 253%</strong></td>
         <td>6.98% / 0.174 / 121%</td>
         <td>6.40% / 0.160 / 67%</td>
-        <td class="mf-neg">5.58% / 0.133 / 39%</td>
+        <td>5.58% / 0.133 / 39%</td>
       </tr>
     </tbody>
   </table>
 </div>
-<p class="mf-tcap">表7　<code>策略 × 再平衡周期</code> 交互绩效（Pool P，跨 4 档回看窗口 × 300 组合均值）。全 112 组参数组合中的总冠军：<strong>Pool A</strong> 为 <code>MinVol / 半年度 / 120d</code>（净年化 13.17%，净夏普 0.494）；<strong>Pool P</strong> 同样为 <code>MinVol / 半年度 / 120d</code>（11.62%，0.412，与 <code>季度 / 120d</code> 的 11.50% / 0.410 几乎持平）；<strong>P_clean</strong> 为 <code>MinVol / 季度 / 120d</code>（11.18%，0.412）；<strong>Pool C 指数</strong>为 <code>MinVol / 半年度 / 500d</code>（6.39%，0.202）。</p>
+<p class="tbl-note"><em>注：</em>加粗数值为同行按净夏普比最优的再平衡周期。在全部 112 组策略参数组合中，净夏普比最高配置如下：Pool A 与 Pool P 均为「GMV + 半年度 + 120d」（13.17% / 0.494 与 11.62% / 0.412）；P_clean 为「GMV + 季度 + 120d」（11.18% / 0.412）；Pool C 为「GMV + 半年度 + 500d」（6.39% / 0.202）。</p>
 
-![再平衡周期交互热力图与持股个数 K=3..7 分散放大效应](/photos/经济/a-share-rebalancing-multifactor-study/fig5_heatmaps_and_k.svg)
+![策略×再平衡周期矩阵与组合持股规模演进](/photos/经济/a-share-rebalancing-multifactor-study/fig5_heatmaps_and_k.svg)
 
-图4　左：Pool P `策略 × 再平衡周期` 净夏普热力图；右：Pool A 组合持股数 `K = 3–7` 的分散与优化放大效应。
+<p style="text-align:center; font-size:0.9em; color:#666;">图4 策略 × 再平衡周期净夏普矩阵（Pool P）与组合持股规模 <em>K</em> = 3–7 净夏普演进（Pool A）</p>
 
-为何除 `Pool B` 略偏月度外，绝大多数标的池（`A / P / P_clean / M / C`）上**月度连毛收益都输给季度与半年度**（例如 Pool A 7 策略平均毛年化：月度 `11.47%` &lt; 季度 `11.74%` &lt; 半年度 `12.08%`，换手却从 `35.8%` 暴增至 `105.2%`）？因为个股与行业在 1–2 个月内常存在短期趋势延续，**月度调仓过早截断了尚未走完的季度波段**，且付出了 `0.35 pp/年` 的摩擦成本；相反，**季度与半年度**（恰好对应 A 股季报/中报/年报业绩窗口，以及 6 月/12 月指数调样与资金结算节奏）既让赢家充分奔跑了一段，又能在半年级别均值回归发生前锁定波动红利；**年度调仓**在行业指数上尚可（波动慢、相关性高），但在个股池错过了大量年内振幅（如 2015 年上半年冲顶与下半年腰斩均发生在同一年内），净年化较半年度骤降 `0.70–0.94 pp/年`。
+### 3. 组合规模（<em>K</em>）与参数稳健性检验
 
----
+当跨行业持股数 <em>K</em> 由 3 增至 7 时（图4(b)），组合同时获得传统分散化效应与优化自由度扩张效应。在 Pool A 上，GMV 的最大回撤由 <em>K</em> = 3 时的 −52.33% 收敛至 <em>K</em> = 7 时的 −43.09%（降幅 9.24 个百分点；Pool P 亦由 −51.04% 收敛至 −42.32%）；同时，GMV 相对 EW 的 Δ净夏普增益由 <em>K</em> = 3 的 +0.046 扩大至 <em>K</em> = 7 的 +0.096（Pool C 上由 +0.029 扩大至 +0.083）。这是因为在 <em>w<sub>i</sub></em> ∈ [5%, 50%] 约束下，资产数量增加拓宽了低风险前沿的可行域。
 
-## 五、持股个数 K、权重上下限、EWMA 与费率稳健性
+表10 进一步汇总了 Pool P（季度再平衡，<em>L</em> = 120）在单股权重边界、波动率估计方式（EWMA 与等权简单滚动）及单边交易成本（0—50 bps）三项敏感性设定下的稳健性结果。
 
-1. **持股个数 K = 3 → 7：双重红利叠加**。跨申万一级行业将持股从 3 只增至 7 只，不仅带来了传统的**分散降波红利**（Pool A `MinVol` 最大回撤从 `-52.3%` 骤降至 **`-43.1%`**，整整收敛 **9.2 pp**；Pool P 从 `-51.0%` 降至 **`-42.3%`**，收敛 **8.7 pp**），更带来了**优化器自由度红利**——只有 3 只股票时，`[5%, 50%]` 约束几乎锁死了调整空间；扩到 7 只后，`MinVol` 相对 `Equal` 的净夏普增益从 `K=3` 的 **`+0.046`** 翻倍至 `K=7` 的 **`+0.096`**（Pool A，见图4B），在 Pool C 上更从 **`+0.029`** 几乎三倍放大至 **`+0.083`**！实操中，**5–7 个低相关行业**是个人投资者兼顾研究精力与组合优化威力的甜区。
-2. **单股上下限 `[floor, cap]`：防止「卖飞」的保费很便宜**。在工作台新增的「最低持仓下限」保护有多贵？单股上下限敏感性检验（季度 120d）显示：
-   - 对 `ERC` 与 `InvVol`，权重天生温和，在 `0%–100%` 到 `5%–50%` 之间几乎完全不变（`9.92% → 9.91%`）。
-   - 对 `MinVol`，从 `0%–50%` 加上 **5% 最低底仓**变为 `5%–50%`，Pool A 净年化仅微降 **0.09 pp**（`12.54% → 12.45%`），Pool P 降 **0.47 pp**（`11.97% → 11.50%`），却彻底消除了把未来十倍周期股（如紫金矿业）清零卖飞的心理踏空风险；若进一步收紧到 `5%–35%`，Pool A 仍达 `12.37% / 0.462`、Pool P `10.99% / 0.384`，换手率同步下降约 10–15 pp。
-   - 对 `MaxSharpe`，无约束 `0%–100%` 是灾难（Pool P 跌至 **`4.67% / 0.075`**），强行收紧到 `10%–35%` 后反而「被救活」到 `7.77% / 0.217`——进一步印证其超额来自约束强迫它向等权靠拢。
-3. **EWMA 指数加权 vs 简单等权滚动**：在全部 4 个纯风险策略上，两者扣费净夏普几乎**毫无差异**（差值均在 **±0.004** 以内！如 Pool A `MinVol`：EWMA `12.45% / 0.472` vs Simple `12.46% / 0.471`；Pool P：EWMA `11.50% / 0.410` vs Simple `11.42% / 0.408`），但简单滚动能把年换手率再省下 **4–9 pp**（`MinVol` 从 `72%` 降至 `62%`）。如果你偏向极简低换手，选简单滚动完全不吃亏。
-4. **交易成本压力测试（单边 0 / 15 / 30 / 50 bps）**：即便把摩擦成本放大到极端恶劣的**单边 0.50%（往返 1.0%，含高冲击成本与旧印花税）**，在季度 120d 口径下，`MinVol`、`ERC`、`InvVol`、`MaxDiv` **在 Pool A 与 Pool P 上仍全部跑赢 `Equal`**（Pool P 50 bps 净年化：`MinVol 10.93%` &gt; `ERC 9.62%` &gt; `InvVol 9.49%` &gt; `MaxDiv 9.22%` &gt; `RelBias 8.89%` &gt; `Equal 8.22%` &gt;&gt; `MaxSharpe 5.96%`）；唯有 `RelBias (γ=1.0)` 在 Pool A 上于 50 bps 时被高换手拖累、小幅跌破等权（`10.93%` vs `11.13%`）。当前 A 股低佣金 + 单边千 0.5 印花税下，大盘龙头实盘单边综合成本通常仅 `8–15 bps`，**核心结论对交易摩擦高度免疫**。
-
----
-
-## 六、结合 A 股历史周期与市场微观结构的机理剖析
-
-统计相关性若缺乏经济机理支撑，在样本外极易失效。把 2011–2026 拆成四轮风格截然不同的 A 股大周期（表8 与图5A），我们可以清楚看见**风险权重凭什么赚钱、又在什么时候一定跑输**：
-
-<div class="mf-table-wrap">
-  <table class="mf-table">
+<p class="tbl-title">表10　权重边界、波动率估计器与交易成本稳健性检验（Pool P，季度再平衡，<em>L</em> = 120）</p>
+<div class="acad-tbl-wrap">
+  <table class="three-line">
     <thead>
       <tr>
-        <th>Pool P 历史阶段（扣费年化 / 最大回撤）</th>
-        <th>最小波动</th>
-        <th>风险平价</th>
-        <th>波动倒数</th>
-        <th>相对乖离</th>
-        <th>等权再平衡</th>
-        <th>最大夏普</th>
-        <th>买入持有</th>
+        <th>检验设定</th>
+        <th>GMV</th>
+        <th>ERC</th>
+        <th>IV</th>
+        <th>MD</th>
+        <th>RB</th>
+        <th>EW</th>
+        <th>MSR</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="panel-row"><td colspan="8">Panel A：单股权重上下限约束（净年化收益率 / 净夏普比）</td></tr>
+      <tr>
+        <td>[0%, 100%]（无约束）</td>
+        <td>11.84% / 0.422</td>
+        <td>9.92% / 0.337</td>
+        <td>9.80% / 0.333</td>
+        <td>9.68% / 0.317</td>
+        <td>9.52% / 0.319</td>
+        <td>8.38% / 0.259</td>
+        <td>4.67% / 0.075</td>
+      </tr>
+      <tr>
+        <td>[0%, 50%]（无底仓）</td>
+        <td>11.97% / 0.429</td>
+        <td>9.91% / 0.336</td>
+        <td>9.79% / 0.332</td>
+        <td>9.62% / 0.313</td>
+        <td>9.50% / 0.318</td>
+        <td>8.38% / 0.259</td>
+        <td>6.71% / 0.154</td>
+      </tr>
+      <tr>
+        <td>[5%, 50%]（主实验）</td>
+        <td>11.50% / 0.410</td>
+        <td>9.91% / 0.336</td>
+        <td>9.79% / 0.332</td>
+        <td>9.67% / 0.317</td>
+        <td>9.48% / 0.317</td>
+        <td>8.38% / 0.259</td>
+        <td>6.97% / 0.171</td>
+      </tr>
+      <tr>
+        <td>[5%, 35%]（较紧上限）</td>
+        <td>10.99% / 0.384</td>
+        <td>9.68% / 0.325</td>
+        <td>9.59% / 0.322</td>
+        <td>9.27% / 0.298</td>
+        <td>9.31% / 0.309</td>
+        <td>8.38% / 0.259</td>
+        <td>7.71% / 0.211</td>
+      </tr>
+      <tr>
+        <td>[10%, 35%]（高底仓）</td>
+        <td>10.28% / 0.353</td>
+        <td>9.64% / 0.323</td>
+        <td>9.51% / 0.318</td>
+        <td>9.33% / 0.302</td>
+        <td>9.15% / 0.301</td>
+        <td>8.38% / 0.259</td>
+        <td>7.77% / 0.217</td>
+      </tr>
+      <tr class="panel-row"><td colspan="8">Panel B：波动率与协方差估计方式（净年化收益率 / 净夏普比 / 年换手）</td></tr>
+      <tr>
+        <td>EWMA（<em>h</em> = 40d）</td>
+        <td>11.50% / 0.410 / 73%</td>
+        <td>9.91% / 0.336 / 38%</td>
+        <td>9.79% / 0.332 / 39%</td>
+        <td>9.67% / 0.317 / 59%</td>
+        <td>9.48% / 0.317 / 77%</td>
+        <td>—</td>
+        <td>6.97% / 0.171 / 136%</td>
+      </tr>
+      <tr>
+        <td>简单等权滚动（120d）</td>
+        <td>11.42% / 0.408 / 64%</td>
+        <td>9.81% / 0.332 / 34%</td>
+        <td>9.70% / 0.328 / 34%</td>
+        <td>9.68% / 0.319 / 51%</td>
+        <td>9.49% / 0.318 / 72%</td>
+        <td>—</td>
+        <td>7.49% / 0.186 / 119%</td>
+      </tr>
+      <tr class="panel-row"><td colspan="8">Panel C：单边交易成本敏感性（净年化收益率，%）</td></tr>
+      <tr>
+        <td>0 bps（无摩擦）</td>
+        <td>11.74%</td>
+        <td>10.03%</td>
+        <td>9.92%</td>
+        <td>9.87%</td>
+        <td>9.73%</td>
+        <td>8.44%</td>
+        <td>7.41%</td>
+      </tr>
+      <tr>
+        <td>15 bps（基准）</td>
+        <td>11.50%</td>
+        <td>9.91%</td>
+        <td>9.79%</td>
+        <td>9.67%</td>
+        <td>9.48%</td>
+        <td>8.38%</td>
+        <td>6.97%</td>
+      </tr>
+      <tr>
+        <td>30 bps（往返 0.6%）</td>
+        <td>11.25%</td>
+        <td>9.78%</td>
+        <td>9.66%</td>
+        <td>9.48%</td>
+        <td>9.22%</td>
+        <td>8.31%</td>
+        <td>6.54%</td>
+      </tr>
+      <tr>
+        <td>50 bps（往返 1.0%）</td>
+        <td>10.93%</td>
+        <td>9.62%</td>
+        <td>9.49%</td>
+        <td>9.22%</td>
+        <td>8.89%</td>
+        <td>8.22%</td>
+        <td>5.96%</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p class="tbl-note"><em>注：</em>Pool A 上三项敏感性检验方向完全一致：设置 5% 底仓（[0%, 50%] → [5%, 50%]）使 GMV 净年化仅由 12.54% 微降至 12.45%；EWMA 与简单滚动净夏普差值均在 ±0.004 以内；在单边 50 bps 极端费率下，GMV（11.88%）、ERC（11.66%）、IV（11.61%）与 MD（11.43%）仍全部跑赢 EW（11.13%），仅高换手的 RB（10.93%）与 MSR（9.27%）低于 EW。</p>
+
+由表10 可见：（1）为 GMV 增设 5% 最低持仓底仓的长期收益代价温和（Pool A 仅 0.09 个百分点/年，Pool P 为 0.47 个百分点/年），却能有效避免在极端阶段将弹性龙头完全清仓；相反，收紧约束显著「挽救」了 MSR（无约束 4.67% → [10%, 35%] 7.77%），进一步印证其超额改善源于向 1/<em>N</em> 的强制收缩。（2）EWMA 与简单等权滚动在纯风险策略上的净夏普比几乎无异（差值 ≤ 0.004），后者可额外降低年化换手率 4—9 个百分点。（3）即便将交易摩擦放大至单边 50 bps（往返 1.0%），纯风险配置梯队对 EW 的相对优势依然完整存续。
+
+---
+
+## 六、分周期动态特征与市场机理辨析
+
+### 1. 四轮市场周期的分阶段表现
+
+将 2011—2026 年划分为四轮宏观环境与市场风格迥异的历史阶段，检验 Pool P 上各策略的跨周期一致性（表11 与图5(a)；图5(b) 并列呈现表7 的 RB 消融对比）。
+
+<p class="tbl-title">表11　A 股四轮历史市场周期分阶段绩效（Pool P，扣费年化收益率 / 最大回撤）</p>
+<div class="acad-tbl-wrap">
+  <table class="three-line">
+    <thead>
+      <tr>
+        <th>市场周期与阶段特征</th>
+        <th>GMV</th>
+        <th>ERC</th>
+        <th>IV</th>
+        <th>RB</th>
+        <th>EW</th>
+        <th>MSR</th>
+        <th>BH</th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td>2011–2013 紧缩分化熊</td>
-        <td class="mf-pos"><strong>-5.3% / -35.6%</strong></td>
-        <td>-6.7% / -37.9%</td>
-        <td>-6.8% / -38.5%</td>
-        <td>-6.4% / -39.2%</td>
-        <td>-7.6% / -40.2%</td>
-        <td class="mf-neg">-11.2% / -44.9%</td>
-        <td>-7.8% / -39.4%</td>
+        <td>2011—2013 紧缩分化熊</td>
+        <td><strong>−5.3% / −35.6%</strong></td>
+        <td>−6.7% / −37.9%</td>
+        <td>−6.8% / −38.5%</td>
+        <td>−6.4% / −39.2%</td>
+        <td>−7.6% / −40.2%</td>
+        <td>−11.2% / −44.9%</td>
+        <td>−7.8% / −39.4%</td>
       </tr>
       <tr>
-        <td>2014–2015 杠杆疯牛与股灾</td>
-        <td class="mf-pos"><strong>+58.9% / -39.8%</strong></td>
-        <td>+52.1% / -41.9%</td>
-        <td>+51.1% / -41.9%</td>
-        <td class="mf-pos">+55.6% / -40.9%</td>
-        <td>+47.5% / -43.0%</td>
-        <td class="mf-neg">+37.7% / -47.1%</td>
-        <td>+43.5% / -42.7%</td>
+        <td>2014—2015 杠杆牛与股灾</td>
+        <td><strong>+58.9% / −39.8%</strong></td>
+        <td>+52.1% / −41.9%</td>
+        <td>+51.1% / −41.9%</td>
+        <td>+55.6% / −40.9%</td>
+        <td>+47.5% / −43.0%</td>
+        <td>+37.7% / −47.1%</td>
+        <td>+43.5% / −42.7%</td>
       </tr>
       <tr>
-        <td>2016–2020 核心资产抱团牛</td>
-        <td>+11.8% / <strong>-32.1%</strong></td>
-        <td>+11.2% / -32.6%</td>
-        <td>+11.4% / -32.6%</td>
-        <td class="mf-neg">+9.8% / -33.4%</td>
-        <td>+10.3% / -34.4%</td>
-        <td>+12.2% / -37.3%</td>
-        <td class="mf-pos"><strong>+13.8%</strong> / -36.4%</td>
+        <td>2016—2020 核心资产抱团</td>
+        <td>+11.8% / <strong>−32.1%</strong></td>
+        <td>+11.2% / −32.6%</td>
+        <td>+11.4% / −32.6%</td>
+        <td>+9.8% / −33.4%</td>
+        <td>+10.3% / −34.4%</td>
+        <td>+12.2% / −37.3%</td>
+        <td><strong>+13.8%</strong> / −36.4%</td>
       </tr>
       <tr>
-        <td>2021–2026 红利与资源周期</td>
-        <td class="mf-pos"><strong>+9.4% / -29.4%</strong></td>
-        <td>+8.0% / -30.1%</td>
-        <td>+7.8% / -29.9%</td>
-        <td>+7.1% / -31.4%</td>
-        <td>+6.4% / -32.6%</td>
-        <td class="mf-neg">+6.3% / -39.6%</td>
-        <td class="mf-neg">+0.3% / -40.9%</td>
+        <td>2021—2026 红利与资源</td>
+        <td><strong>+9.4% / −29.4%</strong></td>
+        <td>+8.0% / −30.1%</td>
+        <td>+7.8% / −29.9%</td>
+        <td>+7.1% / −31.4%</td>
+        <td>+6.4% / −32.6%</td>
+        <td>+6.3% / −39.6%</td>
+        <td>+0.3% / −40.9%</td>
       </tr>
     </tbody>
   </table>
 </div>
-<p class="mf-tcap">表8　A 股四轮历史大周期分阶段绩效（Pool P，2010 PIT 无前视池；Pool A 与 Pool C 方向完全同构）。</p>
+<p class="tbl-note"><em>注：</em>Pool A 与 Pool C 的分阶段方向同构。在 2014—2015 周期的 Pool C 行业指数池中，RB 曾以 +52.14% 居首位（GMV 为 +50.84%）；在 2016—2020 周期的 Pool A 中，BH 年化达 +16.03%，高于 GMV（+12.55%）与 RB（+11.71%），但随后在 2021—2026 周期 BH 回落至 +3.96%（最大回撤 −37.87%），而 GMV 保持 +11.08%（最大回撤 −27.67%）。</p>
 
-![A 股四轮历史市场周期表现与相对乖离/波动消融实验](/photos/经济/a-share-rebalancing-multifactor-study/fig6_regimes_and_ablation.svg)
+![四轮市场周期分阶段表现与 RB 策略消融检验](/photos/经济/a-share-rebalancing-multifactor-study/fig6_regimes_and_ablation.svg)
 
-图5　左：Pool P 四轮 A 股大周期中各策略相对「等权再平衡」的超额年化收益；右：`rel_bias` 剥离 `1/σ` 与调整强度 `γ` 的消融实验。
+<p style="text-align:center; font-size:0.9em; color:#666;">图5 四轮 A 股市场周期相对等权的超额年化收益率与 RB 策略机制消融（Pool P）</p>
 
-为什么「只看波动与相关、完全不预测收益」的策略，竟然在 2014–2015 疯牛中跑赢等权 **+11.3 pp/年**、在 2011–2013 熊市少跌 **+2.3 pp/年**、在 2021–2026 震荡红利期领先 **+3.0 pp/年**（较买入持有领先高达 **+9.0 pp/年**）？背后是四条高度契合 A 股基因的结构性机理：
+### 2. A 股微观结构与收益来源辨析
 
-1. **A 股独有的「慢涨缩波、赶顶放波」非对称性**：与美股「慢牛极低波、崩盘急放波」的纯杠杆效应不同，A 股由于缺乏低成本个股做空工具且存在大量高换手散户与游资，**泡沫后半段往往伴随着剧烈的双向宽幅震荡与天量放波**（2015 年上半年的 TMT/中字头、2021 年初的茅指数/锂电光伏无不如此）。以 120 日 EWMA 衡量的 `MinVol / ERC` 在主升浪尾声波动率飙升时**自动、机械地减仓泡沫品种**，把筹码切向当时无人问津、波动收敛到冰点的低估值防御板块——这正是 2014–2015 周期中 `MinVol`（+58.9%）与 `RelBias`（+55.6%，在 Pool C 指数池更拿下 +52.1% 第一！）反杀 `MaxSharpe`（+37.7%）的直接原因。
-2. **卖空受限与博彩偏好下的低波异象（BAB / Idiosyncratic Volatility Puzzle）**：Baker 等（2011）、Frazzini &amp; Pedersen（2014）证明，当市场参与者面临杠杆约束、无法轻易做空高波股票，同时个人投资者偏好高波动「彩票型」标的并支付过高溢价时，**高波资产的长期风险调整收益乃至绝对收益反而系统性低于低波资产**。A 股的 T+1、涨跌停吸引打板资金、融券极度稀缺，以及公募基金「相对排名锦标赛」激励（落后基金被迫追买高 Beta 板块博弹性），都在制度层面显著放大了低波异象。
-3. **几何复利的方差损耗（Volatility Drag）**：单资产与组合的长期几何复合年化增长率近似满足 `g ≈ μ − ½σ²`。当个股年化波动率高达 36%–40% 时，`½σ²` 每年就会硬生生吞噬掉 **6.5%–8.0%** 的复利！通过跨行业再平衡与风险权重把组合波动压低 `1.5–1.8 pp`，哪怕算术平均收益 μ 完全不变，几何年化也会自动增厚约 `0.4 pp/年`，并在熊市少跌 3–6 pp 时大幅降低后续「回本涨幅门槛」。
-4. **它的「阿喀琉斯之踵」——2016–2020 核心资产单边抱团牛**：没有任何策略能穿越所有季节不跑输。2016–2020 年外资北向持续流入、棚改货币化与供给侧改革叠加，造就了长达 5 年的单边结构性慢牛（茅台、格力、万华、恒瑞连涨数倍且趋势平滑）。在这样的环境里，**越勤快地逆势再平衡、越早削减飘红赢家，就越跑输「买入持有」**（表8：`Buy &amp; Hold +13.8%` &gt; `MaxSharpe +12.2%` &gt; `MinVol +11.8%` &gt; `ERC +11.2%` &gt; `RelBias +9.8%`；Pool A 差距更大：`Buy &amp; Hold +16.0%` vs `RelBias +11.7%`）。不过值得欣慰的是，**即便在最不利于风险权重的 2016–2020，`MinVol / ERC` 依然守住了最低最大回撤（`-29.2% / -29.6%` vs `Buy &amp; Hold -33.9%` on Pool A），且一旦进入 2021–2026 风格反转，`Buy &amp; Hold` 此前集中暴露在高位抱团股上的仓位立即遭遇 `-40.9%` 回撤与 `0.3%/年` 的五年停滞，把前 5 年的多赚悉数回吐！**
+结合表11，纯风险配置策略在紧缩熊市（2011—2013）、高波动泡沫与出清期（2014—2015）及低利率震荡红利期（2021—2026）三类周期中全面领先，仅在长达五年的单边结构性慢牛（2016—2020）中落后于被动持有。这一非对称特征对应四项互为支撑的金融经济学机理。
+
+**非对称的波动率—收益动态。** 不同于成熟市场以「下跌急放波」为主的传统杠杆效应，A 股由于缺乏低成本个股融券机制且个人投资者交易占比长期偏高，泡沫扩张后半段常伴随成交急剧放大与双向宽幅震荡（如 2015 年上半年与 2021 年初）。以 120 日 EWMA 度量的风险优化器会在上涨尾段波动率抬升之际被动削减高拥挤标的权重，转配波动率收敛的滞涨低估板块，从而在 2014—2015 完整牛熊周期内录得相对 EW 达 +11.3 个百分点/年的超额收益。
+
+**卖空受限与行为偏误下的低波动异象。** 已有研究表明，当投资者面临杠杆约束、难以有效做空高波动资产，且兼具博彩偏好（高估「彩票型」高波股）与相对排名锦标赛激励（落后机构在牛市中被迫追逐高 Beta 板块）时，高波动股票的长期风险调整收益乃至绝对收益往往系统性低于低波动股票<sup>[6][7]</sup>。A 股的 T+1 交易制度、涨跌停板微观结构及稀缺的融券供给在制度层面强化了这一异象，使 GMV 与 ERC 同时享有降波收益与低波因子溢价。
+
+**几何复利的方差损耗收敛。** 由二阶泰勒展开，资产组合的长期几何复合增长率近似满足 <em>g</em> ≈ <em>μ</em> − 0.5 · <em>σ</em><sup>2</sup>。在个股平均年化波动率高达 36%—40% 的环境中，方差损耗每年侵蚀约 6.5%—8.0% 的复合收益。GMV 与 ERC 稳定压低组合年化波动率 1.0—1.6 个百分点，即便不依赖算术均值收益 <em>μ</em> 的提升，亦可在几何复利维度内生增厚长期收益并降低深跌后的回本弹性要求。
+
+**策略的周期失效边界：单边持久趋势。** 2016—2020 年间，北向资金持续净流入叠加供给侧改革与消费升级，催生了持续五年的核心资产单边低波趋势行情。在此类高度持久且波动平缓的趋势环境中，任何周期性逆向再平衡均意味着持续减持漂移扩张的领涨资产，因而必然跑输买入持有（Pool P 中 EW 与 RB 分别落后 BH 3.5 与 4.0 个百分点/年）。然而需要指出，风险权重在该阶段依然维持了最低的最大回撤（−32.1%），并在随后 2021—2026 年风格切换中避免了 BH 高位集中暴露引发的长期停滞（BH 年化骤降至 0.3%，最大回撤 −40.9%）。
 
 ---
 
-## 七、跨池可迁移性评估与边界条件
+## 七、跨池迁移性、研究局限与实践启示
 
-### 1. 横向可迁移性：7 个独立标的池 + 前视偏差定量度量
+### 1. 跨标的池一致性与前视偏差定量分解
 
-![跨标的池稳健性矩阵](/photos/经济/a-share-rebalancing-multifactor-study/fig2_cross_pool_ranking.svg)
+图6 汇总了 7 个独立标的池（累计 235,200 次主池回测）中各策略相对同池 EW 的 Δ净夏普比、行业刀切法 <em>t</em> 值及 7 池 Friedman 平均秩。
 
-图6　跨标的池稳健性矩阵：7 个独立宇宙中的 Δ净夏普（相对同池等权再平衡）与 Friedman 平均名次。
+![跨 7 个独立标的池的 Δ净夏普与排名一致性矩阵](/photos/经济/a-share-rebalancing-multifactor-study/fig2_cross_pool_ranking.svg)
 
-把视角拉到全部 **7 个独立标的池**（2026 Top-1、2010 PIT Top-1、剔除盐湖/分众的纯净池 `P_clean`、与 A 零重合的 `Top-2` 龙二池、更高波动的 `成熟 #3–#4` 池、以及 2011 / 2007 两个申万一级行业指数池），图6 与下述两组发现直接支撑了结论的横截面与跨时期稳健性：
+<p style="text-align:center; font-size:0.9em; color:#666;">图6 跨 7 个独立标的池的 Δ净夏普比（相对同池 EW）与 Friedman 平均秩一致性矩阵</p>
 
-- **策略排序 7/7 池零反转**：`MinVol` 在 7 个池中均秩 **2.29**（全部第一），`ERC` **3.10**，`InvVol` **3.43**，`MaxDiv` **3.66**，`RelBias` **4.15**，`Equal` **5.26**，`MaxSharpe` **6.12**（全部垫底）。从 2007 年 6,124 点前夕起算的 **19 年超长周期 `C_long`**（4,747 交易日，经历 2008 年 -71.8% 股灾）同样保持完全一致的梯队。
-- **剔除极端个股（`P_clean`）结论纹丝不动**：同时删掉 311 日停牌的盐湖股份（000792.SZ）与 2015 年借壳上市的分众传媒（002027.SZ，2010 年底原壳股七喜控股总市值仅约 19.5 亿元）后，`MinVol` 仍以 `10.14% / 0.364`（较等权 `+2.02 pp, t = 2.78, p<sub>Holm</sub> = 0.040`）夺冠，`ERC / InvVol` 胜率高达 **99.0%**（`t = 4.57 / 4.71`）。
-- **意外发现 — 前视偏差量化与「防王座更替缓冲垫」**：对比完全相同 30 个行业的 `Pool A`（2026 龙头）与 `Pool P`（2010 龙头），11/30 的行业龙头更替竟然给 `Buy &amp; Hold` 虚增了 **`+2.54 pp/年`**（`9.16%` vs `6.62%`）、给 `Equal` 虚增了 **`+2.94 pp/年`**（`11.29%` vs `8.35%`）、给 `MaxSharpe` 虚增了 **`+3.12 pp/年`**——但给 `MinVol` 只虚增了 **`+1.54 pp/年`**！换句话说，**在没有上帝视角的真实投资（Pool P）里，风险权重相对等权的超额不仅没有缩小，反而从 +0.84 pp 扩大到了 +2.23 pp（t 值从 1.07 跳升至 3.15）！** 因为真实世界里，你今天买下的行业龙头，15 年后注定有约三分之一会跌落神坛（中铝、华能、上汽、万科、国航等），而衰退期往往伴随着高波动与趋势恶化，风险权重起到了天然的「自动减配衰落龙头」保险作用。
+横向检验呈现三点稳健证据。第一，**四层策略排序在全部 7 个独立宇宙中未发生一次根本性反转**：7 池净夏普平均秩依次为 GMV（2.29）、ERC（3.10）、IV（3.43）、MD（3.66）、RB（4.15）、EW（5.26）与 MSR（6.12）。即使在覆盖 2008 年股灾（全A最大回撤 −71.8%）的 18.84 年超长周期 C_long 上，上述结构依然成立。第二，**结论对极端重组与借壳个股高度稳健**：在同时剔除盐湖股份（311 日停牌）与分众传媒（2015 年借壳七喜控股，2010 年底原壳股市值约 19.5 亿元）的 P_clean 池中，GMV 仍以 10.14%（<em>SR</em> = 0.364，相对 EW Δ年化 +2.02 个百分点，<em>t</em><sub>JK</sub> = 2.78, <em>p</em><sub>Holm</sub> = 0.040）领跑，ERC 与 IV 的 Δ净夏普 <em>t</em> 值分别为 4.57 与 4.71（<em>p</em><sub>Holm</sub> = 0.0005 与 0.0004，胜率均为 99.0%）。第三，**定量比较 Pool A 与 Pool P 揭示了前视偏差的非对称影响**：16 年间 11/30 个行业发生龙头更替，这一事后信息分别给 MSR、EW 与 BH 的年化收益率虚增了 +3.12、+2.94 与 +2.54 个百分点，但仅给 GMV 虚增了 +1.54 个百分点。换言之，**在缺乏未来信息的真实历史组合（Pool P）中，风险权重相对 EW 的超额优势反而显著扩大**（GMV 由 +0.84 扩大至 +2.23 个百分点，<em>t</em><sub>JK</sub> 由 1.07 升至 3.15）。其内在原因在于，行业王座更替过程中被淘汰的旧龙头（如中国铝业、万科 A、华能国际、中国国航等）往往伴随长期波动率抬升与趋势弱化，风险权重在客观上充当了「自动减配衰退龙头」的缓冲机制。
 
-### 2. 纵向可迁移性：面向未来 10 年 A 股的衰减与留存评估
+### 2. 结构演进背景下的纵向可迁移性评估
 
-历史 15–19 年的规律，能否直接照搬到 2027 年以后的 A 股？随着**低利率常态化、ETF 与险资等机构化占比提升、退市与再融资监管收紧、以及 2021–2026 红利低波赛道本身的交易拥挤度抬升**，我们必须区分哪些结论是「数学/统计底层铁律」，哪些只是「阶段性宏观红利」：
+面向未来，随着中国经济步入低利率常态化区间、ETF 与保险资金推动投资者结构持续机构化、退市与再融资监管趋严，以及红利低波风格自身拥挤度抬升，历史 15—19 年的实证发现并非具有同等的前瞻外推强度。表12 按底层机理属性对各项结论的纵向可迁移性进行分级评估。
 
-<div class="mf-table-wrap">
-  <table class="mf-table compact">
+<p class="tbl-title">表12　核心实证结论面向未来 A 股市场的纵向可迁移性评估</p>
+<div class="acad-tbl-wrap">
+  <table class="three-line narrow">
     <thead>
       <tr>
-        <th class="wrap-col">实证结论</th>
-        <th>未来可迁移性</th>
-        <th class="wrap-col">留存逻辑与可能失效的触发条件</th>
+        <th class="wrap">实证结论</th>
+        <th class="tc">可迁移性</th>
+        <th class="wrap">理论留存逻辑与潜在失效条件</th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td class="wrap-col">① 避免用历史均值做 <code>MaxSharpe</code> 优化</td>
-        <td><span class="mf-badge hi">极高</span></td>
-        <td class="wrap-col">数理统计铁律（均值估计误差 ≫ 协方差误差），在美股、欧股、日股与商品跨资产文献（DeMiguel 等 2009）中同样成立，永不过时。</td>
+        <td class="wrap">规避以样本均值直接驱动的 MSR 优化</td>
+        <td class="tc">极高</td>
+        <td class="wrap">源自预期收益估计误差远高于协方差误差的数理统计规律<sup>[2][3]</sup>，跨国市场普遍成立，不随制度演进消失。</td>
       </tr>
       <tr>
-        <td class="wrap-col">② 跨低相关行业持股（5–7 行业）+ 季/半年再平衡</td>
-        <td><span class="mf-badge hi">高</span></td>
-        <td class="wrap-col">基于方差损耗与 Fernholz–Shay 几何复利。即便未来机构化使个股波动率从 36% 降至 26%（红利幅度从 ~2.0 pp 收敛至 ~1.0 pp），只要相关性保持低位且无极端单边抱团，正方向依然稳健。</td>
+        <td class="wrap">跨低相关行业分散（5—7 行业）与季/半年再平衡</td>
+        <td class="tc">高</td>
+        <td class="wrap">源自 Fernholz–Shay 几何复利与方差损耗<sup>[1]</sup>。若未来机构化压低个股波动率（如由 36% 降至 26%），红利绝对幅度将相应收敛，但方向仍稳健为正。</td>
       </tr>
       <tr>
-        <td class="wrap-col">③ <code>MinVol / ERC / InvVol</code> 的<strong>降波与夏普优势</strong></td>
-        <td><span class="mf-badge hi">中高</span></td>
-        <td class="wrap-col">波动率聚集性是全球金融市场的普适实证规律。降波（-1.0 ～ -1.6 pp）几乎必然延续；但<strong>需要注意</strong>：2021–2026 的低波<strong>绝对收益</strong>红利叠加了无风险利率下行（十年期国债走低推动银行/煤炭/公用事业估值重估）。</td>
+        <td class="wrap">GMV / ERC / IV 的降波与风险调整收益优势</td>
+        <td class="tc">中高</td>
+        <td class="wrap">波动率聚集性具普适特征，降波效应（−1.0 至 −1.6 pp）外推可靠；但需注意低波股估值拥挤度对短期夏普比的扰动。</td>
       </tr>
       <tr>
-        <td class="wrap-col">④ <code>MinVol</code> 跑赢等权高达 +2 pp/年的<strong>绝对收益差</strong></td>
-        <td><span class="mf-badge mid">中等（预期收敛）</span></td>
-        <td class="wrap-col">若未来进入「经济强复苏 + 利率上行 + AI/科技长周期单边牛市」（类似 2016–2020 抱团或 2023–2025 美股七巨头），或红利低波 ETF 极度拥挤导致低波股估值偏贵，<code>MinVol</code> 的绝对收益可能阶段性连续 2–3 年跑输等权与买入持有，<strong>长期合理预期应下调至 +0.3 ～ +1.0 pp/年（仍伴随更低波动）</strong>。</td>
+        <td class="wrap">GMV 相对 EW 高达约 +2 pp/年的绝对收益差</td>
+        <td class="tc">中（预期收敛）</td>
+        <td class="wrap">2021—2026 年绝对收益叠加了无风险利率下行带来的红利估值重估。若未来进入利率上行叠加科技成长单边牛市，GMV 可能连续数年跑输 EW 与 BH。</td>
       </tr>
       <tr>
-        <td class="wrap-col">⑤ 风险权重 <code>120d</code> vs <code>250d</code> 的精确微差</td>
-        <td><span class="mf-badge mid">中等</span></td>
-        <td class="wrap-col">若 A 股逐步去散户化、波动周期拉长并向美股/港股靠拢，风险权重最优高原可能从 <code>90–180d</code> 平滑右移至 <code>120–250d</code>；<code>ERC / InvVol</code> 对窗口不敏感，迁移风险最小。</td>
+        <td class="wrap">风险权重 <em>L</em> = 120d 相对 250d 的细微领先</td>
+        <td class="tc">中</td>
+        <td class="wrap">若散户交易占比下降并拉长波动周期，最优高原可能由 90—180d 右移至 120—250d；ERC 与 IV 对窗口极不敏感，参数风险最低。</td>
       </tr>
       <tr>
-        <td class="wrap-col">⑥ <code>RelBias (40–60d)</code> 短期跨行业逆向</td>
-        <td><span class="mf-badge lo">中低（依赖标的筛选）</span></td>
-        <td class="wrap-col">高度依赖「市场仍以短期情绪过度反应为主」且「组合内不含永久性基本面恶化标的」。一旦退市常态化或产业出清加快，无基本面过滤的机械越跌越买风险显著上升。</td>
+        <td class="wrap">RB 策略（40—60d）的短期跨行业逆向倾斜</td>
+        <td class="tc">中低（有条件）</td>
+        <td class="wrap">依赖短期情绪过度反应及组合内无永久性基本面恶化标的。在退市常态化与产业加速出清背景下，缺乏基本面过滤的机械逆向风险上升。</td>
       </tr>
     </tbody>
   </table>
 </div>
-<p class="mf-tcap">表9　核心实证结论面向未来 A 股市场的纵向可迁移性评级。</p>
+<p class="tbl-note"><em>注：</em>纵向评级综合考虑了跨市场学术文献共识、宏观利率周期暴露以及交易拥挤度敏感性。</p>
 
-### 3. 四条可直接在本站工作台落地的配置建议
+### 3. 研究局限与实践启示
 
-结合上述统计结论，打开[《A股投研与组合工作台》](/economics/a-share-quant-workbench)「3. 自选组合」时，可按以下四档模板直接配置（**前提永远是先完成跨行业选股，确保篮子内两两平均相关系数尽量低于 0.40**）：
+本文存在四项边界局限需在解读结论时予以保留。第一，**残余退市偏差**：Pool P 虽严格依据 2010 年底历史总市值构建并消除了龙头更替前视偏差，但受限于数据库现存标的映射，未纳入 2011—2026 年间已退市公司；鉴于申万一级行业首位多为超大型央国企及全国性龙头，该层级退市率极低，对排序结论的潜在扰动有限。第二，**涨跌停板流动性约束**：回测冻结了停牌日仓位，但未对极端行情下「一字涨跌停无法按收盘价成交」作顺延撮合；不过大盘龙头在季/半年首个交易日遭遇全天封板的比例极低，且单边 50 bps 压力测试提供了充足缓冲。第三，**税收与现金流简化**：全收益复权序列隐含分红免税再投资，未计入持股不满一年的差异化红利税（低换手策略 ERC/IV 底仓多数持股逾年，受影响较小）。第四，**全仓静态资产类别假定**：本文聚焦纯权益组合内部权重配置，未引入权益整体估值择时或股债大类轮动。
 
-1. **默认核心稳健档（推荐大多数人）**：**`风险平价 ERC`** + **`半年度或季度再平衡`** + **`120 日或 250 日`** + 单股上下限 **`5% ～ 35%`**（5–7 个低相关申万一级行业龙头）。统计胜率最高（96%–99%）、换手仅 24%–35%/年、不依赖极端押注单只红利股、对回看窗口几乎钝感。
-2. **防御与极致夏普档**：**`最小波动 MinVol`** + **`季度或半年度再平衡`** + **`120 日（个股）/ 250–500 日（行业指数）`** + 单股上下限 **`5% ～ 50%`**（强烈建议保留 **≥5% 最低底仓**，以极小的收益保费避免彻底卖飞弹性周期龙头）。
-3. **精选高质量白马的波段增强档**：仅当你对篮子内 **每一只股票的 5 年基本面护城河都有充分信心**（排除地产/强衰退周期陷阱）时，再启用 **`相对乖离/波动 RelBias`**，并将**回看窗口调短至 `60 日`**、**偏离强度设为温和 `γ = 0.5`**、**半年度/季度调仓**；若更偏好顺应中期趋势并压低换手，则选择 **`顺势 γ = 0.5`** 或直接退回 **`波动率倒数 InvVol`**。
-4. **明确避坑项**：**不要直接把 `历史最大夏普` 当作未来实盘调仓指令**——在工作台中它仅适合作为「事后回顾过去谁涨得最好」的参照标尺。
+在上述边界内，针对本站[《A股投研与组合工作台》](/economics/a-share-quant-workbench)「3. 自选组合」的实际应用，可归纳出三项稳健配置原则：（1）**以选股与低相关分散为先决条件**，优先构建 5—7 个不同申万一级行业、平均两两相关系数低于 0.40 的标的篮子；（2）**以 ERC 作为默认均衡配置、以 GMV 作为防御配置**，配合**季度或半年度再平衡**，个股龙头回看窗口设定于 **120—250 交易日**（行业指数池 GMV 建议延长至 **250—500 交易日**），并保留 **5% 单股最低持仓下限**以控制踏空风险；（3）**谨慎使用 RB 与 MSR**——仅当篮子内全部个股均经严格基本面筛选、长期盈利韧性可靠时，再考虑启用短窗（60 交易日）与温和强度（<em>γ</em> = 0.5）的 RB 倾斜；MSR 则不宜直接作为实盘样本外调仓指令。
 
 ---
 
-## 附录：Pool A vs Pool P 龙头对照表与研究局限
+## 八、结论
 
-### 1. 研究方法论局限声明
+本文以 A 股跨行业龙头为研究对象，在严格消除起跑线偏移、修正停牌零收益伪低波偏误并控制组合重叠聚类相关性的前提下，完成了逾 40 万次（含 302,400 次五因子主析因）样本外日频全收益回测，得出以下核心结论：
 
-- **幸存者与退市偏差（残留）**：`Pool P` 虽然严格按 **2010-12-31 历史真实总市值** 从现存 2010 年前上市股票中选出行业第一（105 只候选股全部拉取历史时点市值），解决了「龙头更替前视偏差」，但未纳入 2011–2026 年间已**退市**的公司。不过由于各申万一级 2010 年的市值第一名几乎均为超大型央国企或全国性龙头，该层级的实际退市率极低，仅少量行业（如重组后的盐湖股份、借壳的分众传媒）存在特殊事件，本文已通过 `P_clean` 池（28 行业）单独验证结论稳健。
-- **涨跌停板与流动性冲击**：调仓日停牌已实现仓位冻结，但未对极端行情下「一字涨跌停无法按收盘价成交」做顺延撮合；不过大盘龙头除 2015 年 7 月千股跌停极少数交易日外，绝大多数季/半年首日均可正常成交，且 50 bps 单边费率压力测试已留出充足安全垫。
-- **税费与现金流简化**：全收益复权价假设分红免税即时再投资，未计入持股不足 1 年的差异化红利税（季/半年调仓中 `ERC / InvVol` 年换手仅 24%–36%，底仓多数持股逾年，实际红利税拖累较小）。
-- **无宏观估值择时**：本文聚焦「全仓内部动态权重」的纯净对比，未引入权益估值温度计或股债动态配比（后者可配合工作台「1. 大盘估值」联动使用）。
+第一，在决定长期投资结果的因素排序中，**选股差异居于主导地位**（占总方差 58%–76%）；锁定标的组合后，**权重配置方案是决定风险调整收益与波动率的首要可调杠杆**（占净夏普组内方差 23.2%–42.2%），再平衡周期居次，而回看窗口主效应微弱（仅占 0.11%–0.57%），表现为典型的二阶宽高原参数。
 
-### 2. Pool A（2026 Top-1）与 Pool P（2010 PIT Top-1）30 行业完整对照
+第二，动态调仓在 A 股跨行业龙头组合中**具有稳健且显著的统计有效性**，其收益由两层构成：一是定期再平衡本身带来的 **Fernholz–Shay 几何分散红利**（个股池 +1.74 至 +2.73 个百分点/年）；二是纯风险权重方案带来的**低波降险与动态再配置超额**。在 7 种权重方案中，GMV 在全部 9 个标的池的点估计均排名第一，ERC 与 IV 在低换手下取得最高的行业聚类 <em>t</em> 值与配对胜率（无前视池胜率 96%–99%），RB 的宽池超额主要源于其 1/<em>σ</em> 底仓而非 120 日逆向偏离，而依赖样本均值的 MSR 在全部标的池显著垫底。
 
-下表列出两个核心龙头池的全部 30 个申万一级行业代表股（19 个行业 16 年间维持同一龙头，**11 个行业发生王座更替**，已标注「更替」；公用事业因长江电力在 2008–2009 年重组停牌约一年、预热期有效交易日不足 500 日，由国投电力与华能国际分别代表）：
+第三，回看窗口不存在脱离策略与资产层级的单一最优值，呈现显著交互结构：一线龙头股纯风险配置方案在 **120 交易日**（90—180 日高原）表现最佳；逆向乖离策略在全部基础池均于 **40—60 交易日**单调占优；高相关性行业指数与高波动同行池的 GMV 则随窗口延长至 **250—500 交易日**单调改善。再平衡频率以**季度至半年度**综合表现最优。
 
-<div class="mf-table-wrap">
-  <table class="mf-table compact">
+第四，A 股「赶顶放波」的非对称波动动态、卖空约束下的低波动异象以及长期龙头更替中的自动减配机制共同解释了风险权重的历史超额。面向未来，规避 MSR、保持低相关分散与季/半年再平衡以及依托风险权重降低组合波动具备高度可迁移性，但对其绝对收益超额幅度的长期预期需充分计入宏观利率周期变化与低波赛道拥挤度。
+
+---
+
+## 附录：核心标的池行业代表股对照
+
+附表1 列出本文两个核心 30 行业龙头池（Pool A 与 Pool P）的全部申万一级行业代表股。2010 年底至 2026 年间，19 个行业维持同一市值龙头，11 个行业发生龙头更替。
+
+<p class="tbl-title">附表1　Pool A（2026 Top-1）与 Pool P（2010-12-31 PIT Top-1）行业代表股对照</p>
+<div class="acad-tbl-wrap">
+  <table class="three-line">
     <thead>
       <tr>
-        <th>申万一级行业</th>
-        <th>Pool A（2026 Top-1）</th>
-        <th>Pool P（2010 PIT Top-1）</th>
-        <th>状态</th>
-        <th>申万一级行业</th>
-        <th>Pool A（2026 Top-1）</th>
-        <th>Pool P（2010 PIT Top-1）</th>
-        <th>状态</th>
+        <th>申万一级</th>
+        <th class="tl">Pool A（2026）</th>
+        <th class="tl">Pool P（2010 PIT）</th>
+        <th class="tc">状态</th>
+        <th class="tl">申万一级</th>
+        <th class="tl">Pool A（2026）</th>
+        <th class="tl">Pool P（2010 PIT）</th>
+        <th class="tc">状态</th>
       </tr>
     </thead>
     <tbody>
       <tr>
-        <td>银行</td><td>工商银行 601398</td><td>工商银行 601398</td><td class="mf-muted">蝉联</td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">钢铁</td><td>宝钢股份 600019</td><td>宝钢股份 600019</td><td class="mf-muted">蝉联</td>
+        <td>银行</td><td class="tl">工商银行 (601398)</td><td class="tl">工商银行 (601398)</td><td class="tc">一致</td>
+        <td class="tl">钢铁</td><td class="tl">宝钢股份 (600019)</td><td class="tl">宝钢股份 (600019)</td><td class="tc">一致</td>
       </tr>
       <tr>
-        <td>石油石化</td><td>中国石油 601857</td><td>中国石油 601857</td><td class="mf-muted">蝉联</td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">公用事业</td><td>国投电力 600886</td><td>华能国际 600011</td><td><span class="mf-badge mid">更替</span></td>
+        <td>石油石化</td><td class="tl">中国石油 (601857)</td><td class="tl">中国石油 (601857)</td><td class="tc">一致</td>
+        <td class="tl">公用事业</td><td class="tl">国投电力 (600886)</td><td class="tl">华能国际 (600011)</td><td class="tc">更替</td>
       </tr>
       <tr>
-        <td>食品饮料</td><td>贵州茅台 600519</td><td>贵州茅台 600519</td><td class="mf-muted">蝉联</td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">建筑材料</td><td>中国巨石 600176</td><td>海螺水泥 600585</td><td><span class="mf-badge mid">更替</span></td>
+        <td>食品饮料</td><td class="tl">贵州茅台 (600519)</td><td class="tl">贵州茅台 (600519)</td><td class="tc">一致</td>
+        <td class="tl">建筑材料</td><td class="tl">中国巨石 (600176)</td><td class="tl">海螺水泥 (600585)</td><td class="tc">更替</td>
       </tr>
       <tr>
-        <td>煤炭</td><td>中国神华 601088</td><td>中国神华 601088</td><td class="mf-muted">蝉联</td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">建筑装饰</td><td>中国中铁 601390</td><td>中国中铁 601390</td><td class="mf-muted">蝉联</td>
+        <td>煤炭</td><td class="tl">中国神华 (601088)</td><td class="tl">中国神华 (601088)</td><td class="tc">一致</td>
+        <td class="tl">建筑装饰</td><td class="tl">中国中铁 (601390)</td><td class="tl">中国中铁 (601390)</td><td class="tc">一致</td>
       </tr>
       <tr>
-        <td>非银金融</td><td>中国人寿 601628</td><td>中国人寿 601628</td><td class="mf-muted">蝉联</td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">计算机</td><td>科大讯飞 002230</td><td>科大讯飞 002230</td><td class="mf-muted">蝉联</td>
+        <td>非银金融</td><td class="tl">中国人寿 (601628)</td><td class="tl">中国人寿 (601628)</td><td class="tc">一致</td>
+        <td class="tl">计算机</td><td class="tl">科大讯飞 (002230)</td><td class="tl">科大讯飞 (002230)</td><td class="tc">一致</td>
       </tr>
       <tr>
-        <td>有色金属</td><td>紫金矿业 601899</td><td>中国铝业 601600</td><td><span class="mf-badge mid">更替</span></td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">传媒*</td><td>分众传媒 002027</td><td>分众传媒 002027</td><td class="mf-muted">蝉联</td>
+        <td>有色金属</td><td class="tl">紫金矿业 (601899)</td><td class="tl">中国铝业 (601600)</td><td class="tc">更替</td>
+        <td class="tl">传媒<sup>†</sup></td><td class="tl">分众传媒 (002027)</td><td class="tl">分众传媒 (002027)</td><td class="tc">一致</td>
       </tr>
       <tr>
-        <td>医药生物</td><td>恒瑞医药 600276</td><td>恒瑞医药 600276</td><td class="mf-muted">蝉联</td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">商贸零售</td><td>小商品城 600415</td><td>小商品城 600415</td><td class="mf-muted">蝉联</td>
+        <td>医药生物</td><td class="tl">恒瑞医药 (600276)</td><td class="tl">恒瑞医药 (600276)</td><td class="tc">一致</td>
+        <td class="tl">商贸零售</td><td class="tl">小商品城 (600415)</td><td class="tl">小商品城 (600415)</td><td class="tc">一致</td>
       </tr>
       <tr>
-        <td>国防军工</td><td>中国船舶 600150</td><td>中国船舶 600150</td><td class="mf-muted">蝉联</td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">综合</td><td>东阳光 600673</td><td>东阳光 600673</td><td class="mf-muted">蝉联</td>
+        <td>国防军工</td><td class="tl">中国船舶 (600150)</td><td class="tl">中国船舶 (600150)</td><td class="tc">一致</td>
+        <td class="tl">综合</td><td class="tl">东阳光 (600673)</td><td class="tl">东阳光 (600673)</td><td class="tc">一致</td>
       </tr>
       <tr>
-        <td>交通运输</td><td>中远海控 601919</td><td>中国国航 601111</td><td><span class="mf-badge mid">更替</span></td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">房地产</td><td>保利发展 600048</td><td>万科 A 000002</td><td><span class="mf-badge mid">更替</span></td>
+        <td>交通运输</td><td class="tl">中远海控 (601919)</td><td class="tl">中国国航 (601111)</td><td class="tc">更替</td>
+        <td class="tl">房地产</td><td class="tl">保利发展 (600048)</td><td class="tl">万科 A (000002)</td><td class="tc">更替</td>
       </tr>
       <tr>
-        <td>基础化工*</td><td>万华化学 600309</td><td>盐湖股份 000792</td><td><span class="mf-badge mid">更替</span></td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">纺织服饰</td><td>雅戈尔 600177</td><td>雅戈尔 600177</td><td class="mf-muted">蝉联</td>
+        <td>基础化工<sup>†</sup></td><td class="tl">万华化学 (600309)</td><td class="tl">盐湖股份 (000792)</td><td class="tc">更替</td>
+        <td class="tl">纺织服饰</td><td class="tl">雅戈尔 (600177)</td><td class="tl">雅戈尔 (600177)</td><td class="tc">一致</td>
       </tr>
       <tr>
-        <td>家用电器</td><td>格力电器 000651</td><td>格力电器 000651</td><td class="mf-muted">蝉联</td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">轻工制造</td><td>太阳纸业 002078</td><td>太阳纸业 002078</td><td class="mf-muted">蝉联</td>
+        <td>家用电器</td><td class="tl">格力电器 (000651)</td><td class="tl">格力电器 (000651)</td><td class="tc">一致</td>
+        <td class="tl">轻工制造</td><td class="tl">太阳纸业 (002078)</td><td class="tl">太阳纸业 (002078)</td><td class="tc">一致</td>
       </tr>
       <tr>
-        <td>电力设备</td><td>国电南瑞 600406</td><td>东方电气 600875</td><td><span class="mf-badge mid">更替</span></td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">农林牧渔</td><td>新希望 000876</td><td>北大荒 600598</td><td><span class="mf-badge mid">更替</span></td>
+        <td>电力设备</td><td class="tl">国电南瑞 (600406)</td><td class="tl">东方电气 (600875)</td><td class="tc">更替</td>
+        <td class="tl">农林牧渔</td><td class="tl">新希望 (000876)</td><td class="tl">北大荒 (600598)</td><td class="tc">更替</td>
       </tr>
       <tr>
-        <td>机械设备</td><td>中国中车 601766</td><td>三一重工 600031</td><td><span class="mf-badge mid">更替</span></td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">环保</td><td>瀚蓝环境 600323</td><td>首创环保 600008</td><td><span class="mf-badge mid">更替</span></td>
+        <td>机械设备</td><td class="tl">中国中车 (601766)</td><td class="tl">三一重工 (600031)</td><td class="tc">更替</td>
+        <td class="tl">环保</td><td class="tl">瀚蓝环境 (600323)</td><td class="tl">首创环保 (600008)</td><td class="tc">更替</td>
       </tr>
       <tr>
-        <td>汽车</td><td>潍柴动力 000338</td><td>上汽集团 600104</td><td><span class="mf-badge mid">更替</span></td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">社会服务</td><td>锦江酒店 600754</td><td>锦江酒店 600754</td><td class="mf-muted">蝉联</td>
+        <td>汽车</td><td class="tl">潍柴动力 (000338)</td><td class="tl">上汽集团 (600104)</td><td class="tc">更替</td>
+        <td class="tl">社会服务</td><td class="tl">锦江酒店 (600754)</td><td class="tl">锦江酒店 (600754)</td><td class="tc">一致</td>
       </tr>
       <tr>
-        <td>通信</td><td>中国联通 600050</td><td>中国联通 600050</td><td class="mf-muted">蝉联</td>
-        <td style="text-align:left;font-weight:600;color:#0f172a">美容护理</td><td>上海家化 600315</td><td>上海家化 600315</td><td class="mf-muted">蝉联</td>
+        <td>通信</td><td class="tl">中国联通 (600050)</td><td class="tl">中国联通 (600050)</td><td class="tc">一致</td>
+        <td class="tl">美容护理</td><td class="tl">上海家化 (600315)</td><td class="tl">上海家化 (600315)</td><td class="tc">一致</td>
       </tr>
     </tbody>
   </table>
 </div>
-<p class="mf-tcap">表10　Pool A 与 Pool P 全部 30 个申万一级行业龙头对照表。标 * 两行（盐湖股份 311 日破产重整停牌、分众传媒 2015 年借壳七喜控股）在纯净对照池 <code>P_clean</code> 中已同步剔除。</p>
+<p class="tbl-note"><em>注：</em>标 † 的两个行业在稳健性纯净池 P_clean 中予以剔除（盐湖股份 2020—2021 年破产重整连续停牌 311 个交易日；分众传媒于 2015 年借壳七喜控股上市）。</p>
 
 ---
 
-## 参考文献与数据来源
+### 参考文献
 
-- **数据来源与在线复现**：本站[《A股投研与组合工作台》](/economics/a-share-quant-workbench)「3. 自选组合」引擎及 v5 量化数据接口（2005–2026 申万一级动态流通市值加权全收益指数与个股后复权日线，1 年新股缓冲期）。
-- **Fernholz, R., &amp; Shay, B. (1982).** *Stochastic Portfolio Theory and Stock Market Equilibrium.* Journal of Finance, 37(2), 615–624.（等权定期再平衡超额增长率公式来源。）
-- **Michaud, R. O. (1989).** *The Markowitz Optimization Enigma: Is ‘Optimized’ Optimal?* Financial Analysts Journal, 45(1), 31–42.（均值–方差最大夏普组合「估计误差放大器」理论。）
-- **DeMiguel, V., Garlappi, L., &amp; Uppal, R. (2009).** *Optimal Versus Naive Diversification: How Inefficient is the 1/N Portfolio Strategy?* Review of Financial Studies, 22(5), 1915–1953.（参数估计误差下 1/N 基准与风险优化组合的经典样本外对比。）
-- **Maillard, S., Roncalli, T., &amp; Teïletche, J. (2010).** *The Properties of Equally Weighted Risk Contribution Portfolios.* Journal of Portfolio Management, 36(4), 60–70.（风险平价 ERC 的理论性质与介于等权与最小方差之间的波动位置。）
-- **Choueifaty, Y., &amp; Coignard, Y. (2008).** *Toward Maximum Diversification.* Journal of Portfolio Management, 35(1), 40–51.（最大分散度组合与分散比率 DR。）
-- **Frazzini, A., &amp; Pedersen, L. H. (2014).** *Betting Against Beta.* Journal of Financial Economics, 111(1), 1–25; **Baker, M., Bradley, B., &amp; Wurgler, J. (2011).** *Benchmarks as Limits to Arbitrage: Understanding the Low-Volatility Anomaly.* Financial Analysts Journal, 67(1), 40–54.（低波动异象的杠杆约束与相对排名行为机理。）
-- **Ledoit, O., &amp; Wolf, M. (2004).** *Honey, I Shrunk the Sample Covariance Matrix.* Journal of Portfolio Management, 30(4), 110–119.（高相关或短窗口下样本协方差矩阵求逆误差的来源与收缩原理。）
+<div class="acad-ref">
+
+[1] Fernholz, R., &amp; Shay, B. (1982). Stochastic portfolio theory and stock market equilibrium. *Journal of Finance*, 37(2), 615–624.
+
+[2] Michaud, R. O. (1989). The Markowitz optimization enigma: Is "optimized" optimal? *Financial Analysts Journal*, 45(1), 31–42.
+
+[3] DeMiguel, V., Garlappi, L., &amp; Uppal, R. (2009). Optimal versus naive diversification: How inefficient is the 1/<em>N</em> portfolio strategy? *Review of Financial Studies*, 22(5), 1915–1953.
+
+[4] Maillard, S., Roncalli, T., &amp; Teïletche, J. (2010). The properties of equally weighted risk contribution portfolios. *Journal of Portfolio Management*, 36(4), 60–70.
+
+[5] Choueifaty, Y., &amp; Coignard, Y. (2008). Toward maximum diversification. *Journal of Portfolio Management*, 35(1), 40–51.
+
+[6] Baker, M., Bradley, B., &amp; Wurgler, J. (2011). Benchmarks as limits to arbitrage: Understanding the low-volatility anomaly. *Financial Analysts Journal*, 67(1), 40–54.
+
+[7] Frazzini, A., &amp; Pedersen, L. H. (2014). Betting against beta. *Journal of Financial Economics*, 111(1), 1–25.
+
+[8] Ledoit, O., &amp; Wolf, M. (2004). Honey, I shrunk the sample covariance matrix. *Journal of Portfolio Management*, 30(4), 110–119.
+
+</div>
