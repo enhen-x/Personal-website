@@ -555,9 +555,9 @@ description: 基于本站「自选组合」优化引擎，跨 9 个标的池执�
 </div>
 <p class="tbl-note"><em>注：</em>单池样本量 <em>N</em> = 33,600。二阶交互项为「策略 × 周期」「策略 × 回看」「周期 × 回看」与「<em>K</em> × 策略」四项方差贡献之和；高阶残差包含组合固定效应与策略参数的交互项（即同一策略在不同股票篮子上的异质性表现）。</p>
 
-![两级多因素方差分解与扣费年化收益四因子归因](/photos/经济/a-share-rebalancing-multifactor-study/fig4_anova_and_attribution.svg)
+![两级多因素方差分解与相对买入持有的净超额收益归因](/photos/经济/a-share-rebalancing-multifactor-study/fig1_anova_attribution.png)
 
-<p style="text-align:center; font-size:0.9em; color:#666;">图1 两级多因素方差分解与扣费年化收益四因子归因（Pool P，2011—2026）</p>
+<p style="text-align:center; font-size:0.9em; color:#666;">图1 两级多因素方差分解与相对买入持有（BH）的净超额收益归因（Pool P，2011—2026）</p>
 
 方差分解明确了跨行业组合构建的因子层级。首先，**资产选择仍是决定组合绩效差异的首要因素**，其解释了全样本 59.6%—76.3% 的净夏普比总方差以及 67.5%（Pool P）至 78.9%（Pool C）的最大回撤总方差。其次，**在标的篮子给定的条件下，权重配置方案构成最具支配力的调仓设计变量**，单独解释了 23.2%—42.2% 的净夏普比组内方差与 57.8%—80.8% 的年化波动率组内方差（在无下限对照池 A_no_floor 上高达 83.27%）。再次，**再平衡周期的边际解释力居次（0.37%—2.76%）**，而**回看窗口的主效应极为微弱（0.11%—0.57%）**，且普遍低于「策略 × 回看」二阶交互项（Pool P 中交互项为 0.74%，Pool C 中为 2.30%）。这一统计特征预示着不同权重方案对回看窗口的响应方向存在结构性分歧，单纯考察跨策略边际均值会掩盖真实机制。
 
@@ -786,11 +786,11 @@ description: 基于本站「自选组合」优化引擎，跨 9 个标的池执�
 </div>
 <p class="tbl-note"><em>注：</em>均秩为 300 个配对组合按净夏普比排序的平均名次（1 为最优，7 为最差）；胜率为该策略在 300 个配对组合中净夏普比高于 EW 的比例。*、** 分别表示经 Holm–Bonferroni 多重比较校正后 <em>p</em><sub>Holm</sub> &lt; 0.05 与 <em>p</em><sub>Holm</sub> &lt; 0.01（Pool A 中 ERC 与 IV 的未校正双尾 <em>p</em> 分别为 0.012 与 0.012，<em>p</em><sub>Holm</sub> 均为 0.058；在紧上限池 A_tight [5%, 35%] 中两者 <em>p</em><sub>Holm</sub> 均为 0.049）。BH 行括号内 <em>t</em> 值反映 EW 相对 BH 的配对显著性。</p>
 
-![Pool P 风险-收益前沿与行业刀切法显著性检验](/photos/经济/a-share-rebalancing-multifactor-study/fig1_strategy_frontier.svg)
+![Pool P 风险-收益空间与行业刀切法置信区间森林图](/photos/经济/a-share-rebalancing-multifactor-study/fig2_frontier_forest.png)
 
-<p style="text-align:center; font-size:0.9em; color:#666;">图2 无前视偏差池（Pool P）扣费风险–收益前沿与相对等权的 Δ净夏普森林图（95% 行业刀切法置信区间）</p>
+<p style="text-align:center; font-size:0.9em; color:#666;">图2 无前视偏差池（Pool P）扣费风险–收益空间与相对等权的 Δ净夏普行业刀切法置信区间（* <em>p</em><sub>Holm</sub> &lt; 0.05，** <em>p</em><sub>Holm</sub> &lt; 0.01）</p>
 
-结合表5 与图1(b) 的四因子收益归因，七种权重方案呈现出清晰的四层统计梯队：
+结合表5 与图1(c) 的净超额收益归因，七种权重方案呈现出清晰的四层统计梯队：
 
 **第一梯队（点估计最优）：GMV。** 作为唯一同时利用波动率异质性与完整相关性矩阵进行方差最小化的策略，GMV 在 Pool P 与 Pool A（以及后文其余 7 个对照池）中均取得最高的净年化收益率（10.58% / 12.12%）、最高的净夏普比（0.372 / 0.455）、最低的年化波动率（23.84% / 22.77%）与最小的最大回撤（−45.7% / −47.4%）。在 Pool P 上，GMV 较 EW 年化超额 +2.23 个百分点（<em>t</em><sub>JK</sub> = 3.15, <em>p</em><sub>Holm</sub> = 0.015），Δ净夏普 +0.116（<em>t</em><sub>JK</sub> = 3.54, <em>p</em><sub>Holm</sub> = 0.005）。其结构性代价在于权重向低波防御行业集中，因此行业刀切法标准误相对较大（<em>SE</em><sub>SR</sub> = 0.0328，约为 ERC 的 2.4 倍），且年化单边换手率达 60.5%。
 
@@ -1158,9 +1158,9 @@ description: 基于本站「自选组合」优化引擎，跨 9 个标的池执�
 </div>
 <p class="tbl-note"><em>注：</em>加粗数值表示同行最优回看窗口。* 表示未校正双尾行业刀切法 <em>p</em> &lt; 0.05。在纯净池 P_clean 上，ERC 的 120d 亦显著优于 250d（<em>t</em><sub>JK</sub> = 2.23, <em>p</em> = 0.034）与 500d（<em>t</em><sub>JK</sub> = 2.56, <em>p</em> = 0.016）；Pool P 中 MD 的 120d 显著优于 60d（<em>t</em><sub>JK</sub> = 2.09, <em>p</em> = 0.046）。</p>
 
-![9 档精细回看窗口净夏普曲线](/photos/经济/a-share-rebalancing-multifactor-study/fig3_lookback_curve.svg)
+![9 档精细回看窗口净夏普曲线](/photos/经济/a-share-rebalancing-multifactor-study/fig3_lookback_sweep.png)
 
-<p style="text-align:center; font-size:0.9em; color:#666;">图3 9 档精细回看窗口（20—500 交易日）的扣费年化夏普比曲线（季度再平衡，阴影区示风险权重高原）</p>
+<p style="text-align:center; font-size:0.9em; color:#666;">图3 9 档精细回看窗口（20—500 交易日，对数横轴）的扣费年化夏普比曲线（季度再平衡，阴影区示风险权重高原）</p>
 
 上述结果揭示了支配回看窗口选择的三重统计机制。第一，对于**一线龙头股上的纯风险配置策略（GMV、ERC、IV、MD）**，20—40 日短窗易受季报与短期情绪冲击，推高换手率（GMV 在 60d 年换手 93%，120d 降至 67%）；而 500 日长窗（EWMA 半衰期 167 日）滞后过深，难以及时响应 A 股 6—12 个月尺度的波动率状态切换。**<em>L</em> = 120 交易日（EWMA 半衰期 40 日）在噪声过滤与体制追踪之间达成均衡**，并在 90—180 日区间形成平滑高原。需要区分的是，若仅以风险最小化而非夏普比最大化为目标，GMV 的实现最大回撤在 60d 至 500d 之间仍呈微弱单调收敛（Pool P 由 −47.07% 收敛至 −44.71%，年换手由 93.0% 降至 33.7%）。
 
@@ -1239,9 +1239,9 @@ description: 基于本站「自选组合」优化引擎，跨 9 个标的池执�
 </div>
 <p class="tbl-note"><em>注：</em>加粗数值为同行按净夏普比最优的再平衡周期。在全部 112 组策略参数组合中，净夏普比最高配置如下：Pool A 与 Pool P 均为「GMV + 半年度 + 120d」（13.17% / 0.494 与 11.62% / 0.412）；P_clean 为「GMV + 季度 + 120d」（11.18% / 0.412）；Pool C 为「GMV + 半年度 + 500d」（6.39% / 0.202）。</p>
 
-![策略×再平衡周期矩阵与组合持股规模演进](/photos/经济/a-share-rebalancing-multifactor-study/fig5_heatmaps_and_k.svg)
+![策略×再平衡周期矩阵与组合持股规模演进](/photos/经济/a-share-rebalancing-multifactor-study/fig4_freq_matrix_k.png)
 
-<p style="text-align:center; font-size:0.9em; color:#666;">图4 策略 × 再平衡周期净夏普矩阵（Pool P）与组合持股规模 <em>K</em> = 3–7 净夏普演进（Pool A）</p>
+<p style="text-align:center; font-size:0.9em; color:#666;">图4 策略 × 再平衡周期净夏普矩阵（Pool P，单元格下行为净年化/年换手）与组合持股规模 <em>K</em> = 3–7 演进（Pool A）</p>
 
 ### 3. 组合规模（<em>K</em>）与参数稳健性检验
 
@@ -1454,9 +1454,9 @@ description: 基于本站「自选组合」优化引擎，跨 9 个标的池执�
 </div>
 <p class="tbl-note"><em>注：</em>Pool A 与 Pool C 的分阶段方向同构。在 2014—2015 周期的 Pool C 行业指数池中，RB 曾以 +52.14% 居首位（GMV 为 +50.84%）；在 2016—2020 周期的 Pool A 中，BH 年化达 +16.03%，高于 GMV（+12.55%）与 RB（+11.71%），但随后在 2021—2026 周期 BH 回落至 +3.96%（最大回撤 −37.87%），而 GMV 保持 +11.08%（最大回撤 −27.67%）。</p>
 
-![四轮市场周期分阶段表现与 RB 策略消融检验](/photos/经济/a-share-rebalancing-multifactor-study/fig6_regimes_and_ablation.svg)
+![四轮市场周期分阶段表现与 RB 策略消融检验](/photos/经济/a-share-rebalancing-multifactor-study/fig5_regimes_ablation.png)
 
-<p style="text-align:center; font-size:0.9em; color:#666;">图5 四轮 A 股市场周期相对等权的超额年化收益率与 RB 策略机制消融（Pool P）</p>
+<p style="text-align:center; font-size:0.9em; color:#666;">图5 四轮 A 股市场周期相对等权的超额年化收益率与 RB 策略绩效/换手率消融（Pool P，季度再平衡）</p>
 
 ### 2. A 股微观结构与收益来源辨析
 
@@ -1478,9 +1478,9 @@ description: 基于本站「自选组合」优化引擎，跨 9 个标的池执�
 
 图6 汇总了 7 个独立标的池（累计 235,200 次主池回测）中各策略相对同池 EW 的 Δ净夏普比、行业刀切法 <em>t</em> 值及 7 池 Friedman 平均秩。
 
-![跨 7 个独立标的池的 Δ净夏普与排名一致性矩阵](/photos/经济/a-share-rebalancing-multifactor-study/fig2_cross_pool_ranking.svg)
+![跨 7 个独立标的池的 Δ净夏普与排名一致性矩阵](/photos/经济/a-share-rebalancing-multifactor-study/fig6_cross_pool_matrix.png)
 
-<p style="text-align:center; font-size:0.9em; color:#666;">图6 跨 7 个独立标的池的 Δ净夏普比（相对同池 EW）与 Friedman 平均秩一致性矩阵</p>
+<p style="text-align:center; font-size:0.9em; color:#666;">图6 跨 7 个独立标的池的 Δ净夏普比（分设个股池与行业指数池独立色标，* <em>p</em><sub>Holm</sub> &lt; 0.05，** <em>p</em><sub>Holm</sub> &lt; 0.01）与 7 池 Friedman 平均秩及全距</p>
 
 横向检验呈现三点稳健证据。第一，**四层策略排序在全部 7 个独立宇宙中未发生一次根本性反转**：7 池净夏普平均秩依次为 GMV（2.29）、ERC（3.10）、IV（3.43）、MD（3.66）、RB（4.15）、EW（5.26）与 MSR（6.12）。即使在覆盖 2008 年股灾（全A最大回撤 −71.8%）的 18.84 年超长周期 C_long 上，上述结构依然成立。第二，**结论对极端重组与借壳个股高度稳健**：在同时剔除盐湖股份（311 日停牌）与分众传媒（2015 年借壳七喜控股，2010 年底原壳股市值约 19.5 亿元）的 P_clean 池中，GMV 仍以 10.14%（<em>SR</em> = 0.364，相对 EW Δ年化 +2.02 个百分点，<em>t</em><sub>JK</sub> = 2.78, <em>p</em><sub>Holm</sub> = 0.040）领跑，ERC 与 IV 的 Δ净夏普 <em>t</em> 值分别为 4.57 与 4.71（<em>p</em><sub>Holm</sub> = 0.0005 与 0.0004，胜率均为 99.0%）。第三，**定量比较 Pool A 与 Pool P 揭示了前视偏差的非对称影响**：16 年间 11/30 个行业发生龙头更替，这一事后信息分别给 MSR、EW 与 BH 的年化收益率虚增了 +3.12、+2.94 与 +2.54 个百分点，但仅给 GMV 虚增了 +1.54 个百分点。换言之，**在缺乏未来信息的真实历史组合（Pool P）中，风险权重相对 EW 的超额优势反而显著扩大**（GMV 由 +0.84 扩大至 +2.23 个百分点，<em>t</em><sub>JK</sub> 由 1.07 升至 3.15）。其内在原因在于，行业王座更替过程中被淘汰的旧龙头（如中国铝业、万科 A、华能国际、中国国航等）往往伴随长期波动率抬升与趋势弱化，风险权重在客观上充当了「自动减配衰退龙头」的缓冲机制。
 
