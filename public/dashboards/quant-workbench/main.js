@@ -8,7 +8,9 @@ import {
   applyScreenerPreset,
   clearScreenerInputs,
   renderScreenerTable,
-  runScreener
+  runScreener,
+  enrichScreenerSlowVars,
+  getScreenerExportRows
 } from "./screener.js";
 import {
   renderStockKlineCharts,
@@ -206,7 +208,7 @@ function setTab(tab, opts = {}) {
       requestAnimationFrame(() => renderAllStockCharts());
     }
   } else if (tab === "screener") {
-    noteEl.textContent = "54 字段全市场预计算快照筛选，含申万行业、估值与股息率";
+    noteEl.textContent = "54 字段快照 + 实证慢变量五件套（去壳30% · BM/EP/DY/OCFA/ACC/AG · 申万行业内综合分）";
     if (!STATE.screenerLoaded) runScreener(false);
   } else if (tab === "inspect") {
     noteEl.textContent = "全库就绪度、数据新鲜度、同步任务与个股样本交叉检验";
@@ -769,12 +771,21 @@ function bindEvents() {
   document.getElementById("f-sort-by").addEventListener("change", () => runScreener(true));
   document.getElementById("f-sort-dir").addEventListener("change", () => runScreener(true));
   document.getElementById("f-limit").addEventListener("change", () => runScreener(true));
+  ["f-ex-shell30", "f-ex-st", "f-ex-bj", "f-sw-l1", "f-per-ind"].forEach(id => {
+    document.getElementById(id)?.addEventListener("change", () => runScreener(true));
+  });
+  document.getElementById("btn-scr-enrich")?.addEventListener("click", () => enrichScreenerSlowVars());
 
   document.querySelectorAll("#seg-scr-view button").forEach(btn => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("#seg-scr-view button").forEach(b => b.classList.toggle("active", b === btn));
+      const prevView = STATE.screener.view;
       STATE.screener.view = btn.dataset.view;
-      renderScreenerTable();
+      if (STATE.screener.view === "slow" && !STATE.screener.clientMode) {
+        runScreener(false);
+      } else if (prevView !== STATE.screener.view) {
+        renderScreenerTable();
+      }
     });
   });
 
@@ -788,9 +799,9 @@ function bindEvents() {
   });
 
   document.getElementById("btn-scr-csv").addEventListener("click", () => {
-    const items = STATE.screener.items || [];
+    const items = getScreenerExportRows();
     if (!items.length) return;
-    const allKeys = Object.keys(items[0]);
+    const allKeys = Object.keys(items[0]).filter(k => !k.startsWith("_"));
     downloadCsv(
       `screener_${new Date().toISOString().slice(0, 10)}.csv`,
       allKeys,
@@ -1520,7 +1531,25 @@ function initApp() {
   setScreenerHandlers({
     onOpenStock: (c) => openStockTab(c, false),
     onAddCompare: addCompareStock,
-    onRemoveCompare: removeCompareStock
+    onRemoveCompare: removeCompareStock,
+    onToggleWatchlist: (code, name) => {
+      const clean = String(code || "").trim().toUpperCase();
+      if (!clean) return false;
+      const idx = STATE.watchlist.findIndex(it => it.code === clean);
+      let nowIn = false;
+      if (idx >= 0) {
+        STATE.watchlist.splice(idx, 1);
+      } else {
+        STATE.watchlist.unshift({ code: clean, name: String(name || "") });
+        if (STATE.watchlist.length > 20) STATE.watchlist = STATE.watchlist.slice(0, 20);
+        nowIn = true;
+      }
+      saveWatchlist();
+      syncStockWatchButton();
+      renderWatchlistBar();
+      renderPortfolioWatchlistBar();
+      return nowIn;
+    }
   });
   setCompareHandlers({
     onOpenStock: openStockTab

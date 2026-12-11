@@ -11,7 +11,13 @@ export const STATE = {
     sort_by: "avg_turnover_20d",
     sort_dir: "desc",
     total: 0,
-    items: []
+    items: [],
+    filteredAll: [],
+    clientMode: false,
+    mcapCut30: null,
+    universeCount: 0,
+    enrichedCount: 0,
+    enriching: false
   },
   stock: {
     code: "600519.SH",

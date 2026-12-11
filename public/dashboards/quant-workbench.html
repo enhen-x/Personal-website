@@ -405,6 +405,8 @@
       <div class="presets-row">
         <div class="preset-pills">
           <span class="ctrl-label">常用策略预设:</span>
+          <button type="button" class="preset-btn scr-preset empirical" data-preset="empirical_slow" title="基于《A股行业内基本面因子的阶次分化与领先滞后结构》实证：去壳30% + BM/EP/DY/OCFA/ACC/AG 行业内复合打分">实证·慢变量五件套</button>
+          <button type="button" class="preset-btn scr-preset empirical" data-preset="empirical_balanced" title="慢变量五件套 + 每申万一级行业最多保留2只，便于直接构建跨行业低相关组合">实证·跨行业慢变量精选</button>
           <button type="button" class="preset-btn scr-preset active" data-preset="liquid">高活跃成交</button>
           <button type="button" class="preset-btn scr-preset" data-preset="quality">高ROE低负债</button>
           <button type="button" class="preset-btn scr-preset" data-preset="value_div">低估高息</button>
@@ -421,154 +423,237 @@
         </div>
       </div>
 
-      <div class="filter-grid" id="scr-form">
-        <div class="field">
-          <label for="f-q">代码或简称搜索 (q)</label>
-          <input id="f-q" class="input" type="text" placeholder="如 茅台 / 600519 / 300" />
-        </div>
-        <div class="field">
-          <label for="f-exchange">交易所 (exchange)</label>
-          <select id="f-exchange" class="select">
-            <option value="">全部 (SH / SZ / BJ)</option>
-            <option value="SH">上交所 (SH)</option>
-            <option value="SZ">深交所 (SZ)</option>
-            <option value="BJ">北交所 (BJ)</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>最新前复权收盘价区间 (元)</label>
-          <div class="range-pair">
-            <input id="f-min-close" class="input mono" type="number" step="0.1" placeholder="最低" />
-            <span class="range-sep">~</span>
-            <input id="f-max-close" class="input mono" type="number" step="0.1" placeholder="最高" />
+      <div id="scr-form">
+        <!-- Empirical Slow-Variables Panel -->
+        <div class="scr-slow-panel" id="scr-slow-panel">
+          <div class="scr-slow-head">
+            <div class="scr-slow-title">
+              <span class="scr-slow-tag">实证慢变量</span>
+              <span>行业内长线选股五件套（BM · EP · DY · OCFA · ACC · AG）</span>
+            </div>
+            <a class="scr-slow-link" href="/economics/a-share-intra-industry-fundamental-factors" target="_top">查看实证研究全文 →</a>
           </div>
-        </div>
-        <div class="field">
-          <label for="f-min-turnover">20日日均成交额下限 (亿元)</label>
-          <input id="f-min-turnover" class="input mono" type="number" step="0.1" placeholder="如 0.5 (即5000万)" />
+
+          <div class="scr-toggle-row">
+            <label class="scr-chk-pill" title="剔除全市场非北交所总市值最小的 30% 壳股（LSY 2019 标准）">
+              <input type="checkbox" id="f-ex-shell30" />
+              <span>剔除后30%壳股</span>
+              <span id="scr-shell-cutoff" class="scr-cutoff-pill">未载入</span>
+            </label>
+            <label class="scr-chk-pill" title="剔除 ST / *ST / 退市警示及 TTM 亏损或负净资产标的">
+              <input type="checkbox" id="f-ex-st" />
+              <span>剔除ST与亏损</span>
+            </label>
+            <label class="scr-chk-pill" title="与实证口径一致，排除北交所标的">
+              <input type="checkbox" id="f-ex-bj" />
+              <span>排除北交所</span>
+            </label>
+            <div class="inline-group" style="gap:6px;">
+              <span class="ctrl-label">申万一级:</span>
+              <select id="f-sw-l1" class="select" style="width:136px;height:28px;font-size:12px;">
+                <option value="">全部行业</option>
+              </select>
+            </div>
+            <div class="inline-group" style="gap:6px;">
+              <span class="ctrl-label">行业均衡:</span>
+              <select id="f-per-ind" class="select" style="width:128px;height:28px;font-size:12px;" title="按当前排序取每个申万一级行业前 K 只，避免单一行业霸榜">
+                <option value="0">不限数量</option>
+                <option value="1">每行业 Top 1</option>
+                <option value="2">每行业 Top 2</option>
+                <option value="3">每行业 Top 3</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="scr-slow-grid">
+            <div class="field">
+              <label for="f-min-bm">BM 下限 <span class="scr-field-hint">(1/PB)</span></label>
+              <input id="f-min-bm" class="input mono" type="number" step="0.05" placeholder="如 0.45 (PB≤2.2)" />
+            </div>
+            <div class="field">
+              <label for="f-min-ep">EP 下限 % <span class="scr-field-hint">(1/PE)</span></label>
+              <input id="f-min-ep" class="input mono" type="number" step="0.5" placeholder="如 5.0 (PE≤20)" />
+            </div>
+            <div class="field">
+              <label>DY 股息率 TTM % <span class="scr-field-hint">(分红)</span></label>
+              <div class="range-pair">
+                <input id="f-min-div" class="input mono" type="number" step="0.5" placeholder="下限" />
+                <span class="range-sep">~</span>
+                <input id="f-max-div" class="input mono" type="number" step="0.5" placeholder="上限" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="f-min-ocfa">OCFA_L 下限 % <span class="scr-field-hint">(OCF/资产)</span></label>
+              <input id="f-min-ocfa" class="input mono" type="number" step="0.5" placeholder="如 4.0 (金融豁免)" />
+            </div>
+            <div class="field">
+              <label for="f-max-acc">ACC_L 上限 % <span class="scr-field-hint">(应计/资产)</span></label>
+              <input id="f-max-acc" class="input mono" type="number" step="0.5" placeholder="如 2.0 (金融豁免)" />
+            </div>
+            <div class="field">
+              <label for="f-max-ag">AG 上限 % <span class="scr-field-hint">(资产增速)</span></label>
+              <input id="f-max-ag" class="input mono" type="number" step="1" placeholder="如 15 (核验生效)" />
+            </div>
+          </div>
+
+          <div class="scr-enrich-bar">
+            <div class="inline-group">
+              <button type="button" id="btn-scr-enrich" class="btn btn-sm" title="批量拉取候选股近10期三表，严格按论文平均资产口径核验 AG（总资产同比增速）、精确 ACC_L / OCFA_L 及 1 阶 ΔROE">⚡ 核验资产增速 AG 与 ΔROE</button>
+              <select id="f-enrich-n" class="select mono" style="width:94px;height:28px;font-size:11.5px;">
+                <option value="30">前 30 只</option>
+                <option value="60" selected>前 60 只</option>
+                <option value="100">前 100 只</option>
+              </select>
+              <span id="scr-enrich-status">快照已即时计算 BM/EP/DY/OCFA/ACC 与行业内综合分；点击左侧按钮补全 AG（资产增速）与 1 阶 ΔROE</span>
+            </div>
+          </div>
         </div>
 
-        <div class="field">
-          <label>最新单日涨跌幅区间 (%)</label>
-          <div class="range-pair">
-            <input id="f-min-pct1" class="input mono" type="number" step="0.5" placeholder="下限" />
-            <span class="range-sep">~</span>
-            <input id="f-max-pct1" class="input mono" type="number" step="0.5" placeholder="上限" />
+        <div class="filter-grid">
+          <div class="field">
+            <label for="f-q">代码或简称搜索 (q)</label>
+            <input id="f-q" class="input" type="text" placeholder="如 茅台 / 600519 / 300" />
           </div>
-        </div>
-        <div class="field">
-          <label>近 20 日涨跌幅区间 (%)</label>
-          <div class="range-pair">
-            <input id="f-min-pct20" class="input mono" type="number" step="1" placeholder="下限" />
-            <span class="range-sep">~</span>
-            <input id="f-max-pct20" class="input mono" type="number" step="1" placeholder="上限" />
+          <div class="field">
+            <label for="f-exchange">交易所 (exchange)</label>
+            <select id="f-exchange" class="select">
+              <option value="">全部 (SH / SZ / BJ)</option>
+              <option value="SH">上交所 (SH)</option>
+              <option value="SZ">深交所 (SZ)</option>
+              <option value="BJ">北交所 (BJ)</option>
+            </select>
           </div>
-        </div>
-        <div class="field">
-          <label>近 60 日涨跌幅区间 (%)</label>
-          <div class="range-pair">
-            <input id="f-min-pct60" class="input mono" type="number" step="1" placeholder="下限" />
-            <span class="range-sep">~</span>
-            <input id="f-max-pct60" class="input mono" type="number" step="1" placeholder="上限" />
+          <div class="field">
+            <label>最新前复权收盘价区间 (元)</label>
+            <div class="range-pair">
+              <input id="f-min-close" class="input mono" type="number" step="0.1" placeholder="最低" />
+              <span class="range-sep">~</span>
+              <input id="f-max-close" class="input mono" type="number" step="0.1" placeholder="最高" />
+            </div>
           </div>
-        </div>
-        <div class="field">
-          <label>近 250 日涨跌幅区间 (%)</label>
-          <div class="range-pair">
-            <input id="f-min-pct250" class="input mono" type="number" step="1" placeholder="下限" />
-            <span class="range-sep">~</span>
-            <input id="f-max-pct250" class="input mono" type="number" step="1" placeholder="上限" />
+          <div class="field">
+            <label for="f-min-turnover">20日日均成交额下限 (亿元)</label>
+            <input id="f-min-turnover" class="input mono" type="number" step="0.1" placeholder="如 0.5 (即5000万)" />
           </div>
-        </div>
 
-        <div class="field">
-          <label for="f-min-roe">TTM ROE 下限 (%)</label>
-          <input id="f-min-roe" class="input mono" type="number" step="1" placeholder="如 15" />
-        </div>
-        <div class="field">
-          <label for="f-min-rev-yoy">单季营收同比下限 (%)</label>
-          <input id="f-min-rev-yoy" class="input mono" type="number" step="1" placeholder="如 10" />
-        </div>
-        <div class="field">
-          <label for="f-min-np-yoy">单季归母净利同比下限 (%)</label>
-          <input id="f-min-np-yoy" class="input mono" type="number" step="1" placeholder="如 15" />
-        </div>
-        <div class="field">
-          <label for="f-max-debt">资产负债率上限 (%)</label>
-          <input id="f-max-debt" class="input mono" type="number" step="1" placeholder="如 60" />
-        </div>
+          <div class="field">
+            <label>最新单日涨跌幅区间 (%)</label>
+            <div class="range-pair">
+              <input id="f-min-pct1" class="input mono" type="number" step="0.5" placeholder="下限" />
+              <span class="range-sep">~</span>
+              <input id="f-max-pct1" class="input mono" type="number" step="0.5" placeholder="上限" />
+            </div>
+          </div>
+          <div class="field">
+            <label>近 20 日涨跌幅区间 (%)</label>
+            <div class="range-pair">
+              <input id="f-min-pct20" class="input mono" type="number" step="1" placeholder="下限" />
+              <span class="range-sep">~</span>
+              <input id="f-max-pct20" class="input mono" type="number" step="1" placeholder="上限" />
+            </div>
+          </div>
+          <div class="field">
+            <label>近 60 日涨跌幅区间 (%)</label>
+            <div class="range-pair">
+              <input id="f-min-pct60" class="input mono" type="number" step="1" placeholder="下限" />
+              <span class="range-sep">~</span>
+              <input id="f-max-pct60" class="input mono" type="number" step="1" placeholder="上限" />
+            </div>
+          </div>
+          <div class="field">
+            <label>近 250 日涨跌幅区间 (%)</label>
+            <div class="range-pair">
+              <input id="f-min-pct250" class="input mono" type="number" step="1" placeholder="下限" />
+              <span class="range-sep">~</span>
+              <input id="f-max-pct250" class="input mono" type="number" step="1" placeholder="上限" />
+            </div>
+          </div>
 
-        <div class="field">
-          <label for="f-min-gm">最新毛利率下限 (%)</label>
-          <input id="f-min-gm" class="input mono" type="number" step="1" placeholder="如 30" />
-        </div>
-        <div class="field">
-          <label for="f-min-nm">最新净利率下限 (%)</label>
-          <input id="f-min-nm" class="input mono" type="number" step="1" placeholder="如 10" />
-        </div>
-        <div class="field">
-          <label for="f-min-ocf">TTM 经营现金流/净利下限</label>
-          <input id="f-min-ocf" class="input mono" type="number" step="0.1" placeholder="如 0.8" />
-        </div>
-        <div class="field">
-          <label for="f-min-rd">研发费用率下限 (%)</label>
-          <input id="f-min-rd" class="input mono" type="number" step="0.5" placeholder="如 5" />
-        </div>
+          <div class="field">
+            <label for="f-min-roe">TTM ROE 下限 (%)</label>
+            <input id="f-min-roe" class="input mono" type="number" step="1" placeholder="如 15" />
+          </div>
+          <div class="field">
+            <label for="f-min-rev-yoy">单季营收同比下限 (%)</label>
+            <input id="f-min-rev-yoy" class="input mono" type="number" step="1" placeholder="如 10" />
+          </div>
+          <div class="field">
+            <label for="f-min-np-yoy">单季归母净利同比下限 (%)</label>
+            <input id="f-min-np-yoy" class="input mono" type="number" step="1" placeholder="如 15" />
+          </div>
+          <div class="field">
+            <label for="f-max-debt">资产负债率上限 (%)</label>
+            <input id="f-max-debt" class="input mono" type="number" step="1" placeholder="如 60" />
+          </div>
 
-        <div class="field">
-          <label>PE_TTM 区间</label>
-          <div class="range-pair">
-            <input id="f-min-pe" class="input mono" type="number" step="1" placeholder="下限" />
-            <span class="range-sep">~</span>
-            <input id="f-max-pe" class="input mono" type="number" step="1" placeholder="上限" />
+          <div class="field">
+            <label for="f-min-gm">最新毛利率下限 (%)</label>
+            <input id="f-min-gm" class="input mono" type="number" step="1" placeholder="如 30" />
           </div>
-        </div>
-        <div class="field">
-          <label>市净率 PB 区间</label>
-          <div class="range-pair">
-            <input id="f-min-pb" class="input mono" type="number" step="0.1" placeholder="下限" />
-            <span class="range-sep">~</span>
-            <input id="f-max-pb" class="input mono" type="number" step="0.1" placeholder="上限" />
+          <div class="field">
+            <label for="f-min-nm">最新净利率下限 (%)</label>
+            <input id="f-min-nm" class="input mono" type="number" step="1" placeholder="如 10" />
           </div>
-        </div>
-        <div class="field">
-          <label>市销率 PS_TTM 区间</label>
-          <div class="range-pair">
-            <input id="f-min-ps" class="input mono" type="number" step="0.5" placeholder="下限" />
-            <span class="range-sep">~</span>
-            <input id="f-max-ps" class="input mono" type="number" step="0.5" placeholder="上限" />
+          <div class="field">
+            <label for="f-min-ocf">TTM 经营现金流/净利下限</label>
+            <input id="f-min-ocf" class="input mono" type="number" step="0.1" placeholder="如 0.8" />
           </div>
-        </div>
-        <div class="field">
-          <label>股息率 TTM 区间 (%)</label>
-          <div class="range-pair">
-            <input id="f-min-div" class="input mono" type="number" step="0.5" placeholder="下限" />
-            <span class="range-sep">~</span>
-            <input id="f-max-div" class="input mono" type="number" step="0.5" placeholder="上限" />
+          <div class="field">
+            <label for="f-min-rd">研发费用率下限 (%)</label>
+            <input id="f-min-rd" class="input mono" type="number" step="0.5" placeholder="如 5" />
           </div>
-        </div>
-        <div class="field">
-          <label>总市值区间 (亿元)</label>
-          <div class="range-pair">
-            <input id="f-min-mktcap" class="input mono" type="number" step="10" placeholder="下限" />
-            <span class="range-sep">~</span>
-            <input id="f-max-mktcap" class="input mono" type="number" step="10" placeholder="上限" />
+
+          <div class="field">
+            <label>PE_TTM 区间</label>
+            <div class="range-pair">
+              <input id="f-min-pe" class="input mono" type="number" step="1" placeholder="下限" />
+              <span class="range-sep">~</span>
+              <input id="f-max-pe" class="input mono" type="number" step="1" placeholder="上限" />
+            </div>
           </div>
-        </div>
-        <div class="field">
-          <label for="f-max-pe-pct5y">近5年 PE 分位上限 (%)</label>
-          <input id="f-max-pe-pct5y" class="input mono" type="number" step="5" placeholder="如 30" />
-        </div>
-        <div class="field">
-          <label for="f-max-pb-pct5y">近5年 PB 分位上限 (%)</label>
-          <input id="f-max-pb-pct5y" class="input mono" type="number" step="5" placeholder="如 30" />
+          <div class="field">
+            <label>市净率 PB 区间</label>
+            <div class="range-pair">
+              <input id="f-min-pb" class="input mono" type="number" step="0.1" placeholder="下限" />
+              <span class="range-sep">~</span>
+              <input id="f-max-pb" class="input mono" type="number" step="0.1" placeholder="上限" />
+            </div>
+          </div>
+          <div class="field">
+            <label>市销率 PS_TTM 区间</label>
+            <div class="range-pair">
+              <input id="f-min-ps" class="input mono" type="number" step="0.5" placeholder="下限" />
+              <span class="range-sep">~</span>
+              <input id="f-max-ps" class="input mono" type="number" step="0.5" placeholder="上限" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="f-min-slow-score">慢变量行业分下限 (0-100)</label>
+            <input id="f-min-slow-score" class="input mono" type="number" step="5" placeholder="如 75 (行业前25%)" />
+          </div>
+          <div class="field">
+            <label>总市值区间 (亿元)</label>
+            <div class="range-pair">
+              <input id="f-min-mktcap" class="input mono" type="number" step="10" placeholder="下限" />
+              <span class="range-sep">~</span>
+              <input id="f-max-mktcap" class="input mono" type="number" step="10" placeholder="上限" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="f-max-pe-pct5y">近5年 PE 分位上限 (%)</label>
+            <input id="f-max-pe-pct5y" class="input mono" type="number" step="5" placeholder="如 30" />
+          </div>
+          <div class="field">
+            <label for="f-max-pb-pct5y">近5年 PB 分位上限 (%)</label>
+            <input id="f-max-pb-pct5y" class="input mono" type="number" step="5" placeholder="如 30" />
+          </div>
         </div>
       </div>
 
       <div class="filter-actions">
         <div class="inline-group">
           <span class="ctrl-label">排序:</span>
-          <select id="f-sort-by" class="select" style="width:190px;"></select>
+          <select id="f-sort-by" class="select" style="width:210px;"></select>
           <select id="f-sort-dir" class="select" style="width:92px;">
             <option value="desc">降序 ↓</option>
             <option value="asc">升序 ↑</option>
@@ -586,6 +671,7 @@
           <span class="ctrl-label">字段分组视图:</span>
           <div class="seg" id="seg-scr-view">
             <button type="button" data-view="overview" class="active">综合概览</button>
+            <button type="button" data-view="slow">实证慢变量</button>
             <button type="button" data-view="valuation">估值与股息</button>
             <button type="button" data-view="price">量价动量</button>
             <button type="button" data-view="profit">盈利与成长</button>
@@ -607,7 +693,7 @@
       </div>
       <div class="inline-group">
         <span style="font-size:11.5px;color:var(--ink-faint);">点击表头可排序 · 点击任意行进入个股看板</span>
-        <button id="btn-scr-csv" class="btn btn-sm" type="button">导出当前页 CSV</button>
+        <button id="btn-scr-csv" class="btn btn-sm" type="button">导出筛选 CSV</button>
       </div>
     </div>
 
