@@ -244,6 +244,67 @@ function solveMinVol(cov, wCap, wFloor = 0) {
   return w;
 }
 
+function ensurePsdCov(cov, minEig = 1e-6) {
+  const n = cov.length;
+  if (n <= 1) return cov;
+  const a = Array.from({ length: n }, (_, i) => Float64Array.from(cov[i]));
+  const v = Array.from({ length: n }, (_, i) => {
+    const row = new Float64Array(n);
+    row[i] = 1;
+    return row;
+  });
+  for (let sweep = 0; sweep < 25; sweep++) {
+    let maxOff = 0;
+    for (let p = 0; p < n; p++) {
+      for (let q = p + 1; q < n; q++) {
+        const apq = a[p][q];
+        const absApq = Math.abs(apq);
+        if (absApq > maxOff) maxOff = absApq;
+        if (absApq < 1e-13) continue;
+        const app = a[p][p];
+        const aqq = a[q][q];
+        const tau = (aqq - app) / (2 * apq);
+        const t = tau >= 0 ? 1 / (tau + Math.sqrt(1 + tau * tau)) : -1 / (-tau + Math.sqrt(1 + tau * tau));
+        const c = 1 / Math.sqrt(1 + t * t);
+        const s = t * c;
+        for (let r = 0; r < n; r++) {
+          if (r === p || r === q) continue;
+          const arp = a[r][p];
+          const arq = a[r][q];
+          a[r][p] = a[p][r] = c * arp - s * arq;
+          a[r][q] = a[q][r] = s * arp + c * arq;
+        }
+        a[p][p] = c * c * app - 2 * s * c * apq + s * s * aqq;
+        a[q][q] = s * s * app + 2 * s * c * apq + c * c * aqq;
+        a[p][q] = a[q][p] = 0;
+        for (let r = 0; r < n; r++) {
+          const vrp = v[r][p];
+          const vrq = v[r][q];
+          v[r][p] = c * vrp - s * vrq;
+          v[r][q] = s * vrp + c * vrq;
+        }
+      }
+    }
+    if (maxOff < 1e-12) break;
+  }
+  let needsFix = false;
+  const eigs = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    if (a[i][i] < minEig) { eigs[i] = minEig; needsFix = true; }
+    else eigs[i] = a[i][i];
+  }
+  if (!needsFix) return cov;
+  const out = Array.from({ length: n }, () => new Float64Array(n));
+  for (let i = 0; i < n; i++) {
+    for (let j = i; j < n; j++) {
+      let s = 0;
+      for (let k = 0; k < n; k++) s += v[i][k] * eigs[k] * v[j][k];
+      out[i][j] = out[j][i] = s;
+    }
+  }
+  return out;
+}
+
 function solveErc(cov, wCap, wFloor = 0) {
   const n = cov.length;
   if (n <= 1) return [1];
@@ -274,7 +335,61 @@ function solveErc(cov, wCap, wFloor = 0) {
   }
   const s = w.reduce((acc, x) => acc + x, 0) || 1;
   w = w.map(x => x / s);
-  return (hi < 0.999 || lo > 0) ? projBoxSimplex(w, hi, lo) : w;
+  if (!(hi < 0.999 || lo > 0)) return w;
+  const clipped = projBoxSimplex(w, hi, lo);
+  const hitBound = w.some(x => x > hi + 1e-7 || x < lo - 1e-7);
+  if (!hitBound) return clipped;
+  // Refine with projected gradient backtracking so ERC remains strictly optimal under binding box bounds
+  const evalObj = (wv) => {
+    const sw = new Array(n);
+    let pv = 0;
+    for (let i = 0; i < n; i++) {
+      let acc = 0;
+      for (let j = 0; j < n; j++) acc += cov[i][j] * wv[j];
+      sw[i] = acc;
+      pv += wv[i] * acc;
+    }
+    const tgt = pv / n;
+    let f = 0;
+    for (let i = 0; i < n; i++) {
+      const d = wv[i] * sw[i] - tgt;
+      f += d * d;
+    }
+    return { f, sw, pv };
+  };
+  let curW = clipped;
+  let cur = evalObj(curW);
+  const scale = cur.pv > 1e-12 ? cur.pv * cur.pv : 1;
+  for (let it = 0; it < 160; it++) {
+    const tgt = cur.pv / n;
+    const rc = curW.map((wi, i) => wi * cur.sw[i] - tgt);
+    const sumD = rc.reduce((a, b) => a + b, 0);
+    const g = new Array(n);
+    for (let m = 0; m < n; m++) {
+      let acc = rc[m] * cur.sw[m];
+      for (let i = 0; i < n; i++) acc += rc[i] * curW[i] * cov[i][m];
+      acc -= (2 / n) * cur.sw[m] * sumD;
+      g[m] = (2 * acc) / scale;
+    }
+    let step = 1.0;
+    let accepted = false;
+    for (let ls = 0; ls < 16; ls++) {
+      const nw = projBoxSimplex(curW.map((wi, i) => wi - step * g[i]), hi, lo);
+      const nxt = evalObj(nw);
+      if (nxt.f < cur.f - 1e-18) {
+        let diff = 0;
+        for (let i = 0; i < n; i++) diff += Math.abs(nw[i] - curW[i]);
+        curW = nw;
+        cur = nxt;
+        accepted = true;
+        if (diff < 1e-7) return curW;
+        break;
+      }
+      step *= 0.45;
+    }
+    if (!accepted) break;
+  }
+  return curW;
 }
 
 function solveMaxDiv(cov, wCap, wFloor = 0) {
@@ -288,7 +403,57 @@ function solveMaxDiv(cov, wCap, wFloor = 0) {
   );
   const z = solveMinVol(corr, 1.0, 0);
   const raw = z.map((zi, i) => zi / sig[i]);
-  return waterfillCap(raw, hi, lo);
+  const rawSum = raw.reduce((a, b) => a + b, 0) || 1;
+  const unc = raw.map(x => x / rawSum);
+  const seedW = waterfillCap(raw, hi, lo);
+  if (!(hi < 0.999 || lo > 0) || !unc.some(x => x > hi + 1e-7 || x < lo - 1e-7)) return seedW;
+  // Exact box-constrained DR maximization via warm-started projected gradient ascent
+  const drOf = (wv) => {
+    let num = 0;
+    let pv = 0;
+    const sw = new Array(n);
+    for (let i = 0; i < n; i++) {
+      num += wv[i] * sig[i];
+      let acc = 0;
+      for (let j = 0; j < n; j++) acc += cov[i][j] * wv[j];
+      sw[i] = acc;
+      pv += wv[i] * acc;
+    }
+    const den = Math.sqrt(Math.max(pv, 1e-14));
+    return { dr: num / den, num, den, sw };
+  };
+  let bestW = seedW;
+  let bestDr = drOf(seedW).dr;
+  for (const w0 of [seedW, new Array(n).fill(1 / n)]) {
+    let w = projBoxSimplex(w0, hi, lo);
+    let cur = drOf(w);
+    for (let it = 0; it < 140; it++) {
+      const den3 = cur.den * cur.den * cur.den;
+      const g = sig.map((si, i) => si / cur.den - (cur.num * cur.sw[i]) / den3);
+      let step = 1.0;
+      let accepted = false;
+      for (let ls = 0; ls < 16; ls++) {
+        const nw = projBoxSimplex(w.map((wi, i) => wi + step * g[i]), hi, lo);
+        const nxt = drOf(nw);
+        if (nxt.dr > cur.dr + 1e-12) {
+          let diff = 0;
+          for (let i = 0; i < n; i++) diff += Math.abs(nw[i] - w[i]);
+          w = nw;
+          cur = nxt;
+          accepted = true;
+          if (diff < 1e-7) break;
+          break;
+        }
+        step *= 0.45;
+      }
+      if (!accepted) break;
+    }
+    if (cur.dr > bestDr) {
+      bestDr = cur.dr;
+      bestW = w;
+    }
+  }
+  return bestW;
 }
 
 function solveMaxSharpe(muAnn, covAnn, wCap, wFloor = 0) {
@@ -362,7 +527,50 @@ function solveMaxSharpe(muAnn, covAnn, wCap, wFloor = 0) {
 
 // ==================== Rebalanced Backtest & Drawdown Details ====================
 
-function simulatePortfolio(dates, retMatrix, weights, rebalMode, startIdx = 0) {
+// Rebalance portfolio values while freezing halted (untradable) stocks proportionally
+function applyRebalanceWithFreeze(vals, curTotal, targetW, isTrad, t) {
+  const n = vals.length;
+  if (!(curTotal > 0)) return { newVals: vals.slice(), turnover: 0, frozenCount: 0 };
+  const inv = 1 / curTotal;
+  let frozenTotal = 0;
+  let frozenCount = 0;
+  if (isTrad) {
+    for (let i = 0; i < n; i++) {
+      if (isTrad[i][t] === 0) {
+        frozenTotal += vals[i];
+        frozenCount += 1;
+      }
+    }
+  }
+  const newVals = vals.slice();
+  if (frozenCount === 0) {
+    let l1 = 0;
+    for (let i = 0; i < n; i++) {
+      l1 += Math.abs(targetW[i] - vals[i] * inv);
+      newVals[i] = curTotal * targetW[i];
+    }
+    return { newVals, turnover: 0.5 * l1, frozenCount: 0 };
+  }
+  let tradTargetSum = 0;
+  for (let i = 0; i < n; i++) {
+    if (isTrad[i][t] === 1) tradTargetSum += targetW[i];
+  }
+  const tradTotal = Math.max(0, curTotal - frozenTotal);
+  if (!(tradTargetSum > 1e-12) || !(tradTotal > 0)) {
+    return { newVals, turnover: 0, frozenCount };
+  }
+  let l1 = 0;
+  for (let i = 0; i < n; i++) {
+    if (isTrad[i][t] === 1) {
+      const nv = tradTotal * (targetW[i] / tradTargetSum);
+      l1 += Math.abs(nv - vals[i]) * inv;
+      newVals[i] = nv;
+    }
+  }
+  return { newVals, turnover: 0.5 * l1, frozenCount };
+}
+
+function simulatePortfolio(dates, retMatrix, weights, rebalMode, startIdx = 0, isTrad = null) {
   const n = weights.length;
   const T = dates.length;
   const subLen = T - startIdx;
@@ -375,44 +583,40 @@ function simulatePortfolio(dates, retMatrix, weights, rebalMode, startIdx = 0) {
   netNav[0] = 100.0;
 
   let vals = weights.map(w => 100.0 * w);
-  let netVals = weights.map(w => 100.0 * w);
   let curTotal = 100.0;
-  let netTotal = 100.0;
+  let costFactor = 1.0;
+  let pendingFeeMult = 1.0;
   let rebalCount = 1;
   let totalTurnover = 0;
 
   for (let t = startIdx + 1; t < T; t++) {
     const outIdx = t - startIdx;
-    // Rebalance at start of new period before applying day t return
+    // Rebalance at prior close entering a new period (freezing halted stocks when isTrad is present)
     if (rebalMode !== "buy_hold" && isPfRebalDate(dates[t - 1] || "", dates[t] || "", rebalMode)) {
-      let l1 = 0;
-      if (curTotal > 0) {
-        for (let i = 0; i < n; i++) l1 += Math.abs(weights[i] - vals[i] / curTotal);
-      }
-      const to = 0.5 * l1;
-      totalTurnover += to;
+      const { newVals, turnover } = applyRebalanceWithFreeze(vals, curTotal, weights, isTrad, t - 1);
+      vals = newVals;
+      totalTurnover += turnover;
       rebalCount += 1;
-      netTotal *= Math.max(1 - 2 * ONE_WAY_COST_RATE * to, 0.5);
-      vals = weights.map(w => curTotal * w);
-      netVals = weights.map(w => netTotal * w);
+      const fm = Math.max(1 - 2 * ONE_WAY_COST_RATE * turnover, 0.5);
+      costFactor *= fm;
+      pendingFeeMult *= fm;
     }
 
     let nextTotal = 0;
-    let nextNetTotal = 0;
     for (let i = 0; i < n; i++) {
       const r = retMatrix[i][t];
       const mult = Math.max(1 + (Number.isFinite(r) ? r : 0), 1e-6);
       vals[i] *= mult;
-      netVals[i] *= mult;
       nextTotal += vals[i];
-      nextNetTotal += netVals[i];
     }
-    dailyRets[outIdx - 1] = curTotal > 0 ? (nextTotal / curTotal - 1) : 0;
-    netRets[outIdx - 1] = netTotal > 0 ? (nextNetTotal / netTotal - 1) : 0;
+    const grossRet = curTotal > 0 ? (nextTotal / curTotal - 1) : 0;
+    const netRet = (1 + grossRet) * pendingFeeMult - 1;
+    pendingFeeMult = 1.0;
+    dailyRets[outIdx - 1] = grossRet;
+    netRets[outIdx - 1] = netRet;
     curTotal = nextTotal;
-    netTotal = nextNetTotal;
     nav[outIdx] = curTotal;
-    netNav[outIdx] = netTotal;
+    netNav[outIdx] = curTotal * costFactor;
   }
 
   const diag = computeSeriesDiagnostics(subDates, nav, dailyRets);
@@ -802,6 +1006,143 @@ function solvePfByKey(key, muAnn, covAnn, cap, floor = 0, ratios = null, biasOpt
   return new Array(n).fill(1 / n);
 }
 
+// Suspension-safe window estimation (parity with empirical multifactor study):
+// skips halted 0%-return days for MA_L, drift, and volatility (Brownian-bridge gap scaling on resumption),
+// estimates pairwise correlations over synchronized consecutive active days (gap === 1), and enforces PSD.
+function computePfWindowSignalsAt(retMatrix, priceMatrix, prefixPrice, isTrad, gaps, hasSusp, t, len, volEstimator = "ewma") {
+  if (!hasSusp || !isTrad || !gaps) {
+    const startT = Math.max(1, t - len + 1);
+    const stats = computePfWindowStats(retMatrix, startT, t + 1, volEstimator);
+    const bias = computeBiasRatiosAt(priceMatrix, prefixPrice, t, len);
+    return { ...stats, ...bias };
+  }
+  const n = retMatrix.length;
+  const useEwma = volEstimator === "ewma" && len >= 10;
+  const lam = useEwma ? Math.pow(0.5, 1 / Math.max(15, len / 3)) : 1.0;
+  const MIN_ANN_VOL = 0.08;
+  const muAnn = new Array(n);
+  const sigAnn = new Float64Array(n);
+  const volsAnn = new Array(n);
+  const ratios = new Array(n);
+  const biasesPct = new Array(n);
+  const rawCov = Array.from({ length: n }, () => new Float64Array(n));
+  const bufMu = new Float64Array(len);
+  const bufVar = new Float64Array(len);
+  const bufW = new Float64Array(len);
+
+  for (let i = 0; i < n; i++) {
+    const row = retMatrix[i];
+    const px = priceMatrix[i];
+    const tr = isTrad[i];
+    const gp = gaps[i];
+    let cnt = 0;
+    let pSum = 0;
+    let pw = 1.0;
+    let wSum = 0.0;
+    for (let k = t; k >= 1 && cnt < len; k--) {
+      if (tr[k] === 1) {
+        const g = gp[k] > 1 ? gp[k] : 1;
+        const rawR = row[k];
+        if (g === 1) {
+          bufMu[cnt] = rawR;
+          bufVar[cnt] = rawR;
+        } else {
+          const logR = Math.log(Math.max(1 + rawR, 1e-6));
+          bufMu[cnt] = logR / g;
+          bufVar[cnt] = logR / Math.sqrt(g);
+        }
+        bufW[cnt] = pw;
+        wSum += pw;
+        pw *= lam;
+        pSum += px[k];
+        cnt++;
+      }
+    }
+    if (cnt >= 5 && wSum > 0) {
+      let m = 0;
+      let wsq = 0;
+      for (let c = 0; c < cnt; c++) {
+        const w = bufW[c] / wSum;
+        bufW[c] = w;
+        wsq += w * w;
+        m += w * bufMu[c];
+      }
+      let v = 0;
+      for (let c = 0; c < cnt; c++) {
+        const d = bufVar[c] - m;
+        v += bufW[c] * d * d;
+      }
+      const dEff = Math.max(1e-6, 1 - wsq);
+      muAnn[i] = m * 252;
+      sigAnn[i] = Math.max(MIN_ANN_VOL, Math.sqrt(Math.max(0, (v / dEff) * 252)));
+      const ma = pSum / cnt;
+      const r = ma > 1e-12 ? px[t] / ma : 1.0;
+      ratios[i] = r;
+      biasesPct[i] = (r - 1) * 100;
+    } else {
+      muAnn[i] = 0;
+      sigAnn[i] = 0.30;
+      ratios[i] = 1.0;
+      biasesPct[i] = 0;
+    }
+    volsAnn[i] = sigAnn[i] * 100;
+    rawCov[i][i] = sigAnn[i] * sigAnn[i];
+  }
+
+  const maxScan = Math.max(len * 3, 750);
+  const kMin = Math.max(1, t - maxScan + 1);
+  const bufXi = new Float64Array(len);
+  const bufXj = new Float64Array(len);
+  for (let i = 0; i < n; i++) {
+    const ri = retMatrix[i], ti = isTrad[i], gi = gaps[i];
+    for (let j = i + 1; j < n; j++) {
+      const rj = retMatrix[j], tj = isTrad[j], gj = gaps[j];
+      let cnt = 0;
+      let pw = 1.0;
+      let wSum = 0.0;
+      for (let k = t; k >= kMin && cnt < len; k--) {
+        if (ti[k] === 1 && gi[k] === 1 && tj[k] === 1 && gj[k] === 1) {
+          bufXi[cnt] = ri[k];
+          bufXj[cnt] = rj[k];
+          bufW[cnt] = pw;
+          wSum += pw;
+          pw *= lam;
+          cnt++;
+        }
+      }
+      let corr = 0.30;
+      if (cnt >= 5 && wSum > 0) {
+        let mi = 0, mj = 0;
+        for (let c = 0; c < cnt; c++) {
+          const w = bufW[c] / wSum;
+          bufW[c] = w;
+          mi += w * bufXi[c];
+          mj += w * bufXj[c];
+        }
+        let vi = 0, vj = 0, cij = 0;
+        for (let c = 0; c < cnt; c++) {
+          const di = bufXi[c] - mi;
+          const dj = bufXj[c] - mj;
+          const w = bufW[c];
+          vi += w * di * di;
+          vj += w * dj * dj;
+          cij += w * di * dj;
+        }
+        if (vi > 1e-12 && vj > 1e-12) {
+          const rawCorr = cij / Math.sqrt(vi * vj);
+          const wtObs = Math.min(1, cnt / 30);
+          corr = wtObs * rawCorr + (1 - wtObs) * 0.30;
+        }
+      }
+      if (cnt < len) corr *= 0.98;
+      corr = clamp(corr, -0.95, 0.98);
+      rawCov[i][j] = rawCov[j][i] = corr * sigAnn[i] * sigAnn[j];
+    }
+  }
+  const covAnn = ensurePsdCov(rawCov, 1e-6);
+  return { muAnn, covAnn, volsAnn, ratios, biasesPct };
+}
+
 function simulateDynamicPortfolio(
   dates,
   retMatrix,
@@ -814,11 +1155,16 @@ function simulateDynamicPortfolio(
   effLookback,
   volEstimator = "ewma",
   biasOpts = null,
-  fixedW = null
+  fixedW = null,
+  isTrad = null,
+  gaps = null,
+  hasSusp = false,
+  oosStart = effLookback
 ) {
   const n = retMatrix.length;
   const T = dates.length;
-  const oosDates = dates.slice(effLookback);
+  const startIdx = Math.max(effLookback, Math.min(oosStart, T - 2));
+  const oosDates = dates.slice(startIdx);
   const oosLen = oosDates.length;
   const nav = new Array(oosLen);
   const netNav = new Array(oosLen);
@@ -828,62 +1174,67 @@ function simulateDynamicPortfolio(
   netNav[0] = 100.0;
 
   let curTotal = 100.0;
-  let netTotal = 100.0;
+  let costFactor = 1.0;
+  let pendingFeeMult = 1.0;
   let vals = new Array(n).fill(100.0 / n);
-  let netVals = new Array(n).fill(100.0 / n);
   let curW = new Array(n).fill(1 / n);
   let totalTurnover = 0;
   const rebalHistory = [];
   const effRebal = rebalMode === "buy_hold" ? "quarterly" : rebalMode;
 
-  for (let t = effLookback; t < T; t++) {
-    const oosIdx = t - effLookback;
+  for (let t = startIdx; t < T; t++) {
+    const oosIdx = t - startIdx;
     const isInitial = oosIdx === 0;
     const isRebal = isInitial || isPfRebalDate(dates[t - 1], dates[t], effRebal);
 
     if (isRebal) {
-      const prevW = isInitial ? null : vals.map(v => (curTotal > 0 ? v / curTotal : 0));
-      const { muAnn, covAnn, volsAnn } = computePfWindowStats(retMatrix, t - effLookback + 1, t + 1, volEstimator);
-      const { ratios, biasesPct } = computeBiasRatiosAt(priceMatrix, prefixPrice, t, effLookback);
-      const nextW = fixedW ? fixedW.slice() : solvePfByKey(key, muAnn, covAnn, cap, floor, ratios, biasOpts);
+      const { muAnn, covAnn, volsAnn, ratios, biasesPct } = computePfWindowSignalsAt(
+        retMatrix, priceMatrix, prefixPrice, isTrad, gaps, hasSusp, t, effLookback, volEstimator
+      );
+      const targetW = fixedW ? fixedW.slice() : solvePfByKey(key, muAnn, covAnn, cap, floor, ratios, biasOpts);
       let to = 0;
-      if (prevW) {
-        let l1 = 0;
-        for (let i = 0; i < n; i++) l1 += Math.abs(nextW[i] - prevW[i]);
-        to = 0.5 * l1;
+      let frozenCount = 0;
+      if (isInitial) {
+        curW = targetW;
+        vals = curW.map(w => curTotal * w);
+      } else {
+        const res = applyRebalanceWithFreeze(vals, curTotal, targetW, hasSusp ? isTrad : null, t);
+        vals = res.newVals;
+        to = res.turnover;
+        frozenCount = res.frozenCount;
         totalTurnover += to;
-        netTotal *= Math.max(1 - 2 * ONE_WAY_COST_RATE * to, 0.5);
+        const fm = Math.max(1 - 2 * ONE_WAY_COST_RATE * to, 0.5);
+        costFactor *= fm;
+        pendingFeeMult *= fm;
+        curW = curTotal > 0 ? vals.map(v => v / curTotal) : targetW;
       }
-      curW = nextW;
-      vals = curW.map(w => curTotal * w);
-      netVals = curW.map(w => netTotal * w);
-      rebalHistory.push({ date: dates[t], w: curW.slice(), vols: volsAnn, biases: biasesPct, turnoverPct: to * 100 });
+      rebalHistory.push({ date: dates[t], w: curW.slice(), vols: volsAnn, biases: biasesPct, turnoverPct: to * 100, frozenCount });
     }
 
     if (t + 1 < T) {
       let nextTotal = 0;
-      let nextNetTotal = 0;
       for (let i = 0; i < n; i++) {
         const r = retMatrix[i][t + 1];
         const mult = Math.max(1 + (Number.isFinite(r) ? r : 0), 1e-6);
         vals[i] *= mult;
-        netVals[i] *= mult;
         nextTotal += vals[i];
-        nextNetTotal += netVals[i];
       }
-      dailyRets[oosIdx] = curTotal > 0 ? (nextTotal / curTotal - 1) : 0;
-      netRets[oosIdx] = netTotal > 0 ? (nextNetTotal / netTotal - 1) : 0;
+      const grossRet = curTotal > 0 ? (nextTotal / curTotal - 1) : 0;
+      const netRet = (1 + grossRet) * pendingFeeMult - 1;
+      pendingFeeMult = 1.0;
+      dailyRets[oosIdx] = grossRet;
+      netRets[oosIdx] = netRet;
       curTotal = nextTotal;
-      netTotal = nextNetTotal;
       nav[oosIdx + 1] = curTotal;
-      netNav[oosIdx + 1] = netTotal;
+      netNav[oosIdx + 1] = curTotal * costFactor;
     }
   }
 
   const diag = computeSeriesDiagnostics(oosDates, nav, dailyRets);
   const netDiag = computeSeriesDiagnostics(oosDates, netNav, netRets);
-  const { covAnn: latestCov, volsAnn: latestVols } = computePfWindowStats(retMatrix, Math.max(1, T - effLookback), T, volEstimator);
-  const { biasesPct: latestBiases } = computeBiasRatiosAt(priceMatrix, prefixPrice, T - 1, effLookback);
+  const { covAnn: latestCov, volsAnn: latestVols, biasesPct: latestBiases } = computePfWindowSignalsAt(
+    retMatrix, priceMatrix, prefixPrice, isTrad, gaps, hasSusp, T - 1, effLookback, volEstimator
+  );
   const pV = portVar(latestCov, curW);
   let wSig = 0;
   for (let i = 0; i < n; i++) wSig += curW[i] * Math.sqrt(Math.max(latestCov[i][i], 1e-12));
@@ -996,9 +1347,9 @@ function computeYearlyAudit(dates, mainNav, bhNav, eqNav) {
   return { rows, total, winRetBh, winVolEq, winDdBh };
 }
 
-function buildStrategyResult(key, w, commonDates, retMatrix, covAnn, rebalance) {
+function buildStrategyResult(key, w, commonDates, retMatrix, covAnn, rebalance, isTrad = null) {
   const n = w.length;
-  const diag = simulatePortfolio(commonDates, retMatrix, w, rebalance);
+  const diag = simulatePortfolio(commonDates, retMatrix, w, rebalance, 0, isTrad);
   const pV = portVar(covAnn, w);
   let wSig = 0;
   for (let i = 0; i < n; i++) wSig += w[i] * Math.sqrt(Math.max(covAnn[i][i], 1e-12));
@@ -1040,22 +1391,27 @@ function computePortfolioAnalysis() {
       if (Number.isFinite(bNavRaw[i]) && bNavRaw[i] > 0) benchMap.set(bDates[i], bNavRaw[i]);
     }
 
-    const stockMaps = activeList.map(b => {
+    const stockMaps = [];
+    const firstDates = [];
+    for (const b of activeList) {
       const m = new Map();
+      let firstD = "";
       for (const it of b.items) {
-        if (it.date && Number.isFinite(it.close) && it.close > 0) m.set(it.date, it.close);
+        if (it.date && Number.isFinite(it.close) && it.close > 0) {
+          m.set(it.date, it.close);
+          if (!firstD || it.date < firstD) firstD = it.date;
+        }
       }
-      return m;
-    });
+      stockMaps.push(m);
+      firstDates.push(firstD);
+    }
+    const maxFirstDate = firstDates.reduce((mx, d) => (d > mx ? d : mx), "");
 
+    // Align onto the full market benchmark calendar from the latest stock IPO/window start
+    // (preserves true elapsed trading days instead of dropping suspended bars via inner join)
     const commonDates = [];
     for (const d of bDates) {
-      if (!benchMap.has(d)) continue;
-      let allHave = true;
-      for (let i = 0; i < stockMaps.length; i++) {
-        if (!stockMaps[i].has(d)) { allHave = false; break; }
-      }
-      if (allHave) commonDates.push(d);
+      if (d >= maxFirstDate && benchMap.has(d)) commonDates.push(d);
     }
 
     if (commonDates.length < 15) {
@@ -1066,79 +1422,86 @@ function computePortfolioAnalysis() {
     const T = commonDates.length;
     const retMatrix = Array.from({ length: n }, () => new Float64Array(T));
     const priceMatrix = Array.from({ length: n }, () => new Float64Array(T));
+    const isTrad = Array.from({ length: n }, () => new Uint8Array(T));
+    const gaps = Array.from({ length: n }, () => new Int32Array(T));
     const prefixPrice = Array.from({ length: n }, () => new Float64Array(T + 1));
     const benchNav = new Array(T);
     const benchRets = new Array(T - 1);
     const b0 = benchMap.get(commonDates[0]);
     benchNav[0] = 100.0;
+
     for (let i = 0; i < n; i++) {
-      const p0 = stockMaps[i].get(commonDates[0]);
-      priceMatrix[i][0] = p0;
-      prefixPrice[i][1] = p0;
-    }
-
-    for (let t = 1; t < T; t++) {
-      const dPrev = commonDates[t - 1];
-      const dCur = commonDates[t];
-      const bp = benchMap.get(dPrev);
-      const bc = benchMap.get(dCur);
-      benchNav[t] = (bc / b0) * 100.0;
-      benchRets[t - 1] = bp > 0 ? (bc / bp - 1) : 0;
-
-      for (let i = 0; i < n; i++) {
-        const p0 = stockMaps[i].get(dPrev);
-        const p1 = stockMaps[i].get(dCur);
-        priceMatrix[i][t] = p1;
-        prefixPrice[i][t + 1] = prefixPrice[i][t] + p1;
-        retMatrix[i][t] = p0 > 0 ? (p1 / p0 - 1) : 0;
+      let lastP = null;
+      for (const it of activeList[i].items) {
+        if (it.date <= commonDates[0] && Number.isFinite(it.close) && it.close > 0) lastP = it.close;
+        else if (it.date > commonDates[0]) break;
+      }
+      if (!(lastP > 0)) {
+        const firstVal = stockMaps[i].values().next().value;
+        lastP = firstVal > 0 ? firstVal : 1;
+      }
+      let lastTradIdx = -1;
+      for (let t = 0; t < T; t++) {
+        const v = stockMaps[i].get(commonDates[t]);
+        if (v !== undefined) {
+          isTrad[i][t] = 1;
+          gaps[i][t] = lastTradIdx >= 0 ? (t - lastTradIdx) : 1;
+          lastTradIdx = t;
+          lastP = v;
+        } else {
+          isTrad[i][t] = 0;
+          gaps[i][t] = 0;
+        }
+        priceMatrix[i][t] = lastP;
+        prefixPrice[i][t + 1] = prefixPrice[i][t] + lastP;
+        retMatrix[i][t] = t > 0 && priceMatrix[i][t - 1] > 0 ? (priceMatrix[i][t] / priceMatrix[i][t - 1] - 1) : 0;
       }
     }
+
+    let haltedDateCount = 0;
+    for (let t = 0; t < T; t++) {
+      if (t > 0) {
+        const bp = benchMap.get(commonDates[t - 1]);
+        const bc = benchMap.get(commonDates[t]);
+        benchNav[t] = (bc / b0) * 100.0;
+        benchRets[t - 1] = bp > 0 ? (bc / bp - 1) : 0;
+      }
+      for (let i = 0; i < n; i++) {
+        if (isTrad[i][t] === 0) { haltedDateCount += 1; break; }
+      }
+    }
+    const hasSusp = haltedDateCount > 0;
 
     const M = T - 1;
-    const muDaily = new Float64Array(n);
     const stockStats = [];
     for (let i = 0; i < n; i++) {
-      let s = 0;
       const obs = new Array(M);
       const navS = new Array(T);
-      const pStart = stockMaps[i].get(commonDates[0]);
+      const pStart = priceMatrix[i][0];
       navS[0] = 100.0;
       for (let t = 1; t < T; t++) {
-        const r = retMatrix[i][t];
-        obs[t - 1] = r;
-        s += r;
-        navS[t] = (stockMaps[i].get(commonDates[t]) / pStart) * 100.0;
+        obs[t - 1] = retMatrix[i][t];
+        navS[t] = pStart > 0 ? (priceMatrix[i][t] / pStart) * 100.0 : 100.0;
       }
-      muDaily[i] = s / M;
       stockStats.push(computeSeriesDiagnostics(commonDates, navS, obs));
     }
 
-    const covDaily = Array.from({ length: n }, () => new Float64Array(n));
-    const covAnn = Array.from({ length: n }, () => new Float64Array(n));
+    const fullSig = computePfWindowSignalsAt(
+      retMatrix, priceMatrix, prefixPrice, isTrad, gaps, hasSusp, T - 1, Math.max(1, M), "simple"
+    );
+    const covAnn = fullSig.covAnn;
+    const muAnn = fullSig.muAnn;
     const corrMat = Array.from({ length: n }, () => new Float64Array(n));
-    const denom = Math.max(1, M - 1);
-    for (let i = 0; i < n; i++) {
-      for (let j = i; j < n; j++) {
-        let s = 0;
-        for (let t = 1; t < T; t++) {
-          s += (retMatrix[i][t] - muDaily[i]) * (retMatrix[j][t] - muDaily[j]);
-        }
-        const c = s / denom;
-        covDaily[i][j] = covDaily[j][i] = c;
-        covAnn[i][j] = covAnn[j][i] = c * 252;
-      }
-    }
     for (let i = 0; i < n; i++) {
       corrMat[i][i] = 1;
-      const si = Math.sqrt(Math.max(covDaily[i][i], 1e-16));
+      const si = Math.sqrt(Math.max(covAnn[i][i], 1e-16));
       for (let j = i + 1; j < n; j++) {
-        const sj = Math.sqrt(Math.max(covDaily[j][j], 1e-16));
-        const r = clamp(covDaily[i][j] / (si * sj), -1, 1);
+        const sj = Math.sqrt(Math.max(covAnn[j][j], 1e-16));
+        const r = clamp(covAnn[i][j] / (si * sj), -1, 1);
         corrMat[i][j] = corrMat[j][i] = r;
       }
     }
 
-    const muAnn = Array.from({ length: n }, (_, i) => muDaily[i] * 252);
     const benchDiag = computeSeriesDiagnostics(commonDates, benchNav, benchRets);
 
     let pairSum = 0, pairCnt = 0;
@@ -1155,14 +1518,13 @@ function computePortfolioAnalysis() {
     const meanCorr = pairCnt ? pairSum / pairCnt : 0;
 
     let shortestStock = null;
-    if (commonDates.length < bDates.length * 0.85) {
-      let minLen = Infinity;
+    if (commonDates.length < bDates.length * 0.92 && maxFirstDate > bDates[0]) {
+      let latestIdx = -1;
       for (let i = 0; i < activeList.length; i++) {
-        const firstD = activeList[i].items[0]?.date || "";
-        if (firstD > bDates[0] && activeList[i].items.length < minLen) {
-          minLen = activeList[i].items.length;
-          shortestStock = { name: activeList[i].name, code: activeList[i].code, start: firstD };
-        }
+        if (firstDates[i] === maxFirstDate) { latestIdx = i; break; }
+      }
+      if (latestIdx >= 0) {
+        shortestStock = { name: activeList[latestIdx].name, code: activeList[latestIdx].code, start: maxFirstDate };
       }
     }
 
@@ -1171,6 +1533,10 @@ function computePortfolioAnalysis() {
       retMatrix,
       priceMatrix,
       prefixPrice,
+      isTrad,
+      gaps,
+      hasSusp,
+      haltedDateCount,
       benchNav,
       benchRets,
       stockStats,
@@ -1197,8 +1563,13 @@ function computePortfolioAnalysis() {
   const biasDir = st.biasDir === "momentum" ? "momentum" : "revert";
   const biasStrength = Number(st.biasStrength) || 1.0;
   const biasOpts = { dir: biasDir, strength: biasStrength };
+  const maxWarm = Math.max(30, Math.floor(s1.commonDates.length * 0.38));
   const effLookback = isDynamicMode
-    ? Math.min(Number(st.lookback) || 120, Math.max(30, Math.floor(s1.commonDates.length * 0.38)))
+    ? Math.min(Number(st.lookback) || 120, maxWarm)
+    : 0;
+  const alignStart = st.alignStart === "max" ? "max" : "lock";
+  const oosStart = isDynamicMode
+    ? (alignStart === "lock" ? Math.min(500, maxWarm) : effLookback)
     : 0;
 
   // Stage 2 cache: solved static weights (depends on Stage 1 + weightCap + weightFloor + biasOpts)
@@ -1208,7 +1579,10 @@ function computePortfolioAnalysis() {
     s2 = _pfStage2Cache.val;
   } else {
     const staLb = Math.min(Number(st.lookback) || 120, s1.commonDates.length);
-    const { ratios: latestRatios } = computeBiasRatiosAt(s1.priceMatrix, s1.prefixPrice, s1.commonDates.length - 1, staLb);
+    const { ratios: latestRatios } = computePfWindowSignalsAt(
+      s1.retMatrix, s1.priceMatrix, s1.prefixPrice, s1.isTrad, s1.gaps, s1.hasSusp,
+      s1.commonDates.length - 1, staLb, "simple"
+    );
     s2 = {
       rel_bias: solveRelBias(latestRatios, s1.covAnn, cap, biasDir, biasStrength, floor),
       inv_vol: solveInvVol(s1.covAnn, cap, floor),
@@ -1223,7 +1597,7 @@ function computePortfolioAnalysis() {
   }
 
   // Stage 3 cache: backtest simulations for fixed strategies + Buy&Hold baseline + OOS-aligned stockStats
-  const s3Key = `${st.rebalance}|${isDynamicMode ? "dyn" : "sta"}|${effLookback}|${volEstimator}|${biasDir}|${biasStrength}|${floorStr}`;
+  const s3Key = `${st.rebalance}|${isDynamicMode ? "dyn" : "sta"}|${effLookback}|${oosStart}|${volEstimator}|${biasDir}|${biasStrength}|${floorStr}`;
   let fixedResults;
   let activeDates;
   let activeBenchDiag;
@@ -1232,11 +1606,11 @@ function computePortfolioAnalysis() {
   if (_pfStage3Cache.s2Ref === s2 && _pfStage3Cache.rebalance === s3Key && _pfStage3Cache.val) {
     ({ fixedResults, activeDates, activeBenchDiag, activeStockStats, buyHoldDiag } = _pfStage3Cache.val);
   } else if (isDynamicMode) {
-    activeDates = s1.commonDates.slice(effLookback);
-    const bSliceNav = s1.benchNav.slice(effLookback);
+    activeDates = s1.commonDates.slice(oosStart);
+    const bSliceNav = s1.benchNav.slice(oosStart);
     const b0 = bSliceNav[0] || 100;
     const normBNav = bSliceNav.map(v => (v / b0) * 100);
-    const bSliceRets = s1.benchRets.slice(effLookback);
+    const bSliceRets = s1.benchRets.slice(oosStart);
     activeBenchDiag = computeSeriesDiagnostics(activeDates, normBNav, bSliceRets);
 
     // Compute OOS-aligned individual stock stats so Table 3 strictly matches the OOS backtest window
@@ -1247,16 +1621,16 @@ function computePortfolioAnalysis() {
       const navS = new Array(oosLen);
       const obs = new Array(Math.max(0, oosLen - 1));
       navS[0] = 100.0;
-      for (let t = effLookback + 1; t < T_all; t++) {
+      for (let t = oosStart + 1; t < T_all; t++) {
         const r = s1.retMatrix[i][t];
-        const k = t - effLookback;
+        const k = t - oosStart;
         obs[k - 1] = r;
         navS[k] = navS[k - 1] * Math.max(1 + (Number.isFinite(r) ? r : 0), 1e-6);
       }
       activeStockStats.push(computeSeriesDiagnostics(activeDates, navS, obs));
     }
 
-    buyHoldDiag = simulatePortfolio(s1.commonDates, s1.retMatrix, s2.equal, "buy_hold", effLookback);
+    buyHoldDiag = simulatePortfolio(s1.commonDates, s1.retMatrix, s2.equal, "buy_hold", oosStart, s1.hasSusp ? s1.isTrad : null);
 
     fixedResults = {};
     for (const key of ["rel_bias", "inv_vol", "erc", "min_vol", "max_div", "max_sharpe", "equal"]) {
@@ -1272,7 +1646,11 @@ function computePortfolioAnalysis() {
         effLookback,
         volEstimator,
         biasOpts,
-        key === "equal" ? s2.equal : null
+        key === "equal" ? s2.equal : null,
+        s1.isTrad,
+        s1.gaps,
+        s1.hasSusp,
+        oosStart
       );
     }
     _pfStage3Cache = {
@@ -1284,10 +1662,10 @@ function computePortfolioAnalysis() {
     activeDates = s1.commonDates;
     activeBenchDiag = s1.benchDiag;
     activeStockStats = s1.stockStats;
-    buyHoldDiag = simulatePortfolio(s1.commonDates, s1.retMatrix, s2.equal, "buy_hold", 0);
+    buyHoldDiag = simulatePortfolio(s1.commonDates, s1.retMatrix, s2.equal, "buy_hold", 0, s1.hasSusp ? s1.isTrad : null);
     fixedResults = {};
     for (const [key, w] of Object.entries(s2)) {
-      fixedResults[key] = buildStrategyResult(key, w, s1.commonDates, s1.retMatrix, s1.covAnn, st.rebalance);
+      fixedResults[key] = buildStrategyResult(key, w, s1.commonDates, s1.retMatrix, s1.covAnn, st.rebalance, s1.hasSusp ? s1.isTrad : null);
     }
     _pfStage3Cache = {
       s2Ref: s2,
@@ -1312,8 +1690,8 @@ function computePortfolioAnalysis() {
   }
   const customRes = hasCustom
     ? (isDynamicMode
-      ? simulateDynamicPortfolio(s1.commonDates, s1.retMatrix, s1.priceMatrix, s1.prefixPrice, "custom", cap, floor, st.rebalance, effLookback, volEstimator, biasOpts, wCustom)
-      : buildStrategyResult("custom", wCustom, s1.commonDates, s1.retMatrix, s1.covAnn, st.rebalance))
+      ? simulateDynamicPortfolio(s1.commonDates, s1.retMatrix, s1.priceMatrix, s1.prefixPrice, "custom", cap, floor, st.rebalance, effLookback, volEstimator, biasOpts, wCustom, s1.isTrad, s1.gaps, s1.hasSusp, oosStart)
+      : buildStrategyResult("custom", wCustom, s1.commonDates, s1.retMatrix, s1.covAnn, st.rebalance, s1.hasSusp ? s1.isTrad : null))
     : { ...fixedResults.equal, key: "custom", label: STRATEGY_LABELS.custom };
 
   const stratResults = { ...fixedResults, custom: customRes };
@@ -1330,7 +1708,8 @@ function computePortfolioAnalysis() {
     s1.retMatrix,
     initW,
     effRebal,
-    isDynamicMode ? effLookback : 0
+    oosStart,
+    s1.hasSusp ? s1.isTrad : null
   );
 
   // Calendar-year audit & validation metrics
@@ -1390,6 +1769,9 @@ function computePortfolioAnalysis() {
     hasCustom,
     industryExposure,
     shortestStock: s1.shortestStock,
+    haltedDateCount: s1.haltedDateCount || 0,
+    alignStart,
+    oosStart,
     isDynamicMode,
     effLookback,
     volEstimator
@@ -1492,8 +1874,10 @@ function renderPortfolioKpis(ctx) {
     const dynTag = ctx.isDynamicMode
       ? ` · 滚动动态调仓(样本外 · ${volLbl}${ctx.effLookback}日 · 调仓${activeRes.rebalCount || 0}次 · 年化换手${(activeRes.annTurnoverPct || 0).toFixed(0)}%)`
       : " · 静态全样本权重";
+    const suspTag = ctx.haltedDateCount > 0 ? ` · 停牌冻结修正(${ctx.haltedDateCount}日含停牌)` : "";
+    const alignTag = ctx.isDynamicMode && ctx.alignStart === "lock" && ctx.oosStart > ctx.effLookback ? ` · 起点对齐${ctx.oosStart}日预热` : "";
     const extra = shortestStock ? ` · 提示：受 ${shortestStock.name} 上市/区间起点 (${shortestStock.start}) 限制，可取消勾选该股以拉长区间` : "";
-    noteEl.textContent = `${ctx.isDynamicMode ? "样本外回测区间" : "共同对齐区间"}：${dates[0]} ~ ${dates[dates.length - 1]}（共 ${dates.length - 1} 个交易日 · 全收益含分红复投 · ${rbLabel}${dynTag} · 当前主方案：${activeRes.label}）${extra}`;
+    noteEl.textContent = `${ctx.isDynamicMode ? "样本外回测区间" : "共同对齐区间"}：${dates[0]} ~ ${dates[dates.length - 1]}（共 ${dates.length - 1} 个交易日 · 全收益含分红复投 · ${rbLabel}${dynTag}${alignTag}${suspTag} · 当前主方案：${activeRes.label}）${extra}`;
   }
 
   const pfLogDetails = document.getElementById("pf-rebal-log");
@@ -2130,6 +2514,8 @@ export function syncPortfolioControls() {
   document.querySelectorAll("#seg-pf-opt-mode button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.optMode || "static")));
   document.querySelectorAll("#seg-pf-lookback button").forEach(b => b.classList.toggle("active", Number(b.dataset.val) === Number(st.lookback || 120)));
   document.querySelectorAll("#seg-pf-vol-est button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.volEstimator || "ewma")));
+  document.querySelectorAll("#seg-pf-align-start button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.alignStart || "lock")));
+  document.getElementById("wrap-pf-align-start")?.classList.toggle("hidden", !isDyn);
   document.querySelectorAll("#seg-pf-bias-dir button").forEach(b => b.classList.toggle("active", b.dataset.val === (st.biasDir || "revert")));
   document.querySelectorAll("#seg-pf-bias-strength button").forEach(b => b.classList.toggle("active", Number(b.dataset.val) === Number(st.biasStrength || 1)));
   document.getElementById("pf-dyn-params-row")?.classList.toggle("hidden", !isDyn && !isRelBias);
@@ -2213,6 +2599,7 @@ export function bindPortfolioEvents() {
   bindSeg("seg-pf-opt-mode", "optMode", false);
   bindSeg("seg-pf-lookback", "lookback", false);
   bindSeg("seg-pf-vol-est", "volEstimator", false);
+  bindSeg("seg-pf-align-start", "alignStart", false);
   bindSeg("seg-pf-bias-dir", "biasDir", false);
   bindSeg("seg-pf-bias-strength", "biasStrength", false);
 

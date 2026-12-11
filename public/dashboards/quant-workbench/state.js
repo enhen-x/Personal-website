@@ -162,6 +162,7 @@ export const STATE = {
     rebalance: "quarterly",
     optMode: "dynamic",
     lookback: 120,
+    alignStart: "lock",
     volEstimator: "ewma",
     biasDir: "revert",
     biasStrength: 1.0,

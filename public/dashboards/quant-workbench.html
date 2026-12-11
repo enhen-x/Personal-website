@@ -2264,7 +2264,7 @@
               <button type="button" data-val="rel_bias" class="active" title="基于相对乖离率 ÷ 波动率调仓：wᵢ ∝ (1/σᵢ)·exp(±γ·(Rᵢ/R̄−1)/σᵢ)，相对超跌低吸、相对超涨高抛并按波动率归一">相对乖离/波动</button>
               <button type="button" data-val="inv_vol" title="纯按各股滚动波动率倒数 (1/σ) 动态配权：低波多配、高波少配">波动率倒数</button>
               <button type="button" data-val="erc" title="风险平价 ERC：综合波动率与相关性，使每只股票贡献相等的组合风险">风险平价</button>
-              <button type="button" data-val="min_vol" title="严格最小化组合年化方差">最小波动</button>
+              <button type="button" data-val="min_vol" title="严格最小化组合年化方差（对应研究报告中的全局最小方差 GMV）">最小波动</button>
               <button type="button" data-val="max_div" title="最大化分散化比率 DR">最大分散</button>
               <button type="button" data-val="max_sharpe" title="无风险利率 2.0% 下最大化夏普比率">最大夏普</button>
               <button type="button" data-val="equal">等权</button>
@@ -2325,6 +2325,13 @@
             <div class="seg" id="seg-pf-vol-est">
               <button type="button" data-val="ewma" class="active" title="指数加权移动波动率（半衰期=窗口/3）：近期波动变化权重更高，消除矩形窗口悬崖跳变">EWMA指数加权</button>
               <button type="button" data-val="simple" title="滚动窗口内等权样本波动率/协方差">等权滚动</button>
+            </div>
+          </div>
+          <div id="wrap-pf-align-start" class="ind-ctrl-group">
+            <span class="ind-ctrl-label">起算对齐</span>
+            <div class="seg" id="seg-pf-align-start">
+              <button type="button" data-val="lock" class="active" title="锁定统一样本外起点（按最长 500 日预热对齐），切换 60/120/250/500 日窗口时公平对比同一区间">同起点对比</button>
+              <button type="button" data-val="max" title="仅预热当前所选回看天数，尽量拉长历史展示区间">最早可算</button>
             </div>
           </div>
           <div id="wrap-pf-bias-dir" class="ind-ctrl-group">
