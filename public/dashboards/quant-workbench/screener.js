@@ -1,8 +1,23 @@
 import { esc, fmtInt, fmtNum, fmtPct, fmtMoneyShort, fmtVol, clsSign, median, clamp } from "./utils.js";
 import { STATE } from "./state.js";
 import { quantFetch, fetchStockBundlesBatch, showGlobalAlert, clearGlobalAlert } from "./api.js";
+import { quarterIndex, buildSplitMultiplierHelper, computeNetBuybackFromShares } from "./valuation-engine.js";
 
 const FIN_INDUSTRIES = new Set(["银行", "非银金融"]);
+
+// Shenwan 2021 track routing for PR-v2 (covering all 31 SW-L1 industries)
+const PR_FIN_L1 = new Set(["银行", "非银金融"]);
+const PR_PROP_L1 = new Set(["房地产", "建筑材料"]);
+const PR_CYCLE_L1 = new Set(["煤炭", "石油石化", "有色金属", "钢铁", "基础化工", "农林牧渔", "建筑装饰"]);
+const PR_TECH_L1 = new Set(["计算机", "电子", "传媒", "国防军工", "电力设备"]);
+
+const PR_TRACK_META = {
+  steady: { label: "稳健A", cls: "trk-a", desc: "稳健消费/制造/公用轨道" },
+  financial: { label: "金融B", cls: "trk-b", desc: "银行/保险/券商金融轨道" },
+  cycle: { label: "周期C", cls: "trk-c", desc: "强周期/产能周期独立轨道（第二公式 PB/(100×均ROE²)）" },
+  excluded_tech: { label: "研发隔离", cls: "trk-x", desc: "高研发/硬科技隔离区（建议辅以 PEG / ROIC）" },
+  excluded_property: { label: "地产高危", cls: "trk-x", desc: "结构性负增长高杠杆隔离区（不参与低PR主榜）" }
+};
 
 const CLIENT_ONLY_SORT_KEYS = new Set([
   "slow_score",
@@ -11,7 +26,14 @@ const CLIENT_ONLY_SORT_KEYS = new Set([
   "ocfa_pct",
   "acc_pct",
   "ag_pct",
-  "droe_pp"
+  "droe_pp",
+  "pr_star",
+  "pr_base",
+  "pr_n",
+  "broad_div_yield_pct",
+  "roe_5y_mean",
+  "roe_5y_std",
+  "ocf_ratio_disp"
 ]);
 
 const UNIVERSE_TTL_MS = 10 * 60 * 1000;
@@ -23,8 +45,9 @@ const UNIVERSE_CACHE = {
   loadingPromise: null
 };
 
-// Per-symbol Stage-2 bundle enrichment cache (persists across filter/sort tweaks)
+// Per-symbol Stage-2 bundle enrichment caches (persist across filter/sort tweaks)
 const ENRICH_CACHE = new Map();
+const PR_ENRICH_CACHE = new Map();
 
 let screenerHandlers = {
   onOpenStock: null,
@@ -38,6 +61,16 @@ export function setScreenerHandlers(handlers = {}) {
 }
 
 export const SCREENER_FIELDS = [
+  { key: "pr_star", label: "增强 PR*", view: ["pr"], fmt: "prStar", sortable: true },
+  { key: "pr_track", label: "轨道", view: ["pr"], fmt: "prTrack", sortable: false },
+  { key: "pr_base", label: "基础 PR", view: ["pr"], fmt: "prBase", sortable: true },
+  { key: "pr_n", label: "修正 N", view: ["pr"], fmt: "prN", sortable: true },
+  { key: "broad_div_yield_pct", label: "广义股息率%", view: ["pr"], fmt: "broadDiv", sortable: true },
+  { key: "roe_5y_mean", label: "5Y均ROE%", view: ["pr"], fmt: "roe5y", sortable: true },
+  { key: "roe_5y_std", label: "ROE波动σ", view: ["pr"], fmt: "roeStd", sortable: true },
+  { key: "ocf_ratio_disp", label: "收现比", view: ["pr"], fmt: "ocfRatioPr", sortable: true },
+  { key: "pr_zone", label: "区间/仓位", view: ["pr"], fmt: "prZone", sortable: false },
+  { key: "pr_flags_text", label: "排雷标签", view: ["pr"], fmt: "prFlags", sortable: false },
   { key: "slow_score", label: "慢变量行业分", view: ["slow"], fmt: "slowScore", sortable: true },
   { key: "bm", label: "BM (1/PB)", view: ["slow", "valuation"], fmt: "num2", sortable: true },
   { key: "ep_pct", label: "EP% (1/PE)", view: ["slow", "valuation"], fmt: "pct", sortable: true },
@@ -49,14 +82,14 @@ export const SCREENER_FIELDS = [
   { key: "avg_turnover_20d", label: "20日均额", view: ["overview", "price"], fmt: "money", sortable: true },
   { key: "close", label: "收盘价(前复权)", view: ["overview", "price"], fmt: "num2", sortable: true },
   { key: "unadj_close", label: "不复权价", view: ["valuation", "price"], fmt: "num2", sortable: true },
-  { key: "total_market_cap", label: "总市值", view: ["overview", "slow", "valuation"], fmt: "money", sortable: true },
-  { key: "pe_ttm", label: "PE_TTM", view: ["overview", "slow", "valuation"], fmt: "num2", sortable: true },
-  { key: "pb", label: "PB", view: ["overview", "slow", "valuation"], fmt: "num2", sortable: true },
+  { key: "total_market_cap", label: "总市值", view: ["overview", "slow", "pr", "valuation"], fmt: "money", sortable: true },
+  { key: "pe_ttm", label: "PE_TTM", view: ["overview", "slow", "pr", "valuation"], fmt: "num2", sortable: true },
+  { key: "pb", label: "PB", view: ["overview", "slow", "pr", "valuation"], fmt: "num2", sortable: true },
   { key: "ps_ttm", label: "PS_TTM", view: ["valuation"], fmt: "num2", sortable: true },
   { key: "pcf_ttm", label: "PCF_TTM", view: ["valuation"], fmt: "num2", sortable: true },
   { key: "dps_ttm", label: "每股分红(TTM)", view: ["valuation"], fmt: "num3", sortable: true },
   { key: "pe_pct_5y", label: "5年PE分位%", view: ["valuation"], fmt: "pct1", sortable: true },
-  { key: "pb_pct_5y", label: "5年PB分位%", view: ["valuation"], fmt: "pct1", sortable: true },
+  { key: "pb_pct_5y", label: "5年PB分位%", view: ["pr", "valuation"], fmt: "pct1", sortable: true },
   { key: "total_shares", label: "总股本", view: ["valuation", "safety"], fmt: "vol", sortable: true },
   { key: "pct_chg_1d", label: "1日涨跌%", view: ["overview", "price"], fmt: "pctColor", sortable: true },
   { key: "pct_chg_5d", label: "5日涨跌%", view: ["price"], fmt: "pctColor", sortable: true },
@@ -66,7 +99,7 @@ export const SCREENER_FIELDS = [
   { key: "volume", label: "成交量", view: ["price"], fmt: "vol", sortable: true },
   { key: "turnover", label: "当日成交额", view: ["price"], fmt: "money", sortable: true },
   { key: "trade_date", label: "行情日", view: ["price"], fmt: "text", sortable: true },
-  { key: "roe_ttm_pct", label: "TTM ROE%", view: ["overview", "slow", "profit"], fmt: "pct", sortable: true },
+  { key: "roe_ttm_pct", label: "TTM ROE%", view: ["overview", "slow", "pr", "profit"], fmt: "pct", sortable: true },
   { key: "q_rev_yoy_pct", label: "单季营收YoY%", view: ["overview", "profit"], fmt: "pctColor", sortable: true },
   { key: "q_np_yoy_pct", label: "单季净利YoY%", view: ["overview", "profit"], fmt: "pctColor", sortable: true },
   { key: "gross_margin_pct", label: "毛利率%", view: ["overview", "profit"], fmt: "pct", sortable: true },
@@ -92,6 +125,7 @@ export const SCREENER_FIELDS = [
 
 export const SCREENER_PRESETS = {
   empirical_slow: {
+    strategy_tab: "slow",
     ex_shell30: true,
     ex_st: true,
     ex_bj: true,
@@ -108,6 +142,7 @@ export const SCREENER_PRESETS = {
     view: "slow"
   },
   empirical_balanced: {
+    strategy_tab: "slow",
     ex_shell30: true,
     ex_st: true,
     ex_bj: true,
@@ -122,6 +157,45 @@ export const SCREENER_PRESETS = {
     sort_by: "slow_score",
     sort_dir: "desc",
     view: "slow"
+  },
+  pr_steady: {
+    strategy_tab: "pr",
+    pr_track: "steady",
+    ex_st: true,
+    ex_bj: true,
+    min_roe: 10,
+    max_pr_star: 0.60,
+    min_ocf_to_np: 0.8,
+    min_turnover_20d_yi: 0.5,
+    sort_by: "pr_star",
+    sort_dir: "asc",
+    view: "pr"
+  },
+  pr_double5: {
+    strategy_tab: "pr",
+    pr_track: "steady_fin",
+    ex_st: true,
+    ex_bj: true,
+    pr_double5: true,
+    min_roe: 10,
+    max_pr_star: 0.55,
+    min_broad_div: 4.5,
+    min_turnover_20d_yi: 0.5,
+    sort_by: "pr_star",
+    sort_dir: "asc",
+    view: "pr"
+  },
+  pr_cycle: {
+    strategy_tab: "pr",
+    pr_track: "cycle",
+    ex_st: true,
+    ex_bj: true,
+    max_pr_star: 0.60,
+    max_pb_pct_5y: 40,
+    min_turnover_20d_yi: 0.5,
+    sort_by: "pr_star",
+    sort_dir: "asc",
+    view: "pr"
   },
   liquid: { sort_by: "avg_turnover_20d", sort_dir: "desc", view: "overview" },
   quality: { min_roe: 15, max_debt_ratio: 60, min_ocf_to_np: 0.8, min_turnover_20d_yi: 0.5, sort_by: "roe_ttm_pct", sort_dir: "desc" },
@@ -145,6 +219,263 @@ function isStOrDelist(row) {
 
 function isFinIndustry(row) {
   return FIN_INDUSTRIES.has(String(row?.sw_l1_name || ""));
+}
+
+/**
+ * Route a stock to its PR-v2 industry track per Shenwan 2021 classification.
+ */
+export function classifyPrTrack(row) {
+  const l1 = String(row?.sw_l1_name || "");
+  const l2 = String(row?.sw_l2_name || "");
+  const l3 = String(row?.sw_l3_name || "");
+
+  if (PR_FIN_L1.has(l1)) {
+    return { track: "financial", isUtility: false, isBank: l1 === "银行" };
+  }
+  if (PR_PROP_L1.has(l1)) {
+    return { track: "excluded_property", isUtility: false, isBank: false };
+  }
+  // Sub-industry overrides (solar / hog breeding / panel / shipping -> cycle; power grid -> steady)
+  if (/光伏设备|养殖业|光学光电子/.test(l2) || /航运/.test(l3)) {
+    return { track: "cycle", isUtility: false, isBank: false };
+  }
+  if (l1 === "电力设备" && /电网设备/.test(l2)) {
+    return { track: "steady", isUtility: false, isBank: false };
+  }
+  if (PR_CYCLE_L1.has(l1)) {
+    return { track: "cycle", isUtility: false, isBank: false };
+  }
+  if (PR_TECH_L1.has(l1)) {
+    return { track: "excluded_tech", isUtility: false, isBank: false };
+  }
+  return { track: "steady", isUtility: l1 === "公用事业", isBank: false };
+}
+
+function roundTo(n, digits = 3) {
+  const f = Math.pow(10, digits);
+  return Math.round(n * f) / f;
+}
+
+/**
+ * Compute PR-v2 enhanced Profit Ratio metrics on a screener row (Stage 1 snapshot + Stage 2 bundle enrichment).
+ */
+export function decorateRowPrVars(row, opts = {}) {
+  const utilKr = Boolean(opts.utilKr);
+  const { track, isUtility, isBank } = classifyPrTrack(row);
+  const isFinTrack = track === "financial";
+  const isCycleTrack = track === "cycle";
+  const enr = PR_ENRICH_CACHE.get(row.thscode) || null;
+
+  const peRaw = isFiniteNum(row.pe_ttm) ? Number(row.pe_ttm) : null;
+  const pb = isFiniteNum(row.pb) ? Number(row.pb) : null;
+  const roeSnap = isFiniteNum(row.roe_ttm_pct) ? Number(row.roe_ttm_pct) : null;
+  const divYield = isFiniteNum(row.div_yield_ttm) ? Math.max(0, Number(row.div_yield_ttm)) : null;
+  const ocfToNpSnap = isFiniteNum(row.ocf_to_np_ratio) ? Number(row.ocf_to_np_ratio) : null;
+  const debtRatio = isFiniteNum(row.debt_to_assets_pct) ? Number(row.debt_to_assets_pct) : null;
+  const cashToDebt = isFiniteNum(row.cash_to_debt_ratio) ? Number(row.cash_to_debt_ratio) : null;
+  const assets = isFiniteNum(row.assets_total) ? Number(row.assets_total) : null;
+  const equity = isFiniteNum(row.holder_equity_total) ? Number(row.holder_equity_total) : null;
+  const ttmPnp = isFiniteNum(row.ttm_parent_holder_net_profit) ? Number(row.ttm_parent_holder_net_profit) : null;
+  const pbPct5y = isFiniteNum(row.pb_pct_5y) ? Number(row.pb_pct_5y) : null;
+
+  const flags = [];
+  const addFlag = (code, label, severity, detail) => {
+    flags.push({ code, label, severity, detail });
+  };
+
+  // Core-conservative earnings adjustment (Stage 2)
+  let peUsed = peRaw;
+  let roeUsed = enr && isFiniteNum(enr.roe_ttm_exact) ? Number(enr.roe_ttm_exact) : roeSnap;
+  if (enr && isFiniteNum(enr.non_core_ratio) && enr.non_core_ratio > 0.20) {
+    addFlag("high_non_core", "非经常>20%", "warn", `非核心损益占利润总额约 ${(enr.non_core_ratio * 100).toFixed(1)}%，已按扣非保守口径下修盈利`);
+    if (isFiniteNum(enr.core_scale) && enr.core_scale > 0 && enr.core_scale < 1) {
+      if (peUsed !== null && peUsed > 0) peUsed = peUsed / enr.core_scale;
+      if (roeUsed !== null && roeUsed > 0) roeUsed = roeUsed * enr.core_scale;
+    }
+  }
+
+  // ROA (TTM %)
+  const roaPct = enr && isFiniteNum(enr.roa_ttm_pct)
+    ? Number(enr.roa_ttm_pct)
+    : (assets !== null && assets > 0 && ttmPnp !== null ? (ttmPnp / assets) * 100 : null);
+
+  // Base PR calculation (Formula 1 / Formula 2 / ROA Derivative)
+  let prBase = null;
+  let prFormula = isCycleTrack ? "f2" : "f1";
+
+  if (isCycleTrack) {
+    const roeForF2 = enr && isFiniteNum(enr.roe_5y_mean) ? Number(enr.roe_5y_mean) : roeSnap;
+    if (pb !== null && pb > 0 && roeForF2 !== null && roeForF2 > 0) {
+      prBase = (100 * pb) / (roeForF2 * roeForF2);
+    }
+    if (pbPct5y !== null && pbPct5y > 60) {
+      addFlag("pb_high_5y", "PB高分位", "warn", `5年PB分位 ${pbPct5y.toFixed(1)}% (>60%)，警惕周期高点伪低PR`);
+    }
+  } else {
+    const equityBroken = (pb === null || pb <= 0) || (equity !== null && equity <= 0);
+    const roeTooHigh = roeUsed !== null && roeUsed > 50;
+    if (!isFinTrack && (equityBroken || roeTooHigh) && peUsed !== null && peUsed > 0 && roaPct !== null && roaPct > 0) {
+      prBase = peUsed / (1.5 * roaPct);
+      prFormula = "roa";
+      addFlag("roa_derived", "ROA衍生", "info", equityBroken ? "净资产极小或为负，已切换 PE/(150×ROA)" : "ROE>50%虚高，已切换 PE/(150×ROA) 封顶保护");
+    } else if (peUsed !== null && peUsed > 0 && roeUsed !== null && roeUsed > 0) {
+      prBase = peUsed / roeUsed;
+    }
+  }
+
+  // 1. Shareholder return modifier N_total
+  let dCash = (peRaw !== null && peRaw > 0 && divYield !== null) ? (divYield / 100) * peRaw : 0;
+  if (enr && isFiniteNum(enr.d_cash_3y)) {
+    dCash = Number(enr.d_cash_3y);
+  }
+  const buybackYield = enr && isFiniteNum(enr.buyback_yield_pct) ? Math.max(0, Number(enr.buyback_yield_pct)) : 0;
+  const dBuyback = (peRaw !== null && peRaw > 0 && buybackYield > 0) ? (buybackYield / 100) * peRaw : 0;
+  const dTotal = dCash + dBuyback;
+  const broadDivYield = (divYield ?? 0) + buybackYield;
+  const prN = dTotal > 0 ? roundTo(clamp(0.50 / dTotal, 1.0, 2.0), 2) : 2.0;
+
+  if (dCash > 1.0 || dTotal > 1.0) {
+    addFlag("payout_over_100", "分红>100%", "warn", `广义股东回报率约 ${(dTotal * 100).toFixed(0)}% (>100%)，核查是否消耗存量现金或一次性派现`);
+  }
+  if (buybackYield >= 0.3) {
+    addFlag("has_buyback", `回购+${buybackYield.toFixed(1)}%`, "ok", `近12月净注销回购收益率约 ${buybackYield.toFixed(2)}%，已纳入 N_total 修正`);
+  }
+
+  // 2. Cash-flow quality factor K_CF
+  const ocfRatioDisp = isFinTrack ? null : (enr && isFiniteNum(enr.ocf_ratio_3y) ? Number(enr.ocf_ratio_3y) : ocfToNpSnap);
+  let kCf = 1.0;
+  if (!isFinTrack && ocfRatioDisp !== null) {
+    if (ocfRatioDisp >= 0.9) kCf = 1.0;
+    else if (ocfRatioDisp >= 0.6) kCf = 1.0 + ((0.9 - ocfRatioDisp) / 0.3) * 0.3;
+    else kCf = 1.5;
+    if (ocfRatioDisp < 0.8) {
+      addFlag("low_ocf_ratio", "收现偏低", ocfRatioDisp < 0.6 ? "danger" : "warn", `${enr && isFiniteNum(enr.ocf_ratio_3y) ? "3年累计" : "TTM"}收现比 ${ocfRatioDisp.toFixed(2)} (<0.8)，警惕纸面利润`);
+    }
+  }
+  if (!isFinTrack && enr && isFiniteNum(enr.fcf_div_cov_3y) && enr.fcf_div_cov_3y < 1.0) {
+    addFlag("fcf_div_short", "FCF<分红", "warn", `近3年自由现金流/现金分红=${enr.fcf_div_cov_3y.toFixed(2)}x (<1.0)，核查是否举债分红`);
+  }
+
+  // 3. Leverage de-distortion factor K_Lev (distinguish interest-bearing debt from operating pre-receipts)
+  let kLev = 1.0;
+  if (!isFinTrack && prFormula !== "roa") {
+    const intCov = enr && isFiniteNum(enr.int_cov) ? Number(enr.int_cov) : null;
+    const ibDebtPct = enr && isFiniteNum(enr.ib_debt_ratio_pct) ? Number(enr.ib_debt_ratio_pct) : null;
+    const isExempt = (intCov !== null && intCov >= 8)
+      || (ibDebtPct !== null && ibDebtPct < 20)
+      || (cashToDebt !== null && cashToDebt >= 0.8);
+    let highDebtHit = false;
+    if (!isExempt) {
+      if (enr && (intCov !== null || ibDebtPct !== null)) {
+        const levBad = (debtRatio !== null && debtRatio > 65) || (ibDebtPct !== null && ibDebtPct > 45);
+        const covBad = intCov !== null ? intCov < 5 : (cashToDebt === null || cashToDebt < 0.5);
+        highDebtHit = levBad && covBad;
+      } else {
+        highDebtHit = debtRatio !== null && debtRatio > 65 && (cashToDebt === null || cashToDebt < 0.5);
+      }
+    }
+    if (highDebtHit) {
+      const roaCapMult = (roaPct !== null && roaPct > 0 && roeUsed !== null && roeUsed > 1.8 * roaPct)
+        ? roeUsed / (1.8 * roaPct)
+        : 1.0;
+      const effDebtPct = debtRatio !== null ? debtRatio : (ibDebtPct !== null ? ibDebtPct + 20 : 65);
+      const debtMult = 1.15 + clamp((effDebtPct - 65) / 25, 0, 1) * 0.25;
+      kLev = roundTo(clamp(Math.max(roaCapMult, debtMult), 1.15, 1.40), 2);
+      addFlag("high_interest_debt", "有息高杠杆", "danger", `负债率 ${debtRatio !== null ? debtRatio.toFixed(1) + "%" : "--"}${ibDebtPct !== null ? ` / 有息 ${ibDebtPct.toFixed(1)}%` : ""}${intCov !== null ? ` / 利保 ${intCov.toFixed(1)}x` : ""}，施加 K_Lev=${kLev.toFixed(2)}`);
+    }
+  }
+
+  // 4. Stability & trend factor K_Stab
+  let kStab = 1.0;
+  let roe5yMean = null;
+  let roe5yStd = null;
+  if (enr) {
+    roe5yMean = isFiniteNum(enr.roe_5y_mean) ? roundTo(Number(enr.roe_5y_mean), 2) : null;
+    roe5yStd = isFiniteNum(enr.roe_5y_std) ? roundTo(Number(enr.roe_5y_std), 2) : null;
+    if (isFiniteNum(enr.roe_ttm_exact) && roe5yMean !== null && roe5yMean > 0 && enr.roe_ttm_exact < 0.75 * roe5yMean) {
+      const drop = 1 - Number(enr.roe_ttm_exact) / roe5yMean;
+      kStab = roundTo(clamp(1.25 + ((drop - 0.25) / 0.25) * 0.25, 1.25, 1.50), 2);
+      addFlag("roe_declining", "ROE下台阶", "danger", `TTM ROE(${enr.roe_ttm_exact.toFixed(1)}%) 较5Y均(${roe5yMean.toFixed(1)}%) 下滑 ${(drop * 100).toFixed(0)}%，施加 K_Stab=${kStab.toFixed(2)}`);
+    }
+    if (roe5yStd !== null && roe5yStd > 5 && !isCycleTrack) {
+      addFlag("roe_volatile", `σ=${roe5yStd.toFixed(1)}%`, "warn", `5年ROE总体标准差 ${roe5yStd.toFixed(2)}% (>5%)，盈利稳定性偏弱`);
+    }
+    if (enr.rev_declining_2y) {
+      addFlag("rev_declining_2y", "营收连降", "danger", "连续2年营业收入负增长超10%，警惕结构性衰退下台阶");
+    }
+    if (enr.loss_in_5y) {
+      addFlag("loss_in_5y", "5年曾亏损", "danger", "近5年存在年度亏损或负净资产记录");
+    }
+    if (enr.history_lt_5y) {
+      addFlag("history_lt_5y", "不足5年", "warn", "有效完整年度财报不足5年（新股/次新风险）");
+    }
+    if (enr.goodwill_ratio_pct !== null && enr.goodwill_ratio_pct > 25) {
+      addFlag("high_goodwill", "高商誉", "warn", `商誉/归母权益 = ${enr.goodwill_ratio_pct.toFixed(1)}% (>25%)`);
+    }
+  }
+
+  // 5. Risk-free rate anchor K_r (conservative: only utility relief when toggle enabled)
+  const kR = (utilKr && isUtility) ? 0.90 : 1.0;
+
+  // Low-ROE downward distortion warning
+  const lowRoeFloor = (isUtility && utilKr) ? 7 : 8;
+  if (roeUsed !== null && roeUsed > 0 && roeUsed < lowRoeFloor && !isCycleTrack) {
+    addFlag("low_roe_zone", "低ROE塌陷", "warn", `ROE ${roeUsed.toFixed(1)}% 低于 ${lowRoeFloor}%，PR 二次曲线在低ROE端偏苛刻`);
+  }
+
+  // Composite PR* (cycle track uses F2 * K_Lev without N penalty)
+  let prStar = null;
+  if (prBase !== null && Number.isFinite(prBase) && prBase > 0) {
+    if (isCycleTrack) {
+      prStar = roundTo(prBase * kLev, 3);
+    } else {
+      prStar = roundTo(prBase * prN * kCf * kLev * kStab * kR, 3);
+    }
+  }
+
+  // Valuation zone & ladder mapping
+  let prZoneKey = "na";
+  let prZone = "--";
+  if (prStar !== null) {
+    if (prStar <= 0.40) { prZoneKey = "hit"; prZone = "击球 8-10%"; }
+    else if (prStar <= 0.60) { prZoneKey = "build"; prZone = "建仓 4-7%"; }
+    else if (prStar < 0.90) { prZoneKey = "hold"; prZone = "持有观察"; }
+    else { prZoneKey = "sell"; prZone = "止盈减仓"; }
+  }
+
+  row.pr_track = track;
+  row._prIsUtility = isUtility;
+  row._prIsBank = isBank;
+  row._prFormula = prFormula;
+  row._prEnriched = Boolean(enr);
+  row._prKR = kR;
+  row._prKCF = roundTo(kCf, 2);
+  row._prKLev = roundTo(kLev, 2);
+  row._prKStab = roundTo(kStab, 2);
+  row._prDCash = roundTo(dCash * 100, 1);
+  row._prDBuyback = roundTo(dBuyback * 100, 1);
+  row._prDTotal = roundTo(dTotal * 100, 1);
+  row._prBuybackYield = roundTo(buybackYield, 2);
+  row._prPeUsed = peUsed !== null ? roundTo(peUsed, 2) : null;
+  row._prRoeUsed = roeUsed !== null ? roundTo(roeUsed, 2) : null;
+  row._prRoaPct = roaPct !== null ? roundTo(roaPct, 2) : null;
+  row._prConsecDivYrs = enr ? enr.consec_div_years : null;
+  row._prLoss5y = Boolean(enr?.loss_in_5y);
+  row._prHistoryLt5y = Boolean(enr?.history_lt_5y);
+  row._prFlags = flags;
+  row._prSevere = flags.some(f => f.severity === "danger");
+
+  row.pr_base = prBase !== null ? roundTo(prBase, 3) : null;
+  row.pr_n = isCycleTrack ? 1.0 : prN;
+  row.pr_star = prStar;
+  row.broad_div_yield_pct = roundTo(broadDivYield, 2);
+  row.roe_5y_mean = roe5yMean;
+  row.roe_5y_std = roe5yStd;
+  row.ocf_ratio_disp = ocfRatioDisp !== null ? roundTo(ocfRatioDisp, 2) : null;
+  row.pr_zone = prZone;
+  row._prZoneKey = prZoneKey;
+  row.pr_flags_text = flags.map(f => f.label).join(" | ");
+  return row;
 }
 
 /**
@@ -244,8 +575,10 @@ function agDisciplineScore(agPct) {
  * Recompute LSY 30% shell cutoff and intra-industry slow-variable composite scores across the cached universe.
  */
 function recomputeUniverseScores(allRows) {
+  const utilKr = Boolean(document.getElementById("f-pr-util-kr")?.checked);
   for (const r of allRows) {
     decorateRowSlowVars(r);
+    decorateRowPrVars(r, { utilKr });
     r.slow_score = null;
     r._slowFactors = 0;
   }
@@ -422,6 +755,18 @@ export function initScreenerSortOptions() {
   ).join("");
 }
 
+export function setScreenerStrategyTab(tab) {
+  const next = tab === "pr" ? "pr" : "slow";
+  STATE.screener.strategyTab = next;
+  const slowPane = document.getElementById("scr-strat-slow");
+  const prPane = document.getElementById("scr-strat-pr");
+  if (slowPane) slowPane.classList.toggle("hidden", next !== "slow");
+  if (prPane) prPane.classList.toggle("hidden", next !== "pr");
+  document.querySelectorAll(".scr-strat-tab").forEach(b => {
+    b.classList.toggle("active", b.dataset.strat === next);
+  });
+}
+
 export function clearScreenerInputs() {
   document.querySelectorAll("#scr-form input").forEach(inp => {
     if (inp.type === "checkbox") inp.checked = false;
@@ -433,6 +778,8 @@ export function clearScreenerInputs() {
   if (swEl) swEl.value = "";
   const piEl = document.getElementById("f-per-ind");
   if (piEl) piEl.value = "0";
+  const trkEl = document.getElementById("f-pr-track");
+  if (trkEl) trkEl.value = "all";
   document.getElementById("f-sort-by").value = "avg_turnover_20d";
   document.getElementById("f-sort-dir").value = "desc";
 }
@@ -448,6 +795,21 @@ export function applyScreenerPreset(presetName) {
     const el = document.getElementById(id);
     if (el && v !== undefined) el.checked = Boolean(v);
   };
+
+  if (p.strategy_tab) {
+    setScreenerStrategyTab(p.strategy_tab);
+  }
+  setVal("f-pr-track", p.pr_track);
+  setChk("f-pr-double5", p.pr_double5);
+  setChk("f-pr-util-kr", p.pr_util_kr);
+  setChk("f-pr-clean-only", p.pr_clean_only);
+  setChk("f-pr-min5y", p.pr_min5y);
+  setVal("f-max-pr-star", p.max_pr_star);
+  setVal("f-max-pr-base", p.max_pr_base);
+  setVal("f-min-broad-div", p.min_broad_div);
+  setVal("f-max-pr-n", p.max_pr_n);
+  setVal("f-min-roe-5y", p.min_roe_5y);
+  setVal("f-max-roe-std", p.max_roe_std);
 
   setChk("f-ex-shell30", p.ex_shell30);
   setChk("f-ex-st", p.ex_st);
@@ -520,6 +882,17 @@ export function readScreenerParams() {
     max_acc: numVal("f-max-acc"),
     max_ag: numVal("f-max-ag"),
     min_slow_score: numVal("f-min-slow-score"),
+    pr_track: val("f-pr-track") || "all",
+    pr_double5: chk("f-pr-double5"),
+    pr_util_kr: chk("f-pr-util-kr"),
+    pr_clean_only: chk("f-pr-clean-only"),
+    pr_min5y: chk("f-pr-min5y"),
+    max_pr_star: numVal("f-max-pr-star"),
+    max_pr_base: numVal("f-max-pr-base"),
+    min_broad_div: numVal("f-min-broad-div"),
+    max_pr_n: numVal("f-max-pr-n"),
+    min_roe_5y: numVal("f-min-roe-5y"),
+    max_roe_std: numVal("f-max-roe-std"),
     min_close: numVal("f-min-close"),
     max_close: numVal("f-max-close"),
     min_turnover_20d: turnoverYi !== undefined ? Math.round(turnoverYi * 1e8) : undefined,
@@ -570,14 +943,27 @@ function needsClientEngine(p) {
     p.max_acc !== undefined ||
     p.max_ag !== undefined ||
     p.min_slow_score !== undefined ||
+    (p.pr_track && p.pr_track !== "all") ||
+    p.pr_double5 ||
+    p.pr_util_kr ||
+    p.pr_clean_only ||
+    p.pr_min5y ||
+    p.max_pr_star !== undefined ||
+    p.max_pr_base !== undefined ||
+    p.min_broad_div !== undefined ||
+    p.max_pr_n !== undefined ||
+    p.min_roe_5y !== undefined ||
+    p.max_roe_std !== undefined ||
     CLIENT_ONLY_SORT_KEYS.has(p.sort_by) ||
-    STATE.screener.view === "slow"
+    STATE.screener.view === "slow" ||
+    STATE.screener.view === "pr"
   );
 }
 
 function applyClientFiltersAndSort(universe, p) {
   const cut30 = UNIVERSE_CACHE.mcapCut30;
   const qLower = p.q ? p.q.toLowerCase() : "";
+  const prTrackFilter = p.pr_track || "all";
 
   const matched = [];
   for (const r of universe) {
@@ -589,20 +975,38 @@ function applyClientFiltersAndSort(universe, p) {
     if (p.ex_bj && String(r.exchange || "").toUpperCase() === "BJ") continue;
     if (p.sw_l1 && r.sw_l1_name !== p.sw_l1 && r.sw_l1_code !== p.sw_l1) continue;
 
+    // PR-v2 track filter
+    if (prTrackFilter === "steady" && r.pr_track !== "steady") continue;
+    if (prTrackFilter === "steady_fin" && r.pr_track !== "steady" && r.pr_track !== "financial") continue;
+    if (prTrackFilter === "financial" && r.pr_track !== "financial") continue;
+    if (prTrackFilter === "cycle" && r.pr_track !== "cycle") continue;
+
     if (p.ex_shell30) {
       if (!r.sw_l1_name || String(r.exchange || "").toUpperCase() === "BJ") continue;
       if (cut30 !== null && !(isFiniteNum(r.total_market_cap) && Number(r.total_market_cap) >= cut30)) continue;
     }
     if (p.ex_st) {
       if (isStOrDelist(r)) continue;
-      if (!(isFiniteNum(r.pe_ttm) && Number(r.pe_ttm) > 0)) continue;
       if (!(isFiniteNum(r.pb) && Number(r.pb) > 0)) continue;
+      // Allow negative single-year PE on cycle track when second formula produces valid pr_base
+      const allowNegPeCycle = prTrackFilter === "cycle" && r.pr_track === "cycle" && isFiniteNum(r.pr_base) && Number(r.pr_base) > 0;
+      if (!allowNegPeCycle && !(isFiniteNum(r.pe_ttm) && Number(r.pe_ttm) > 0)) continue;
     }
 
     // Standard range checks
     if (p.max_pe !== undefined && p.min_pe === undefined && !(isFiniteNum(r.pe_ttm) && Number(r.pe_ttm) > 0)) continue;
     if (p.max_pb !== undefined && p.min_pb === undefined && !(isFiniteNum(r.pb) && Number(r.pb) > 0)) continue;
     if (p.max_ps !== undefined && p.min_ps === undefined && !(isFiniteNum(r.ps_ttm) && Number(r.ps_ttm) > 0)) continue;
+
+    // Relax ROE floor for banks (>=8%) and utilities when K_r enabled (>=7%)
+    let effMinRoe = p.min_roe;
+    if (effMinRoe !== undefined) {
+      if (r._prIsBank && (prTrackFilter === "financial" || prTrackFilter === "steady_fin")) {
+        effMinRoe = Math.min(effMinRoe, 8);
+      } else if (r._prIsUtility && p.pr_util_kr) {
+        effMinRoe = Math.min(effMinRoe, 7);
+      }
+    }
 
     const checks = [
       ["close", ">=", p.min_close],
@@ -620,9 +1024,8 @@ function applyClientFiltersAndSort(universe, p) {
       ["q_np_yoy_pct", ">=", p.min_q_np_yoy],
       ["gross_margin_pct", ">=", p.min_gross_margin],
       ["net_margin_pct", ">=", p.min_net_margin],
-      ["roe_ttm_pct", ">=", p.min_roe],
+      ["roe_ttm_pct", ">=", effMinRoe],
       ["debt_to_assets_pct", "<=", p.max_debt_ratio],
-      ["ocf_to_np_ratio", ">=", p.min_ocf_to_np],
       ["rd_ratio_pct", ">=", p.min_rd_ratio],
       ["pe_ttm", ">=", p.min_pe],
       ["pe_ttm", "<=", p.max_pe],
@@ -638,7 +1041,11 @@ function applyClientFiltersAndSort(universe, p) {
       ["pb_pct_5y", "<=", p.max_pb_pct_5y],
       ["bm", ">=", p.min_bm],
       ["ep_pct", ">=", p.min_ep],
-      ["slow_score", ">=", p.min_slow_score]
+      ["slow_score", ">=", p.min_slow_score],
+      ["pr_star", "<=", p.max_pr_star],
+      ["pr_base", "<=", p.max_pr_base],
+      ["broad_div_yield_pct", ">=", p.min_broad_div],
+      ["pr_n", "<=", p.max_pr_n]
     ];
 
     let ok = true;
@@ -650,6 +1057,24 @@ function applyClientFiltersAndSort(universe, p) {
       if (op === "<=" && v > th) { ok = false; break; }
     }
     if (!ok) continue;
+
+    // Dual-5 hard rule (PR* <= 0.55 and broad dividend yield >= 4.5%)
+    if (p.pr_double5) {
+      if (!isFiniteNum(r.pr_star) || Number(r.pr_star) > 0.55) continue;
+      if (!isFiniteNum(r.broad_div_yield_pct) || Number(r.broad_div_yield_pct) < 4.5) continue;
+    }
+
+    // OCF/NP filter (exempt financial track per PDF 3.2)
+    if (p.min_ocf_to_np !== undefined && !r._isFin) {
+      const ocfCheck = isFiniteNum(r.ocf_ratio_disp) ? Number(r.ocf_ratio_disp) : (isFiniteNum(r.ocf_to_np_ratio) ? Number(r.ocf_to_np_ratio) : null);
+      if (ocfCheck === null || ocfCheck < p.min_ocf_to_np) continue;
+    }
+
+    // Stage-2 PR-v2 filters only drop rows that have been enriched (never drop un-enriched rows prematurely)
+    if (p.min_roe_5y !== undefined && isFiniteNum(r.roe_5y_mean) && Number(r.roe_5y_mean) < p.min_roe_5y) continue;
+    if (p.max_roe_std !== undefined && isFiniteNum(r.roe_5y_std) && Number(r.roe_5y_std) > p.max_roe_std) continue;
+    if (p.pr_clean_only && r._prSevere) continue;
+    if (p.pr_min5y && r._prEnriched && (r._prHistoryLt5y || r._prLoss5y)) continue;
 
     // Cash-flow / accrual slow variables (exempt banks & non-bank financials per empirical study)
     if (p.min_ocfa !== undefined && !r._isFin) {
@@ -706,6 +1131,94 @@ function applyClientFiltersAndSort(universe, p) {
 export function formatScreenerCell(row, col) {
   if (col.fmt === "fiscal") {
     return `${row.fiscal_year || "--"}${row.fiscal_period || ""}`;
+  }
+  if (col.fmt === "prStar") {
+    const v = row.pr_star;
+    if (!isFiniteNum(v)) return `<span class="flat">--</span>`;
+    const num = Number(v);
+    const zk = row._prZoneKey || "na";
+    const fTag = row._prFormula === "f2" ? "F2" : (row._prFormula === "roa" ? "ROA" : "F1");
+    const tip = `PR*=${num.toFixed(3)} [${fTag}] · N=${row.pr_n ?? "--"} · K_CF=${row._prKCF ?? 1} · K_Lev=${row._prKLev ?? 1} · K_Stab=${row._prKStab ?? 1} · K_r=${row._prKR ?? 1}${row._prEnriched ? " (已5年三表核验)" : " (快照初算)"}`;
+    return `<span class="scr-pr-badge pr-${esc(zk)}" title="${esc(tip)}">${num.toFixed(2)}<span class="scr-score-sub">${fTag}${row._prEnriched ? "✓" : ""}</span></span>`;
+  }
+  if (col.fmt === "prTrack") {
+    const meta = PR_TRACK_META[row.pr_track] || { label: "--", cls: "trk-x", desc: "" };
+    const extra = row._prIsUtility ? " · 公用" : (row._prIsBank ? " · 银行" : "");
+    return `<span class="scr-track-pill ${meta.cls}" title="${esc(meta.desc + extra)}">${esc(meta.label)}</span>`;
+  }
+  if (col.fmt === "prBase") {
+    const v = row.pr_base;
+    if (!isFiniteNum(v)) return `<span class="flat">--</span>`;
+    const num = Number(v);
+    const tip = row._prFormula === "f2"
+      ? `第二公式 PB/(100×均ROE²)${row._prEnriched ? "（5Y均ROE）" : "（TTM ROE初算）"}`
+      : (row._prFormula === "roa"
+        ? `衍生公式 PE/(150×ROA)，ROA=${row._prRoaPct ?? "--"}%`
+        : `第一公式 PE/(100×ROE)，PE=${row._prPeUsed ?? "--"} / ROE=${row._prRoeUsed ?? "--"}%`);
+    return `<span title="${esc(tip)}">${num.toFixed(2)}</span>`;
+  }
+  if (col.fmt === "prN") {
+    if (row.pr_track === "cycle") {
+      return `<span class="scr-fin-exempt" title="周期轨道采用第二公式，不叠加分红修正系数 N">免N</span>`;
+    }
+    const v = row.pr_n;
+    if (!isFiniteNum(v)) return `<span class="flat">--</span>`;
+    const num = Number(v);
+    const cls = num <= 1.05 ? "down" : (num >= 1.85 ? "up" : "");
+    const tip = `现金支付率=${row._prDCash ?? 0}% + 回购=${row._prDBuyback ?? 0}% = 广义D ${row._prDTotal ?? 0}%${row._prEnriched ? " (3Y均值)" : " (TTM初算)"}`;
+    return `<span class="${cls}" title="${esc(tip)}">${num.toFixed(2)}</span>`;
+  }
+  if (col.fmt === "broadDiv") {
+    const v = row.broad_div_yield_pct;
+    if (!isFiniteNum(v)) return `<span class="flat">--</span>`;
+    const num = Number(v);
+    const bb = Number(row._prBuybackYield || 0);
+    const tip = `现金股息率 ${fmtPct(row.div_yield_ttm, 2, false)}${bb > 0 ? ` + 净注销回购 ${bb.toFixed(2)}%` : ""}`;
+    const cls = num >= 4.5 ? "down" : "";
+    return `<span class="${cls}" title="${esc(tip)}">${num.toFixed(2)}%${bb >= 0.3 ? `<span class="scr-score-sub" style="color:var(--emerald);margin-left:2px;">+购</span>` : ""}</span>`;
+  }
+  if (col.fmt === "roe5y") {
+    if (!row._prEnriched || !isFiniteNum(row.roe_5y_mean)) {
+      return `<span class="scr-pending-tag" title="点击上方「⚡ 核验5年ROE/回购/收现比」计算">待核验</span>`;
+    }
+    const num = Number(row.roe_5y_mean);
+    const cls = num >= 15 ? "down" : (num < 8 ? "up" : "");
+    return `<span class="${cls}" title="近5个滚动年度两期平均净资产 ROE 均值">${num.toFixed(1)}%</span>`;
+  }
+  if (col.fmt === "roeStd") {
+    if (!row._prEnriched || !isFiniteNum(row.roe_5y_std)) {
+      return `<span class="scr-pending-tag" title="点击上方「⚡ 核验5年ROE/回购/收现比」计算">待核验</span>`;
+    }
+    const num = Number(row.roe_5y_std);
+    const cls = num <= 5 ? "down" : "up";
+    return `<span class="${cls}" title="近5年 ROE 总体标准差（稳健榜要求 ≤5%）">${num.toFixed(1)}%</span>`;
+  }
+  if (col.fmt === "ocfRatioPr") {
+    if (row._isFin) {
+      return `<span class="scr-fin-exempt" title="银行/非银金融豁免收现比校验">金融豁免</span>`;
+    }
+    const v = row.ocf_ratio_disp;
+    if (!isFiniteNum(v)) return `<span class="flat">--</span>`;
+    const num = Number(v);
+    const cls = num >= 0.9 ? "down" : (num < 0.8 ? "up" : "");
+    const tip = row._prEnriched ? `3年累计收现比（K_CF=${row._prKCF ?? 1}）` : `TTM收现比初算（K_CF=${row._prKCF ?? 1}）`;
+    return `<span class="${cls}" title="${esc(tip)}">${num.toFixed(2)}</span>`;
+  }
+  if (col.fmt === "prZone") {
+    const zk = row._prZoneKey || "na";
+    if (zk === "na") return `<span class="flat">--</span>`;
+    return `<span class="scr-pr-badge pr-${esc(zk)}" title="PR* 区间映射阶梯仓位参考（A股单票≤10%、单行业≤25%）">${esc(row.pr_zone)}</span>`;
+  }
+  if (col.fmt === "prFlags") {
+    const fl = Array.isArray(row._prFlags) ? row._prFlags : [];
+    if (!fl.length) {
+      return row._prEnriched
+        ? `<span class="scr-flag-pill flg-ok">✓无雷</span>`
+        : `<span class="scr-pending-tag">初筛干净</span>`;
+    }
+    return `<div class="scr-flags-wrap">${fl.slice(0, 3).map(f =>
+      `<span class="scr-flag-pill flg-${esc(f.severity)}" title="${esc(f.detail)}">${esc(f.label)}</span>`
+    ).join("")}${fl.length > 3 ? `<span class="scr-pending-tag" title="${esc(fl.slice(3).map(x => x.label).join("、"))}">+${fl.length - 3}</span>` : ""}</div>`;
   }
   if (col.fmt === "slowScore") {
     const v = row.slow_score;
@@ -788,6 +1301,16 @@ export function renderScreenerTable() {
   document.getElementById("scr-med-gm").textContent = medGm !== null ? `${medGm.toFixed(1)}%` : "--";
   document.getElementById("scr-med-debt").textContent = medDebt !== null ? `${medDebt.toFixed(1)}%` : "--";
   document.getElementById("scr-up-ratio").textContent = upRatio !== null ? `${upRatio.toFixed(0)}%` : "--";
+  const prWrap = document.getElementById("scr-med-pr-wrap");
+  const prEl = document.getElementById("scr-med-pr");
+  if (prWrap && prEl) {
+    const showPr = view === "pr";
+    prWrap.classList.toggle("hidden", !showPr);
+    if (showPr) {
+      const medPr = median(items.filter(i => i.pr_star > 0 && i.pr_star < 10).map(i => i.pr_star));
+      prEl.textContent = medPr !== null ? medPr.toFixed(2) : "--";
+    }
+  }
 
   const thead = document.getElementById("scr-thead");
   const tbody = document.getElementById("scr-tbody");
@@ -815,7 +1338,7 @@ export function renderScreenerTable() {
         STATE.screener.sort_dir = STATE.screener.sort_dir === "desc" ? "asc" : "desc";
       } else {
         STATE.screener.sort_by = key;
-        STATE.screener.sort_dir = (key === "acc_pct" || key === "ag_pct" || key === "pe_ttm" || key === "pb") ? "asc" : "desc";
+        STATE.screener.sort_dir = (key === "acc_pct" || key === "ag_pct" || key === "pe_ttm" || key === "pb" || key === "pr_star" || key === "pr_base" || key === "pr_n" || key === "pb_pct_5y" || key === "roe_5y_std") ? "asc" : "desc";
       }
       document.getElementById("f-sort-by").value = STATE.screener.sort_by;
       document.getElementById("f-sort-dir").value = STATE.screener.sort_dir;
@@ -1046,6 +1569,377 @@ export async function enrichScreenerSlowVars() {
   }
 }
 
+/**
+ * Compute Stage-2 PR-v2 metrics from a 24-quarter stock bundle (5Y ROE, 3Y cash/buyback payout,
+ * 3Y cumulative OCF/NP, FCF dividend coverage, non-core ratio, interest coverage, goodwill).
+ */
+function extractBundlePrMetrics(bundle, row) {
+  const fin = bundle?.financials || {};
+  const bal = Array.isArray(fin.balance_sheets) ? fin.balance_sheets : [];
+  const inc = Array.isArray(fin.income_statements) ? fin.income_statements : [];
+  const cfs = Array.isArray(fin.cash_flow_statements) ? fin.cash_flow_statements : [];
+  const adjEvents = Array.isArray(fin.adjustment_events) ? fin.adjustment_events : [];
+  const { track } = classifyPrTrack(row);
+  const isFin = track === "financial";
+
+  const incByQi = new Map();
+  for (const r of inc) {
+    const qi = quarterIndex(r.fiscal_year, r.fiscal_period);
+    if (qi && !incByQi.has(qi)) incByQi.set(qi, r);
+  }
+  const balByQi = new Map();
+  for (const r of bal) {
+    const qi = quarterIndex(r.fiscal_year, r.fiscal_period);
+    if (qi && !balByQi.has(qi)) balByQi.set(qi, r);
+  }
+  const cfByQi = new Map();
+  for (const r of cfs) {
+    const qi = quarterIndex(r.fiscal_year, r.fiscal_period);
+    if (qi && !cfByQi.has(qi)) cfByQi.set(qi, r);
+  }
+
+  const qi0 = inc.length ? quarterIndex(inc[0].fiscal_year, inc[0].fiscal_period) : 0;
+
+  const getFieldNum = (obj, keys) => {
+    if (!obj) return null;
+    for (const k of keys) {
+      if (isFiniteNum(obj[k])) return Number(obj[k]);
+    }
+    return null;
+  };
+
+  const getFlowStandalone = (map, qi, keys) => {
+    const cur = map.get(qi);
+    if (!cur) return null;
+    const fp = String(cur.fiscal_period || "").toUpperCase();
+    const ytdCur = getFieldNum(cur, keys);
+    if (ytdCur === null) return null;
+    if (fp === "Q1") return ytdCur;
+    const prev = map.get(qi - 1);
+    if (!prev || Number(prev.fiscal_year) !== Number(cur.fiscal_year)) return null;
+    const ytdPrev = getFieldNum(prev, keys);
+    if (ytdPrev === null) return null;
+    return ytdCur - ytdPrev;
+  };
+
+  const sum4ByQi = (map, endQi, keys) => {
+    if (!endQi) return null;
+    let s = 0;
+    for (let k = 0; k < 4; k++) {
+      const qi = endQi - k;
+      const r = map.get(qi);
+      if (!r) return null;
+      let v = null;
+      // Prefer pre-split standalone field if first key starts with q_
+      if (keys[0].startsWith("q_") && isFiniteNum(r[keys[0]])) {
+        v = Number(r[keys[0]]);
+      } else if (keys.length > 1) {
+        v = getFlowStandalone(map, qi, keys.slice(1));
+      } else {
+        v = getFlowStandalone(map, qi, keys);
+      }
+      if (v === null) return null;
+      s += v;
+    }
+    return s;
+  };
+
+  const pickParentEq = (b) => getFieldNum(b, ["parent_holder_equity_total", "total_hldr_eqy_exc_min_int", "holder_equity_total"]);
+
+  // 5 rolling annual points (k = 0..4 => qi0, qi0-4, ..., qi0-16)
+  const roeSeries = [];
+  const pnpSeries = [];
+  const revSeries = [];
+  let lossIn5y = false;
+  let validYears = 0;
+
+  for (let k = 0; k < 5; k++) {
+    const qEnd = qi0 - k * 4;
+    if (qEnd <= 0) break;
+    const pnp = sum4ByQi(incByQi, qEnd, ["q_parent_holder_net_profit", "parent_holder_net_profit"]);
+    const rev = sum4ByQi(incByQi, qEnd, ["q_operating_income", "operating_income"]);
+    const bEnd = balByQi.get(qEnd);
+    const bBeg = balByQi.get(qEnd - 4);
+    const eqEnd = pickParentEq(bEnd);
+    const eqBeg = pickParentEq(bBeg);
+    if (pnp !== null) pnpSeries.push(pnp);
+    if (rev !== null) revSeries.push(rev);
+
+    if (pnp !== null && eqEnd !== null) {
+      validYears++;
+      if (pnp <= 0 || eqEnd <= 0) lossIn5y = true;
+      const avgEq = eqBeg !== null && eqBeg > 0 ? (eqEnd + eqBeg) / 2 : eqEnd;
+      if (avgEq > 0) {
+        roeSeries.push((pnp / avgEq) * 100);
+      }
+    }
+  }
+
+  const roeTtmExact = roeSeries.length > 0 ? roeSeries[0] : null;
+  let roe5yMean = null;
+  let roe5yStd = null;
+  if (roeSeries.length >= 3) {
+    roe5yMean = roeSeries.reduce((a, b) => a + b, 0) / roeSeries.length;
+    const variance = roeSeries.reduce((a, b) => a + (b - roe5yMean) * (b - roe5yMean), 0) / roeSeries.length;
+    roe5yStd = Math.sqrt(variance);
+  }
+  const historyLt5y = validYears < 5;
+
+  // 2 consecutive years revenue decline > 10%
+  let revDeclining2y = false;
+  if (revSeries.length >= 3 && revSeries[1] > 0 && revSeries[2] > 0) {
+    const g0 = (revSeries[0] - revSeries[1]) / revSeries[1];
+    const g1 = (revSeries[1] - revSeries[2]) / revSeries[2];
+    if (g0 < -0.10 && g1 < -0.10) revDeclining2y = true;
+  }
+
+  // Non-core profit ratio (core operating profit identity vs profit_total; or explicit deducted profit)
+  const ttmPnp = pnpSeries.length > 0 ? pnpSeries[0] : null;
+  const ttmDeducted = sum4ByQi(incByQi, qi0, ["q_deducted_net_profit", "deducted_parent_holder_net_profit", "non_recurring_profit"]);
+  let nonCoreRatio = null;
+  let coreScale = null;
+  if (ttmDeducted !== null && ttmPnp !== null && ttmPnp > 0 && ttmDeducted >= 0) {
+    nonCoreRatio = Math.max(0, (ttmPnp - ttmDeducted) / ttmPnp);
+    coreScale = clamp(ttmDeducted / ttmPnp, 0.2, 1.0);
+  } else {
+    const ttmRev = sum4ByQi(incByQi, qi0, ["q_operating_income", "operating_income"]);
+    const ttmOpExp = sum4ByQi(incByQi, qi0, ["operating_expenses"]);
+    const ttmProfitTotal = sum4ByQi(incByQi, qi0, ["profit_total"]);
+    if (ttmRev !== null && ttmOpExp !== null && ttmProfitTotal !== null && ttmProfitTotal > 0) {
+      const ttmCoreOp = ttmRev - ttmOpExp;
+      nonCoreRatio = Math.max(0, (ttmProfitTotal - ttmCoreOp) / ttmProfitTotal);
+      coreScale = clamp(ttmCoreOp / ttmProfitTotal, 0.2, 1.0);
+    }
+  }
+
+  // 3-year cumulative OCF / Net Profit & FCF / Cash Dividend coverage
+  let ocfSum3y = 0;
+  let npSum3y = 0;
+  let fcfSum3y = 0;
+  let divCashSum3y = 0;
+  let ocf3yCount = 0;
+  let fcf3yCount = 0;
+  for (let k = 0; k < 3; k++) {
+    const qEnd = qi0 - k * 4;
+    if (qEnd <= 0) break;
+    const ocf = sum4ByQi(cfByQi, qEnd, ["q_act_cash_flow_net", "act_cash_flow_net"]);
+    const np = sum4ByQi(incByQi, qEnd, ["q_parent_holder_net_profit", "parent_holder_net_profit"]);
+    if (ocf !== null && np !== null) {
+      ocfSum3y += ocf;
+      npSum3y += np;
+      ocf3yCount++;
+    }
+    const capexRaw = sum4ByQi(cfByQi, qEnd, ["q_pay_fixed_assets_etc_cash", "pay_fixed_assets_etc_cash"]);
+    const divCash = sum4ByQi(cfByQi, qEnd, ["pay_dividends_profits_interest_cash"]);
+    if (ocf !== null && capexRaw !== null) {
+      fcfSum3y += (ocf - Math.abs(capexRaw));
+      if (divCash !== null) divCashSum3y += Math.max(0, divCash);
+      fcf3yCount++;
+    }
+  }
+  const ocfRatio3y = (!isFin && ocf3yCount >= 2 && npSum3y > 0) ? (ocfSum3y / npSum3y) : null;
+  const fcfDivCov3y = (!isFin && fcf3yCount >= 2 && divCashSum3y > 1e6) ? (fcfSum3y / divCashSum3y) : null;
+
+  // ROA (TTM %)
+  const bal0 = balByQi.get(qi0);
+  const bal4 = balByQi.get(qi0 - 4);
+  const a0 = getFieldNum(bal0, ["assets_total"]);
+  const a4 = getFieldNum(bal4, ["assets_total"]);
+  const avgAssets = (a0 !== null && a0 > 0) ? (a4 !== null && a4 > 0 ? (a0 + a4) / 2 : a0) : null;
+  const roaTtmPct = (avgAssets !== null && avgAssets > 0 && ttmPnp !== null) ? (ttmPnp / avgAssets) * 100 : null;
+
+  // Interest coverage & interest-bearing debt ratio (non-financial)
+  let intCov = null;
+  let ibDebtRatioPct = null;
+  let goodwillRatioPct = null;
+  if (!isFin) {
+    const ttmOpProf = sum4ByQi(incByQi, qi0, ["q_operating_profit", "operating_profit"]);
+    const ttmIntExp = sum4ByQi(incByQi, qi0, ["interest_expenses"]);
+    if (ttmOpProf !== null && ttmIntExp !== null && ttmIntExp > 1e5) {
+      intCov = (ttmOpProf + ttmIntExp) / ttmIntExp;
+    }
+    const ibKeys = ["short_term_loan", "short_term_borrowing", "short_term_debt", "non_current_liab_due_1y", "long_term_loan", "bonds_payable", "lease_liab"];
+    if (bal0 && a0 !== null && a0 > 0) {
+      let hasAnyIb = false;
+      let ibSum = 0;
+      for (const key of ibKeys) {
+        if (isFiniteNum(bal0[key])) {
+          hasAnyIb = true;
+          ibSum += Math.max(0, Number(bal0[key]));
+        }
+      }
+      if (hasAnyIb) {
+        ibDebtRatioPct = (ibSum / a0) * 100;
+      }
+      const gw = getFieldNum(bal0, ["goodwill"]);
+      const eq0 = pickParentEq(bal0);
+      if (gw !== null && gw > 0 && eq0 !== null && eq0 > 1e6) {
+        goodwillRatioPct = (gw / eq0) * 100;
+      }
+    }
+  }
+
+  // 3-year annual cash payout ratio D_cash_3y & net cancellation buyback yield
+  const refDate = String(row?.trade_date || inc[0]?.period_end || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const splitHelper = buildSplitMultiplierHelper(adjEvents);
+  const totalShares = isFiniteNum(row?.total_shares) ? Number(row.total_shares) : null;
+  const multNow = splitHelper.getMultAt(refDate) || 1;
+
+  // Aggregate split-adjusted cash DPS per ex-date calendar year
+  const dpsByYear = new Map();
+  for (const e of adjEvents) {
+    if (!e || !e.ex_date) continue;
+    const exD = String(e.ex_date).slice(0, 10);
+    if (exD > refDate) continue;
+    const rawDps = Number(e.dividend_per_share);
+    if (!(rawDps > 0)) continue;
+    const multBefore = splitHelper.getMultBefore(exD) || 1;
+    const adjDps = rawDps / (multNow / (multBefore || 1));
+    if (adjDps > 0) {
+      const yr = Number(exD.slice(0, 4));
+      dpsByYear.set(yr, (dpsByYear.get(yr) || 0) + adjDps);
+    }
+  }
+
+  // Match last 3 completed fiscal years (or ex-date years) against annual net profit
+  const refYear = Number(refDate.slice(0, 4));
+  const annualPnpByYr = new Map();
+  for (const r of inc) {
+    if (String(r.fiscal_period || "").toUpperCase() === "Q4" && isFiniteNum(r.parent_holder_net_profit)) {
+      annualPnpByYr.set(Number(r.fiscal_year), Number(r.parent_holder_net_profit));
+    }
+  }
+
+  const payoutList = [];
+  let consecDivYears = 0;
+  for (let yr = refYear; yr >= refYear - 2; yr--) {
+    const dpsYr = dpsByYear.get(yr) || 0;
+    if (dpsYr > 0) consecDivYears++;
+    // Dividends paid in calendar year yr correspond to prior fiscal year (yr - 1) earnings
+    const pnpPrev = annualPnpByYr.get(yr - 1) ?? annualPnpByYr.get(yr);
+    if (totalShares !== null && totalShares > 0 && pnpPrev !== null && pnpPrev > 0) {
+      const cashDivTotal = dpsYr * totalShares;
+      payoutList.push(clamp(cashDivTotal / pnpPrev, 0, 2.5));
+    }
+  }
+  const dCash3y = payoutList.length >= 2
+    ? payoutList.reduce((a, b) => a + b, 0) / payoutList.length
+    : null;
+
+  let buybackYieldPct = 0;
+  if (bundle?.shares) {
+    const bbRes = computeNetBuybackFromShares(bundle.shares, refDate, splitHelper);
+    if (bbRes && isFiniteNum(bbRes.buybackYieldPct) && bbRes.buybackYieldPct > 0) {
+      buybackYieldPct = bbRes.buybackYieldPct;
+    }
+  }
+
+  return {
+    roe_ttm_exact: roeTtmExact,
+    roe_5y_mean: roe5yMean,
+    roe_5y_std: roe5yStd,
+    loss_in_5y: lossIn5y,
+    history_lt_5y: historyLt5y,
+    rev_declining_2y: revDeclining2y,
+    non_core_ratio: nonCoreRatio,
+    core_scale: coreScale,
+    ocf_ratio_3y: ocfRatio3y,
+    fcf_div_cov_3y: fcfDivCov3y,
+    roa_ttm_pct: roaTtmPct,
+    int_cov: intCov,
+    ib_debt_ratio_pct: ibDebtRatioPct,
+    goodwill_ratio_pct: goodwillRatioPct,
+    d_cash_3y: dCash3y,
+    consec_div_years: consecDivYears,
+    buyback_yield_pct: buybackYieldPct
+  };
+}
+
+/**
+ * Stage-2 PR-v2 bundle enrichment: fetch 24-quarter financials & share capital for top N candidates.
+ * Simultaneously populates ENRICH_CACHE (slow variables) so both methods share cached bundle fetches.
+ */
+export async function enrichScreenerPrVars() {
+  if (STATE.screener.prEnriching) return;
+  const btn = document.getElementById("btn-scr-pr-enrich");
+  const statusEl = document.getElementById("scr-pr-enrich-status");
+  const nSel = Number(document.getElementById("f-pr-enrich-n")?.value || 60);
+
+  const pool = STATE.screener.clientMode && STATE.screener.filteredAll.length
+    ? STATE.screener.filteredAll
+    : (STATE.screener.items || []);
+
+  if (!pool.length) {
+    if (statusEl) statusEl.textContent = "当前没有可核验的筛选标的，请先执行筛选。";
+    return;
+  }
+
+  const targets = pool.slice(0, Math.min(nSel, pool.length));
+  const pending = targets.filter(r => !PR_ENRICH_CACHE.has(r.thscode));
+  if (!pending.length) {
+    if (statusEl) statusEl.textContent = `前 ${targets.length} 只标的已完成 5 年三表核验（累计缓存 ${PR_ENRICH_CACHE.size} 只）。`;
+    if (UNIVERSE_CACHE.rows) recomputeUniverseScores(UNIVERSE_CACHE.rows);
+    runScreener(false);
+    return;
+  }
+
+  STATE.screener.prEnriching = true;
+  if (btn) btn.disabled = true;
+
+  try {
+    const chunks = [];
+    for (let i = 0; i < pending.length; i += 10) {
+      chunks.push(pending.slice(i, i + 10));
+    }
+
+    let done = 0;
+    let cursor = 0;
+    if (statusEl) statusEl.textContent = `正在批量拉取 5 年三表与股本变动核验 PR*：0 / ${pending.length}…`;
+
+    const workers = Array.from({ length: Math.min(3, chunks.length) }, async () => {
+      while (cursor < chunks.length) {
+        const chunk = chunks[cursor++];
+        const codes = chunk.map(r => r.thscode);
+        const res = await fetchStockBundlesBatch(codes, { klineLimit: 1, finLimit: 24, sharesLimit: 200 });
+        for (const r of chunk) {
+          const b = res?.items?.[r.thscode];
+          if (b) {
+            PR_ENRICH_CACHE.set(r.thscode, extractBundlePrMetrics(b, r));
+            if (!ENRICH_CACHE.has(r.thscode)) {
+              ENRICH_CACHE.set(r.thscode, extractBundleSlowMetrics(b, isFinIndustry(r)));
+            }
+          }
+          done++;
+        }
+        if (statusEl) statusEl.textContent = `正在批量拉取 5 年三表与股本变动核验 PR*：${done} / ${pending.length}…`;
+      }
+    });
+    await Promise.all(workers);
+
+    STATE.screener.prEnrichedCount = PR_ENRICH_CACHE.size;
+    STATE.screener.enrichedCount = ENRICH_CACHE.size;
+    const utilKr = Boolean(document.getElementById("f-pr-util-kr")?.checked);
+    if (UNIVERSE_CACHE.rows) {
+      recomputeUniverseScores(UNIVERSE_CACHE.rows);
+    } else {
+      for (const r of STATE.screener.items) {
+        decorateRowSlowVars(r);
+        decorateRowPrVars(r, { utilKr });
+      }
+    }
+    if (statusEl) {
+      statusEl.textContent = `已完成 ${targets.length} 只 PR-v2 核验（累计缓存 ${PR_ENRICH_CACHE.size} 只）· 5Y均ROE / σ / 3Y收现比 / 净注销回购 / K_Stab 已生效`;
+    }
+    runScreener(false);
+  } catch (err) {
+    if (statusEl) statusEl.textContent = `核验中断：${err?.message || "请求失败"}（已缓存 ${PR_ENRICH_CACHE.size} 只）`;
+    showGlobalAlert(err);
+  } finally {
+    STATE.screener.prEnriching = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
 export function getScreenerExportRows() {
   if (STATE.screener.clientMode && STATE.screener.filteredAll.length) {
     return STATE.screener.filteredAll;
@@ -1073,11 +1967,23 @@ export async function runScreener(resetOffset = true) {
     delete apiParams.max_acc;
     delete apiParams.max_ag;
     delete apiParams.min_slow_score;
+    delete apiParams.pr_track;
+    delete apiParams.pr_double5;
+    delete apiParams.pr_util_kr;
+    delete apiParams.pr_clean_only;
+    delete apiParams.pr_min5y;
+    delete apiParams.max_pr_star;
+    delete apiParams.max_pr_base;
+    delete apiParams.min_broad_div;
+    delete apiParams.max_pr_n;
+    delete apiParams.min_roe_5y;
+    delete apiParams.max_roe_std;
 
     try {
       const data = await quantFetch("/api/screener", apiParams);
       clearGlobalAlert();
-      const rows = (Array.isArray(data.items) ? data.items : []).map(r => decorateRowSlowVars({ ...r }));
+      const utilKr = Boolean(params.pr_util_kr);
+      const rows = (Array.isArray(data.items) ? data.items : []).map(r => decorateRowPrVars(decorateRowSlowVars({ ...r }), { utilKr }));
       STATE.screener.total = Number(data.total || 0);
       STATE.screener.items = rows;
       STATE.screener.filteredAll = [];
@@ -1097,6 +2003,13 @@ export async function runScreener(resetOffset = true) {
       tbody.innerHTML = `<tr><td colspan="12" class="center flat" style="padding:24px;">正在同步全市场快照以计算去壳30%截断与行业内慢变量分位：${fmtInt(loaded)}${total ? ` / ${fmtInt(total)}` : ""}${pct}…（同步后缓存10分钟，调参瞬算）</td></tr>`;
     });
     clearGlobalAlert();
+    // Refresh utility K_r dynamically if user toggled the checkbox
+    const wantUtilKr = Boolean(params.pr_util_kr);
+    for (const r of universe) {
+      if (r._prIsUtility && ((wantUtilKr && r._prKR !== 0.9) || (!wantUtilKr && r._prKR !== 1.0))) {
+        decorateRowPrVars(r, { utilKr: wantUtilKr });
+      }
+    }
     const filtered = applyClientFiltersAndSort(universe, params);
     STATE.screener.filteredAll = filtered;
     STATE.screener.total = filtered.length;

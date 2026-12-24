@@ -407,6 +407,9 @@
           <span class="ctrl-label">常用策略预设:</span>
           <button type="button" class="preset-btn scr-preset empirical" data-preset="empirical_slow" title="基于《A股行业内基本面因子的阶次分化与领先滞后结构》实证：去壳30% + BM/EP/DY/OCFA/ACC/AG 行业内复合打分">实证·慢变量五件套</button>
           <button type="button" class="preset-btn scr-preset empirical" data-preset="empirical_balanced" title="慢变量五件套 + 每申万一级行业最多保留2只，便于直接构建跨行业低相关组合">实证·跨行业慢变量精选</button>
+          <button type="button" class="preset-btn scr-preset pr-preset" data-preset="pr_steady" title="增强型市赚率 PR-v2 稳健A轨道：剔除ST与科技/地产高危行业，PR*≤0.60、ROE≥10%、收现比≥0.8">市赚率·稳健低PR</button>
+          <button type="button" class="preset-btn scr-preset pr-preset" data-preset="pr_double5" title="PR-v2 双5策略（稳健A+金融B）：PR*≤0.55 且 广义股息率(含净注销回购)≥4.5%">市赚率·双5红利</button>
+          <button type="button" class="preset-btn scr-preset pr-preset" data-preset="pr_cycle" title="PR-v2 周期C独立轨道：采用第二公式 PB/(100×均ROE²)，不叠加分红系数N，叠加5年PB分位≤40%防周期顶">市赚率·周期低PR</button>
           <button type="button" class="preset-btn scr-preset active" data-preset="liquid">高活跃成交</button>
           <button type="button" class="preset-btn scr-preset" data-preset="quality">高ROE低负债</button>
           <button type="button" class="preset-btn scr-preset" data-preset="value_div">低估高息</button>
@@ -424,27 +427,28 @@
       </div>
 
       <div id="scr-form">
-        <!-- Empirical Slow-Variables Panel -->
+        <!-- Unified Strategy Panel: Empirical Slow Variables / Enhanced PR-v2 -->
         <div class="scr-slow-panel" id="scr-slow-panel">
           <div class="scr-slow-head">
-            <div class="scr-slow-title">
-              <span class="scr-slow-tag">实证慢变量</span>
-              <span>行业内长线选股五件套（BM · EP · DY · OCFA · ACC · AG）</span>
+            <div class="scr-strat-tabs" role="tablist" aria-label="增强筛选方法">
+              <button type="button" class="scr-strat-tab active" data-strat="slow">实证慢变量五件套</button>
+              <button type="button" class="scr-strat-tab" data-strat="pr">增强型市赚率 PR-v2</button>
             </div>
-            <a class="scr-slow-link" href="/economics/a-share-intra-industry-fundamental-factors" target="_top">查看实证研究全文 →</a>
+            <a class="scr-slow-link" id="scr-strat-link" href="/economics/a-share-intra-industry-fundamental-factors" target="_top">查看实证研究全文 →</a>
           </div>
 
+          <!-- Shared base exclusion & industry controls -->
           <div class="scr-toggle-row">
             <label class="scr-chk-pill" title="剔除全市场非北交所总市值最小的 30% 壳股（LSY 2019 标准）">
               <input type="checkbox" id="f-ex-shell30" />
               <span>剔除后30%壳股</span>
               <span id="scr-shell-cutoff" class="scr-cutoff-pill">未载入</span>
             </label>
-            <label class="scr-chk-pill" title="剔除 ST / *ST / 退市警示及 TTM 亏损或负净资产标的">
+            <label class="scr-chk-pill" title="剔除 ST / *ST / 退市警示及亏损/负净资产标的（周期C轨道允许单年负PE）">
               <input type="checkbox" id="f-ex-st" />
               <span>剔除ST与亏损</span>
             </label>
-            <label class="scr-chk-pill" title="与实证口径一致，排除北交所标的">
+            <label class="scr-chk-pill" title="排除北交所标的">
               <input type="checkbox" id="f-ex-bj" />
               <span>排除北交所</span>
             </label>
@@ -465,47 +469,131 @@
             </div>
           </div>
 
-          <div class="scr-slow-grid">
-            <div class="field">
-              <label for="f-min-bm">BM 下限 <span class="scr-field-hint">(1/PB)</span></label>
-              <input id="f-min-bm" class="input mono" type="number" step="0.05" placeholder="如 0.45 (PB≤2.2)" />
-            </div>
-            <div class="field">
-              <label for="f-min-ep">EP 下限 % <span class="scr-field-hint">(1/PE)</span></label>
-              <input id="f-min-ep" class="input mono" type="number" step="0.5" placeholder="如 5.0 (PE≤20)" />
-            </div>
-            <div class="field">
-              <label>DY 股息率 TTM % <span class="scr-field-hint">(分红)</span></label>
-              <div class="range-pair">
-                <input id="f-min-div" class="input mono" type="number" step="0.5" placeholder="下限" />
-                <span class="range-sep">~</span>
-                <input id="f-max-div" class="input mono" type="number" step="0.5" placeholder="上限" />
+          <!-- Strategy Pane 1: Empirical Slow Variables -->
+          <div id="scr-strat-slow">
+            <div class="scr-slow-grid">
+              <div class="field">
+                <label for="f-min-bm">BM 下限 <span class="scr-field-hint">(1/PB)</span></label>
+                <input id="f-min-bm" class="input mono" type="number" step="0.05" placeholder="如 0.45 (PB≤2.2)" />
+              </div>
+              <div class="field">
+                <label for="f-min-ep">EP 下限 % <span class="scr-field-hint">(1/PE)</span></label>
+                <input id="f-min-ep" class="input mono" type="number" step="0.5" placeholder="如 5.0 (PE≤20)" />
+              </div>
+              <div class="field">
+                <label>DY 股息率 TTM % <span class="scr-field-hint">(分红)</span></label>
+                <div class="range-pair">
+                  <input id="f-min-div" class="input mono" type="number" step="0.5" placeholder="下限" />
+                  <span class="range-sep">~</span>
+                  <input id="f-max-div" class="input mono" type="number" step="0.5" placeholder="上限" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="f-min-ocfa">OCFA_L 下限 % <span class="scr-field-hint">(OCF/资产)</span></label>
+                <input id="f-min-ocfa" class="input mono" type="number" step="0.5" placeholder="如 4.0 (金融豁免)" />
+              </div>
+              <div class="field">
+                <label for="f-max-acc">ACC_L 上限 % <span class="scr-field-hint">(应计/资产)</span></label>
+                <input id="f-max-acc" class="input mono" type="number" step="0.5" placeholder="如 2.0 (金融豁免)" />
+              </div>
+              <div class="field">
+                <label for="f-max-ag">AG 上限 % <span class="scr-field-hint">(资产增速)</span></label>
+                <input id="f-max-ag" class="input mono" type="number" step="1" placeholder="如 15 (核验生效)" />
               </div>
             </div>
-            <div class="field">
-              <label for="f-min-ocfa">OCFA_L 下限 % <span class="scr-field-hint">(OCF/资产)</span></label>
-              <input id="f-min-ocfa" class="input mono" type="number" step="0.5" placeholder="如 4.0 (金融豁免)" />
-            </div>
-            <div class="field">
-              <label for="f-max-acc">ACC_L 上限 % <span class="scr-field-hint">(应计/资产)</span></label>
-              <input id="f-max-acc" class="input mono" type="number" step="0.5" placeholder="如 2.0 (金融豁免)" />
-            </div>
-            <div class="field">
-              <label for="f-max-ag">AG 上限 % <span class="scr-field-hint">(资产增速)</span></label>
-              <input id="f-max-ag" class="input mono" type="number" step="1" placeholder="如 15 (核验生效)" />
+
+            <div class="scr-enrich-bar">
+              <div class="inline-group">
+                <button type="button" id="btn-scr-enrich" class="btn btn-sm" title="批量拉取候选股近10期三表，严格按论文平均资产口径核验 AG（总资产同比增速）、精确 ACC_L / OCFA_L 及 1 阶 ΔROE">⚡ 核验资产增速 AG 与 ΔROE</button>
+                <select id="f-enrich-n" class="select mono" style="width:94px;height:28px;font-size:11.5px;">
+                  <option value="30">前 30 只</option>
+                  <option value="60" selected>前 60 只</option>
+                  <option value="100">前 100 只</option>
+                </select>
+                <span id="scr-enrich-status">快照已即时计算 BM/EP/DY/OCFA/ACC 与行业内综合分；点击左侧按钮补全 AG（资产增速）与 1 阶 ΔROE</span>
+              </div>
             </div>
           </div>
 
-          <div class="scr-enrich-bar">
-            <div class="inline-group">
-              <button type="button" id="btn-scr-enrich" class="btn btn-sm" title="批量拉取候选股近10期三表，严格按论文平均资产口径核验 AG（总资产同比增速）、精确 ACC_L / OCFA_L 及 1 阶 ΔROE">⚡ 核验资产增速 AG 与 ΔROE</button>
-              <select id="f-enrich-n" class="select mono" style="width:94px;height:28px;font-size:11.5px;">
-                <option value="30">前 30 只</option>
-                <option value="60" selected>前 60 只</option>
-                <option value="100">前 100 只</option>
-              </select>
-              <span id="scr-enrich-status">快照已即时计算 BM/EP/DY/OCFA/ACC 与行业内综合分；点击左侧按钮补全 AG（资产增速）与 1 阶 ΔROE</span>
+          <!-- Strategy Pane 2: Enhanced Profit Ratio PR-v2 -->
+          <div id="scr-strat-pr" class="hidden">
+            <div class="scr-toggle-row">
+              <div class="inline-group" style="gap:6px;">
+                <span class="ctrl-label">行业轨道:</span>
+                <select id="f-pr-track" class="select" style="width:196px;height:28px;font-size:12px;" title="按申万2021行业自动分轨，避免周期顶与高研发/地产混排">
+                  <option value="all">全部标的 (含隔离区标注)</option>
+                  <option value="steady">稳健A (消费/制造/公用)</option>
+                  <option value="steady_fin">稳健A + 金融B</option>
+                  <option value="financial">金融B (银行/非银)</option>
+                  <option value="cycle">周期C (资源/养殖/光伏/航运)</option>
+                </select>
+              </div>
+              <label class="scr-chk-pill" title="PR* ≤ 0.55 且 广义股息率(现金+净注销回购) ≥ 4.5%">
+                <input type="checkbox" id="f-pr-double5" />
+                <span>双5策略 (PR*≤0.55 &amp; 股息≥4.5%)</span>
+              </label>
+              <label class="scr-chk-pill" title="低利率环境(r_f<2%)下对公用事业给予 K_r=0.90 优惠并将 ROE 下限放宽至 7%">
+                <input type="checkbox" id="f-pr-util-kr" />
+                <span>公用低利率优惠 (K_r=0.90)</span>
+              </label>
+              <label class="scr-chk-pill" title="剔除命中严重排雷标签（有息高杠杆/收现<0.6/ROE下台阶/营收连降/5年亏损）的标的">
+                <input type="checkbox" id="f-pr-clean-only" />
+                <span>仅无严重雷</span>
+              </label>
+              <label class="scr-chk-pill" title="已核验标的中剔除有效年度财报不足5年或近5年曾亏损/负净资产标的">
+                <input type="checkbox" id="f-pr-min5y" />
+                <span>满5年且无亏损 (核验生效)</span>
+              </label>
             </div>
+
+            <div class="scr-slow-grid">
+              <div class="field">
+                <label for="f-max-pr-star">增强 PR* 上限 <span class="scr-field-hint">(≤0.4击球)</span></label>
+                <input id="f-max-pr-star" class="input mono" type="number" step="0.05" placeholder="如 0.60 (建仓)" />
+              </div>
+              <div class="field">
+                <label for="f-max-pr-base">基础 PR 上限 <span class="scr-field-hint">(未修正)</span></label>
+                <input id="f-max-pr-base" class="input mono" type="number" step="0.05" placeholder="如 0.50" />
+              </div>
+              <div class="field">
+                <label for="f-min-broad-div">广义股息率下限 % <span class="scr-field-hint">(含回购)</span></label>
+                <input id="f-min-broad-div" class="input mono" type="number" step="0.5" placeholder="如 4.5 (双5)" />
+              </div>
+              <div class="field">
+                <label for="f-max-pr-n">修正系数 N 上限 <span class="scr-field-hint">(1.0–2.0)</span></label>
+                <input id="f-max-pr-n" class="input mono" type="number" step="0.05" placeholder="如 1.67 (D≥30%)" />
+              </div>
+              <div class="field">
+                <label for="f-min-roe-5y">5Y均ROE下限 % <span class="scr-field-hint">(核验生效)</span></label>
+                <input id="f-min-roe-5y" class="input mono" type="number" step="1" placeholder="如 10" />
+              </div>
+              <div class="field">
+                <label for="f-max-roe-std">ROE波动σ上限 % <span class="scr-field-hint">(核验生效)</span></label>
+                <input id="f-max-roe-std" class="input mono" type="number" step="0.5" placeholder="如 5.0" />
+              </div>
+            </div>
+
+            <div class="scr-enrich-bar">
+              <div class="inline-group">
+                <button type="button" id="btn-scr-pr-enrich" class="btn btn-sm" title="批量拉取候选股近24期三表与股本变动，补全5年均ROE/σ、3年现金+净注销回购支付率、3年累计收现比、FCF分红覆盖、非核心损益占比、利息保障倍数与商誉占比">⚡ 核验 5年ROE / 回购 / 收现比</button>
+                <select id="f-pr-enrich-n" class="select mono" style="width:94px;height:28px;font-size:11.5px;">
+                  <option value="30">前 30 只</option>
+                  <option value="60" selected>前 60 只</option>
+                  <option value="100">前 100 只</option>
+                </select>
+                <span id="scr-pr-enrich-status">快照已即时计算 F1/F2/ROA 基础PR、N、K_CF、K_Lev 与 PR*；点击左侧按钮升级为 5 年三表与净注销回购完整口径（同步缓存慢变量）</span>
+              </div>
+            </div>
+
+            <details class="scr-pr-guide">
+              <summary>市赚率（PR-v2）公式体系、五因子校正与阶梯仓位速查</summary>
+              <div class="scr-pr-guide-body">
+                <div><strong>四大公式</strong>：① 基础 <code>PR = PE / (100×ROE)</code>；② 周期/困境 <code>PR = PB / (100×ROEavg²)</code>；③ 修正 <code>N = clip(0.50/D_total, 1.0, 2.0)</code>；④ 高杠杆/负净资产/ROE&gt;50% <code>PR_ROA = PE / (150×ROA)</code>。</div>
+                <div><strong>五重校正</strong>：<code>PR* = N_total × K_CF × K_Lev × K_Stab × K_r × PR_base</code>（周期C轨道仅 <code>F2 × K_Lev</code> 不叠 <code>N</code>；金融B轨道豁免 <code>K_CF/K_Lev</code>；公用事业可选 <code>K_r=0.90</code>）。</div>
+                <div><strong>阶梯纪律</strong>：<code>≤0.40</code> 黄金击球区（单票 8%–10%）· <code>0.40–0.60</code> 标准建仓区（4%–7%）· <code>0.60–0.90</code> 持有观察 · <code>≥0.90</code> 分批止盈（<code>≥1.0</code> 清仓）；单一行业 ≤25%、单票 ≤10%。</div>
+                <div><strong>隔离原则</strong>：房地产/建筑材料与计算机/电子/传媒/军工等高研发板块自动标注隔离，避免与稳健A轨道混排；港股通 H 股/红筹需另行按 0.80/0.72 折算。</div>
+              </div>
+            </details>
           </div>
         </div>
 
@@ -671,6 +759,7 @@
           <span class="ctrl-label">字段分组视图:</span>
           <div class="seg" id="seg-scr-view">
             <button type="button" data-view="overview" class="active">综合概览</button>
+            <button type="button" data-view="pr">市赚率 PR-v2</button>
             <button type="button" data-view="slow">实证慢变量</button>
             <button type="button" data-view="valuation">估值与股息</button>
             <button type="button" data-view="price">量价动量</button>
@@ -684,6 +773,7 @@
     <div class="summary-strip">
       <div class="summary-metrics" id="scr-summary-metrics">
         <span>匹配标的: <strong id="scr-total">--</strong> 只</span>
+        <span id="scr-med-pr-wrap" class="hidden">本页 PR* 中位: <strong id="scr-med-pr">--</strong></span>
         <span>本页 PE 中位: <strong id="scr-med-pe">--</strong></span>
         <span>本页股息率中位: <strong id="scr-med-div">--</strong></span>
         <span>本页 ROE 中位: <strong id="scr-med-roe">--</strong></span>

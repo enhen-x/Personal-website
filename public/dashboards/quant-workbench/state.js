@@ -6,6 +6,7 @@ export const STATE = {
   screenerLoaded: false,
   screener: {
     view: "overview",
+    strategyTab: "slow",
     offset: 0,
     limit: 50,
     sort_by: "avg_turnover_20d",
@@ -17,7 +18,9 @@ export const STATE = {
     mcapCut30: null,
     universeCount: 0,
     enrichedCount: 0,
-    enriching: false
+    enriching: false,
+    prEnrichedCount: 0,
+    prEnriching: false
   },
   stock: {
     code: "600519.SH",

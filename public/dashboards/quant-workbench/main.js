@@ -7,9 +7,11 @@ import {
   initScreenerSortOptions,
   applyScreenerPreset,
   clearScreenerInputs,
+  setScreenerStrategyTab,
   renderScreenerTable,
   runScreener,
   enrichScreenerSlowVars,
+  enrichScreenerPrVars,
   getScreenerExportRows
 } from "./screener.js";
 import {
@@ -208,7 +210,7 @@ function setTab(tab, opts = {}) {
       requestAnimationFrame(() => renderAllStockCharts());
     }
   } else if (tab === "screener") {
-    noteEl.textContent = "54 字段快照 + 实证慢变量五件套（去壳30% · BM/EP/DY/OCFA/ACC/AG · 申万行业内综合分）";
+    noteEl.textContent = "54 字段快照 + 增强型市赚率 PR-v2 + 实证慢变量五件套（申万行业分轨 · 双5红利 · 去壳30%）";
     if (!STATE.screenerLoaded) runScreener(false);
   } else if (tab === "inspect") {
     noteEl.textContent = "全库就绪度、数据新鲜度、同步任务与个股样本交叉检验";
@@ -771,17 +773,46 @@ function bindEvents() {
   document.getElementById("f-sort-by").addEventListener("change", () => runScreener(true));
   document.getElementById("f-sort-dir").addEventListener("change", () => runScreener(true));
   document.getElementById("f-limit").addEventListener("change", () => runScreener(true));
-  ["f-ex-shell30", "f-ex-st", "f-ex-bj", "f-sw-l1", "f-per-ind"].forEach(id => {
+  ["f-ex-shell30", "f-ex-st", "f-ex-bj", "f-sw-l1", "f-per-ind", "f-pr-track", "f-pr-double5", "f-pr-util-kr", "f-pr-clean-only", "f-pr-min5y"].forEach(id => {
     document.getElementById(id)?.addEventListener("change", () => runScreener(true));
   });
+  document.querySelectorAll(".scr-strat-tab").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const strat = btn.dataset.strat === "pr" ? "pr" : "slow";
+      setScreenerStrategyTab(strat);
+      const link = document.getElementById("scr-strat-link");
+      if (link) {
+        if (strat === "pr") {
+          link.textContent = "PR-v2 理论与五层漏斗说明 →";
+          link.onclick = (ev) => {
+            ev.preventDefault();
+            const guide = document.querySelector(".scr-pr-guide");
+            if (guide) {
+              guide.open = true;
+              guide.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }
+          };
+        } else {
+          link.textContent = "查看实证研究全文 →";
+          link.onclick = null;
+        }
+      }
+    });
+  });
   document.getElementById("btn-scr-enrich")?.addEventListener("click", () => enrichScreenerSlowVars());
+  document.getElementById("btn-scr-pr-enrich")?.addEventListener("click", () => enrichScreenerPrVars());
 
   document.querySelectorAll("#seg-scr-view button").forEach(btn => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("#seg-scr-view button").forEach(b => b.classList.toggle("active", b === btn));
       const prevView = STATE.screener.view;
       STATE.screener.view = btn.dataset.view;
-      if (STATE.screener.view === "slow" && !STATE.screener.clientMode) {
+      if (STATE.screener.view === "pr") {
+        setScreenerStrategyTab("pr");
+      } else if (STATE.screener.view === "slow") {
+        setScreenerStrategyTab("slow");
+      }
+      if ((STATE.screener.view === "slow" || STATE.screener.view === "pr") && !STATE.screener.clientMode) {
         runScreener(false);
       } else if (prevView !== STATE.screener.view) {
         renderScreenerTable();
