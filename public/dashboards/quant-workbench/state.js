@@ -4,6 +4,18 @@ export const STATE = {
   overview: null,
   inspectLoaded: false,
   screenerLoaded: false,
+  macro: {
+    loaded: false,
+    loading: false,
+    source: "",
+    window: "5y",
+    indView: "heatmap",
+    indSort: "temp_asc",
+    sectorScope: "all",
+    csi300Mode: "compact",
+    csi300Data: null,
+    data: null
+  },
   screener: {
     view: "overview",
     strategyTab: "slow",

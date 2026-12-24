@@ -11,8 +11,8 @@
     var u = new URL('/api/quant', window.location.origin);
     u.searchParams.set('endpoint', ep);
     var merged = Object.assign({}, params || {});
-    if (ep === '/api/screener' || ep === '/api/stocks' || ep === '/api/stocks/bundles' || ep === '/api/portfolio/series' || ep === '/api/industries/indices' || ep === '/api/industries/catalog' || ep === '/api/industries/members' || /\/(financials|peers|shares|bundle)$/.test(ep)) {
-      merged.v = '5';
+    if (ep === '/api/screener' || ep === '/api/market/valuation-overview' || ep === '/api/stocks' || ep === '/api/stocks/bundles' || ep === '/api/portfolio/series' || ep === '/api/industries/indices' || ep === '/api/industries/catalog' || ep === '/api/industries/members' || /\/(financials|peers|shares|bundle)$/.test(ep)) {
+      merged.v = '7';
     }
     Object.keys(merged).sort().forEach(function (k) {
       var v = merged[k];
@@ -120,14 +120,224 @@
     </div>
   </div>
 
-  <!-- ==================== TAB 1: 大盘估值（沪深300观测台） ==================== -->
+  <!-- ==================== TAB 1: 大盘估值与行业温度地图 ==================== -->
   <section id="pane-macro">
-    <iframe
-      id="macro-embed-frame"
-      class="macro-embed-frame"
-      src="/dashboards/csi300-valuation-dashboard.html?embed=tab"
-      title="沪深300动态相对分位与绝对估值观测台"
-    ></iframe>
+    <!-- Section 1: Broad-Market Historical Percentiles, Breadth & CSI 300 Core Sub-Module -->
+    <div class="module-card" id="macro-overview-card">
+      <div class="mod-header">
+        <div>
+          <h2 class="mod-title">一、全市场大盘多维历史分位、市场宽度与沪深300核心观测</h2>
+          <span class="mod-desc">整合全A等权中位、全A整体法、沪深300（全收益走势 / 相对分位 / 股债 ERP）与高息核心池</span>
+        </div>
+        <div class="inline-group">
+          <span id="macro-source-pill" class="status-pill pill-mid">等待加载</span>
+          <div class="seg" id="seg-macro-window">
+            <button type="button" data-val="3y">3年</button>
+            <button type="button" data-val="5y" class="active">5年</button>
+            <button type="button" data-val="10y">10年</button>
+            <button type="button" data-val="all">全史</button>
+          </div>
+          <button id="btn-macro-refresh" class="btn btn-sm" type="button">刷新</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid" id="macro-kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-title">全A综合估值温度</span>
+            <span id="macro-kpi1-pill" class="status-pill pill-mid">--</span>
+          </div>
+          <div id="macro-kpi1-val" class="kpi-num">--</div>
+          <div class="kpi-bar-track"><div id="macro-kpi1-bar" class="kpi-bar-fill" style="width:0%;"></div></div>
+          <div id="macro-kpi1-meta" class="kpi-meta">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-title">全市场破净率 (PB&lt;1)</span>
+            <span id="macro-kpi2-pill" class="status-pill pill-mid">--</span>
+          </div>
+          <div id="macro-kpi2-val" class="kpi-num">--</div>
+          <div class="kpi-bar-track"><div id="macro-kpi2-bar" class="kpi-bar-fill" style="width:0%;"></div></div>
+          <div id="macro-kpi2-meta" class="kpi-meta">--</div>
+        </div>
+        <div class="kpi-card ind-kpi-clickable" id="macro-kpi3-card" title="点击跳转至 Tab 6 双5低PR选股池">
+          <div class="kpi-head">
+            <span class="kpi-title">PR-v2 击球密度 (≤0.50)</span>
+            <span id="macro-kpi3-pill" class="status-pill pill-mid">--</span>
+          </div>
+          <div id="macro-kpi3-val" class="kpi-num">--</div>
+          <div class="kpi-bar-track"><div id="macro-kpi3-bar" class="kpi-bar-fill" style="width:0%;"></div></div>
+          <div id="macro-kpi3-meta" class="kpi-meta">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-title">全A中位股息率</span>
+            <span id="macro-kpi4-pill" class="status-pill pill-mid">--</span>
+          </div>
+          <div id="macro-kpi4-val" class="kpi-num">--</div>
+          <div class="kpi-bar-track"><div id="macro-kpi4-bar" class="kpi-bar-fill" style="width:0%;"></div></div>
+          <div id="macro-kpi4-meta" class="kpi-meta">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-title">31行业冷热分布</span>
+            <span id="macro-kpi5-pill" class="status-pill pill-mid">--</span>
+          </div>
+          <div id="macro-kpi5-val" class="kpi-num">--</div>
+          <div class="kpi-bar-track"><div id="macro-kpi5-bar" class="kpi-bar-fill" style="width:0%;"></div></div>
+          <div id="macro-kpi5-meta" class="kpi-meta">--</div>
+        </div>
+      </div>
+
+      <div class="table-wrap" style="margin-bottom:12px;">
+        <table>
+          <thead>
+            <tr>
+              <th class="left">宽基 / 风格维度</th>
+              <th>PE</th>
+              <th>PE分位</th>
+              <th>PB</th>
+              <th>PB分位</th>
+              <th>中位股息率</th>
+              <th>中位 PR*</th>
+              <th class="center">综合温度</th>
+              <th class="center">区间定位</th>
+            </tr>
+          </thead>
+          <tbody id="macro-broad-tbody">
+            <tr><td colspan="9" class="center flat" style="padding:18px;">正在加载大盘历史分位汇总…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div id="macro-hist-box" class="macro-hist-box hidden">
+        <div class="macro-hist-head">
+          <span class="macro-hist-title">全A中位 PE_TTM（左轴 · 紫实线）与 破净率%（右轴 · 绿虚线）周频历史走势</span>
+        </div>
+        <svg id="macro-hist-svg" class="macro-hist-svg"></svg>
+      </div>
+
+      <!-- Integrated Sub-Module: CSI 300 Total Return, Relative Percentile & ERP -->
+      <div id="macro-csi300-submod" class="macro-csi300-submod">
+        <div class="macro-csi300-head">
+          <div>
+            <h3 class="macro-csi300-title">大盘核心 · 沪深300 全收益走势、动态相对分位与股债 ERP</h3>
+            <span id="macro-csi300-ribbon" class="macro-csi300-ribbon">正在载入沪深300周更序列…</span>
+          </div>
+          <div class="inline-group">
+            <div class="seg" id="seg-macro-csi300-mode">
+              <button type="button" data-val="compact" class="active">精简浓缩</button>
+              <button type="button" data-val="full">完整交互回测</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="macro-csi300-compact">
+          <div class="macro-csi300-grid">
+            <div class="macro-csi300-chart-box">
+              <div class="macro-hist-head">
+                <span class="macro-hist-title">沪深300 全收益走势（含分红再投资）</span>
+                <span id="macro-csi300-tr-stat" class="mono macro-chart-stat">--</span>
+              </div>
+              <svg id="macro-csi300-tr-svg" class="macro-csi300-svg"></svg>
+            </div>
+            <div class="macro-csi300-chart-box">
+              <div class="macro-hist-head">
+                <span class="macro-hist-title">动态相对估值分位（&lt;20% 低估绿区 · &gt;80% 高估红区）</span>
+                <span id="macro-csi300-pct-stat" class="mono macro-chart-stat">--</span>
+              </div>
+              <svg id="macro-csi300-pct-svg" class="macro-csi300-svg"></svg>
+            </div>
+          </div>
+          <div id="macro-csi300-anchors" class="macro-csi300-anchors"></div>
+        </div>
+
+        <div id="macro-csi300-full" class="hidden">
+          <iframe
+            id="macro-embed-frame"
+            class="macro-embed-frame"
+            data-src="/dashboards/csi300-valuation-dashboard.html?embed=tab"
+            title="沪深300动态相对分位与绝对估值观测台"
+          ></iframe>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 2: 31 SW-L1 Industry Valuation Temperature Map -->
+    <div class="module-card" id="macro-ind-card">
+      <div class="mod-header">
+        <div>
+          <h2 class="mod-title">二、31 个申万一级行业估值分位与温度地图</h2>
+          <span class="mod-desc">金融/周期/地产采用 75% PB分位 + 25% PE分位加权；点击「同业」或「筛选」一键联动跳转</span>
+        </div>
+        <div class="inline-group">
+          <select id="seg-macro-sector" class="select" style="width:118px;height:28px;font-size:12px;">
+            <option value="all">全部板块</option>
+            <option value="大金融">大金融</option>
+            <option value="能源公用">能源公用</option>
+            <option value="周期材料">周期材料</option>
+            <option value="大消费医药">大消费医药</option>
+            <option value="地产基建综合">地产基建综合</option>
+            <option value="高端制造">高端制造</option>
+            <option value="科技TMT">科技TMT</option>
+          </select>
+          <select id="seg-macro-ind-sort" class="select" style="width:134px;height:28px;font-size:12px;">
+            <option value="temp_asc">温度由低到高</option>
+            <option value="temp_desc">温度由高到低</option>
+            <option value="pb_pct_asc">PB分位由低到高</option>
+            <option value="pe_pct_asc">PE分位由低到高</option>
+            <option value="pr_asc">中位PR*由低到高</option>
+            <option value="div_desc">股息率由高到低</option>
+            <option value="group">按板块分组</option>
+          </select>
+          <div class="seg" id="seg-macro-ind-view">
+            <button type="button" data-val="heatmap" class="active">温度地图</button>
+            <button type="button" data-val="table">明细表</button>
+          </div>
+          <button id="btn-macro-csv" class="btn btn-sm" type="button">导出CSV</button>
+        </div>
+      </div>
+
+      <div class="macro-temp-legend">
+        <span><i style="background:#0F766E"></i>冰点 &lt;20°</span>
+        <span><i style="background:#0D9488"></i>偏低 20–40°</span>
+        <span><i style="background:#B45309"></i>适中 40–60°</span>
+        <span><i style="background:#DC2626"></i>偏高 60–80°</span>
+        <span><i style="background:#991B1B"></i>过热 ≥80°</span>
+        <span class="macro-leg-sep">|</span>
+        <span><i style="background:#3730A3"></i>PE分位</span>
+        <span><i style="background:#0F766E"></i>PB分位</span>
+      </div>
+
+      <div id="macro-ind-heatmap" class="macro-heatmap-grid">
+        <div class="center flat" style="grid-column:1/-1;padding:24px;">正在聚合 31 个申万一级行业估值温度…</div>
+      </div>
+
+      <div id="macro-ind-table-wrap" class="table-wrap tall hidden">
+        <table>
+          <thead>
+            <tr>
+              <th class="left">申万一级</th>
+              <th class="left">板块</th>
+              <th>家数</th>
+              <th>总市值</th>
+              <th>中位PE</th>
+              <th>PE分位</th>
+              <th>中位PB</th>
+              <th>PB分位</th>
+              <th>股息率</th>
+              <th>ROE</th>
+              <th>中位PR*</th>
+              <th>破净率</th>
+              <th>击球/建仓</th>
+              <th class="center">温度/定位</th>
+              <th class="center">联动</th>
+            </tr>
+          </thead>
+          <tbody id="macro-ind-tbody"></tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
   <!-- ==================== TAB 7: 数据检验 ==================== -->
@@ -232,7 +442,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">一、全库数据质量自动检验清单</h2>
-          <span class="mod-desc">实时核验存储、行情、复权、财报、股本与调度状态（15 项）</span>
+          <span class="mod-desc">实时核验存储、行情、复权、财报、股本、83列快照 Schema 与大盘估值总览（17 项）</span>
         </div>
         <div class="inline-group">
           <span id="audit-summary" class="audit-summary"></span>
@@ -262,7 +472,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">二、选股快照全字段完整性与异常扫描</h2>
-          <span class="mod-desc">全量扫描 54 列快照缺失率与口径一致性，点击样本直接抽检</span>
+          <span class="mod-desc">全量扫描 83 列快照（含 3Y/5Y/10Y/全史分位、19 个 P6-2 多年因子与 4 个回报融资比列）缺失率与 15 项口径规则，点击样本直接抽检</span>
         </div>
         <div class="inline-group">
           <span id="snap-scan-status" class="mono" style="font-size:11.5px;color:var(--ink-muted);">等待扫描</span>
@@ -348,7 +558,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">五、个股样本深度交叉抽检</h2>
-          <span class="mod-desc">并发抽检 K 线、三表、复权、股本与同行，29 项口径交叉核验</span>
+          <span class="mod-desc">并发抽检 K 线、三表、复权、股本、同行与 P6-2 多年因子，30 项口径交叉核验</span>
         </div>
         <div class="inline-group">
           <span id="probe-summary" class="audit-summary"></span>
@@ -392,7 +602,7 @@
       <h3>接口口径与使用说明</h3>
       <ul>
         <li><strong>透明代理</strong>：前端请求经同源 <code>/api/quant</code> 转发至后端 FastAPI，不在浏览器暴露 <code>QUANT_API_TOKEN</code>。</li>
-        <li><strong>选股快照与行业指数</strong>：选股读取 54 字段预计算快照 <code>screener_latest_cn.parquet</code>（TTM / YTD 口径）；行业与组合模块读取前一日总市值链式加权、后复权全收益指数 <code>industry_indices_cn.parquet</code>（含全 A 基准）。</li>
+        <li><strong>选股快照与行业指数</strong>：选股读取 83 字段预计算快照 <code>screener_latest_cn.parquet</code>（含 3Y/5Y/10Y/全史分位、19 个 P6-2 多年因子与 4 个股东回报/融资比列，TTM / YTD 口径）；行业与组合模块读取 2005 至今动态 PIT 流通市值加权、后复权全收益指数 <code>sw_l1_indices_daily.parquet</code>（配套 <code>sw_indices_precomputed/</code> 与大盘估值总览 <code>market_valuation_overview.json.gz</code>）。</li>
         <li><strong>行情与复权</strong>：A 股红涨绿跌；K 线默认前复权（<code>forward</code>），可切换后复权（全收益）与不复权（核对除权除息）。</li>
         <li><strong>估值与 PIT 口径</strong>：现价与倍数为不复权口径（<code>adjust=none</code>），采用权威总股本与 PIT 披露日对齐（结合送转配股还原历史股本）；绝对估值默认纯风险 CAPM，支持周期 FCF、常态均值回归及少数股东 FCF 折算。</li>
       </ul>
@@ -410,6 +620,7 @@
           <button type="button" class="preset-btn scr-preset pr-preset" data-preset="pr_steady" title="增强型市赚率 PR-v2 稳健A轨道：剔除ST与科技/地产高危行业，PR*≤0.60、ROE≥10%、收现比≥0.8">市赚率·稳健低PR</button>
           <button type="button" class="preset-btn scr-preset pr-preset" data-preset="pr_double5" title="PR-v2 双5策略（稳健A+金融B）：PR*≤0.55 且 广义股息率(含净注销回购)≥4.5%">市赚率·双5红利</button>
           <button type="button" class="preset-btn scr-preset pr-preset" data-preset="pr_cycle" title="PR-v2 周期C独立轨道：采用第二公式 PB/(100×均ROE²)，不叠加分红系数N，叠加5年PB分位≤40%防周期顶">市赚率·周期低PR</button>
+          <button type="button" class="preset-btn scr-preset pr-preset" data-preset="cash_cow" title="真现金奶牛：全史分红回购/股权融资 ≥ 1.5x 且 近5年 ≥ 2.0x 且 股息 ≥ 3%">真现金奶牛</button>
           <button type="button" class="preset-btn scr-preset active" data-preset="liquid">高活跃成交</button>
           <button type="button" class="preset-btn scr-preset" data-preset="quality">高ROE低负债</button>
           <button type="button" class="preset-btn scr-preset" data-preset="value_div">低估高息</button>
@@ -570,6 +781,14 @@
               <div class="field">
                 <label for="f-max-roe-std">ROE波动σ上限 % <span class="scr-field-hint">(核验生效)</span></label>
                 <input id="f-max-roe-std" class="input mono" type="number" step="0.5" placeholder="如 5.0" />
+              </div>
+              <div class="field">
+                <label for="f-min-div-to-fin-all">全史回报/融资下限 <span class="scr-field-hint">(05起·倍)</span></label>
+                <input id="f-min-div-to-fin-all" class="input mono" type="number" step="0.2" placeholder="如 1.0 (净回馈)" />
+              </div>
+              <div class="field">
+                <label for="f-min-div-to-fin-5y">近5年回报/再融资 <span class="scr-field-hint">(下限·倍)</span></label>
+                <input id="f-min-div-to-fin-5y" class="input mono" type="number" step="0.2" placeholder="如 2.0" />
               </div>
             </div>
 
@@ -1548,6 +1767,7 @@
               </div>
             </div>
           </div>
+          <div id="ea-sh-fin-strip" class="ea-sh-fin-strip hidden"></div>
           <div id="ea-sh-legend" class="chart-legend-items ea-trend-legend"></div>
           <div id="ea-sh-wrap" class="ea-chart-wrap">
             <svg id="ea-sh-svg" class="ea-svg"></svg>

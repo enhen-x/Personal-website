@@ -42,8 +42,26 @@ function quantApiDevProxy() {
 
         try {
           const fileEnv = loadEnv('', process.cwd(), '');
-          process.env.QUANT_API_BASE = (initialShellBase ?? fileEnv.QUANT_API_BASE ?? 'http://127.0.0.1:8000').trim();
-          process.env.QUANT_API_TOKEN = (initialShellToken ?? fileEnv.QUANT_API_TOKEN ?? '').trim();
+          const resolvedBase = (fileEnv.QUANT_API_BASE || initialShellBase || 'http://127.0.0.1:8000').trim().replace(/\/+$/, '');
+          if (/\/api\/quant$/i.test(resolvedBase)) {
+            const targetUrl = `${resolvedBase}${reqUrl.search}`;
+            const upstreamRes = await fetch(targetUrl, {
+              method: 'GET',
+              headers: { Accept: 'application/json' },
+              signal: AbortSignal.timeout(20000),
+            });
+            res.statusCode = upstreamRes.status;
+            upstreamRes.headers.forEach((value, key) => {
+              const lk = key.toLowerCase();
+              if (lk === 'content-encoding' || lk === 'transfer-encoding' || lk === 'content-length') return;
+              res.setHeader(key, value);
+            });
+            const bodyBuffer = Buffer.from(await upstreamRes.arrayBuffer());
+            res.end(bodyBuffer);
+            return;
+          }
+          process.env.QUANT_API_BASE = resolvedBase;
+          process.env.QUANT_API_TOKEN = (fileEnv.QUANT_API_TOKEN || initialShellToken || '').trim();
 
           const webRequest = new Request(reqUrl.toString(), { method: 'GET' });
           const quantProxyGet = await getQuantProxyGet();

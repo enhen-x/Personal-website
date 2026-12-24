@@ -33,7 +33,11 @@ const CLIENT_ONLY_SORT_KEYS = new Set([
   "broad_div_yield_pct",
   "roe_5y_mean",
   "roe_5y_std",
-  "ocf_ratio_disp"
+  "ocf_ratio_disp",
+  "div_to_fin_all",
+  "div_to_fin_5y",
+  "cum_div_all",
+  "cum_eq_fin_all"
 ]);
 
 const UNIVERSE_TTL_MS = 10 * 60 * 1000;
@@ -70,6 +74,10 @@ export const SCREENER_FIELDS = [
   { key: "roe_5y_std", label: "ROE波动σ", view: ["pr"], fmt: "roeStd", sortable: true },
   { key: "ocf_ratio_disp", label: "收现比", view: ["pr"], fmt: "ocfRatioPr", sortable: true },
   { key: "pr_zone", label: "区间/仓位", view: ["pr"], fmt: "prZone", sortable: false },
+  { key: "div_to_fin_all", label: "回报/融资(全史)", view: ["pr", "valuation", "safety"], fmt: "divToFin", sortable: true },
+  { key: "div_to_fin_5y", label: "回报/融资(5Y)", view: ["pr", "valuation", "safety"], fmt: "divToFin5y", sortable: true },
+  { key: "cum_div_all", label: "累计分红回购", view: ["valuation", "safety"], fmt: "money", sortable: true },
+  { key: "cum_eq_fin_all", label: "累计股权融资", view: ["valuation", "safety"], fmt: "money", sortable: true },
   { key: "pr_flags_text", label: "排雷标签", view: ["pr"], fmt: "prFlags", sortable: false },
   { key: "slow_score", label: "慢变量行业分", view: ["slow"], fmt: "slowScore", sortable: true },
   { key: "bm", label: "BM (1/PB)", view: ["slow", "valuation"], fmt: "num2", sortable: true },
@@ -88,8 +96,14 @@ export const SCREENER_FIELDS = [
   { key: "ps_ttm", label: "PS_TTM", view: ["valuation"], fmt: "num2", sortable: true },
   { key: "pcf_ttm", label: "PCF_TTM", view: ["valuation"], fmt: "num2", sortable: true },
   { key: "dps_ttm", label: "每股分红(TTM)", view: ["valuation"], fmt: "num3", sortable: true },
+  { key: "pe_pct_3y", label: "3年PE分位%", view: ["valuation"], fmt: "pct1", sortable: true },
+  { key: "pb_pct_3y", label: "3年PB分位%", view: ["valuation"], fmt: "pct1", sortable: true },
   { key: "pe_pct_5y", label: "5年PE分位%", view: ["valuation"], fmt: "pct1", sortable: true },
   { key: "pb_pct_5y", label: "5年PB分位%", view: ["pr", "valuation"], fmt: "pct1", sortable: true },
+  { key: "pe_pct_10y", label: "10年PE分位%", view: ["valuation"], fmt: "pct1", sortable: true },
+  { key: "pb_pct_10y", label: "10年PB分位%", view: ["valuation"], fmt: "pct1", sortable: true },
+  { key: "pe_pct_all", label: "全史PE分位%", view: ["valuation"], fmt: "pct1", sortable: true },
+  { key: "pb_pct_all", label: "全史PB分位%", view: ["valuation"], fmt: "pct1", sortable: true },
   { key: "total_shares", label: "总股本", view: ["valuation", "safety"], fmt: "vol", sortable: true },
   { key: "pct_chg_1d", label: "1日涨跌%", view: ["overview", "price"], fmt: "pctColor", sortable: true },
   { key: "pct_chg_5d", label: "5日涨跌%", view: ["price"], fmt: "pctColor", sortable: true },
@@ -197,6 +211,20 @@ export const SCREENER_PRESETS = {
     sort_dir: "asc",
     view: "pr"
   },
+  cash_cow: {
+    strategy_tab: "pr",
+    pr_track: "steady_fin",
+    ex_st: true,
+    ex_bj: true,
+    min_div_to_fin_all: 1.5,
+    min_div_to_fin_5y: 2.0,
+    min_div_yield: 3.0,
+    min_roe: 10,
+    min_turnover_20d_yi: 0.5,
+    sort_by: "div_to_fin_all",
+    sort_dir: "desc",
+    view: "pr"
+  },
   liquid: { sort_by: "avg_turnover_20d", sort_dir: "desc", view: "overview" },
   quality: { min_roe: 15, max_debt_ratio: 60, min_ocf_to_np: 0.8, min_turnover_20d_yi: 0.5, sort_by: "roe_ttm_pct", sort_dir: "desc" },
   value_div: { max_pe: 15, min_div_yield: 4, min_roe: 10, min_turnover_20d_yi: 0.5, sort_by: "div_yield_ttm", sort_dir: "desc" },
@@ -256,15 +284,54 @@ function roundTo(n, digits = 3) {
   return Math.round(n * f) / f;
 }
 
+export function hasBackendMultiyearCols(row) {
+  if (!row || typeof row !== "object") return false;
+  return (
+    Object.prototype.hasOwnProperty.call(row, "roe_5y_mean") ||
+    Object.prototype.hasOwnProperty.call(row, "ag_pct") ||
+    Object.prototype.hasOwnProperty.call(row, "ocf_to_np_3y") ||
+    Object.prototype.hasOwnProperty.call(row, "d_cash_3y") ||
+    Object.prototype.hasOwnProperty.call(row, "buyback_yield_1y")
+  );
+}
+
+function extractBackendSnapPr(row) {
+  if (!hasBackendMultiyearCols(row)) return null;
+  const nonCore = isFiniteNum(row.non_core_ratio) ? Number(row.non_core_ratio) : null;
+  const coreScale = nonCore !== null && nonCore > 0 && nonCore < 1 ? clamp(1 - nonCore, 0.2, 1.0) : null;
+  const listedYrs = isFiniteNum(row.listed_years) ? Number(row.listed_years) : null;
+  const finYrs5y = isFiniteNum(row.fin_years_5y) ? Number(row.fin_years_5y) : null;
+  return {
+    roe_ttm_exact: isFiniteNum(row.roe_ttm_avg_eq) ? Number(row.roe_ttm_avg_eq) : null,
+    roe_5y_mean: isFiniteNum(row.roe_5y_mean) ? Number(row.roe_5y_mean) : null,
+    roe_5y_std: isFiniteNum(row.roe_5y_std) ? Number(row.roe_5y_std) : null,
+    loss_in_5y: Number(row.loss_in_5y) === 1,
+    history_lt_5y: (listedYrs !== null && listedYrs < 5) || (finYrs5y !== null && finYrs5y < 5),
+    rev_declining_2y: Number(row.rev_declining_2y) === 1,
+    non_core_ratio: nonCore,
+    core_scale: coreScale,
+    ocf_ratio_3y: isFiniteNum(row.ocf_to_np_3y) ? Number(row.ocf_to_np_3y) : null,
+    fcf_div_cov_3y: isFiniteNum(row.fcf_div_cov_3y) ? Number(row.fcf_div_cov_3y) : null,
+    roa_ttm_pct: isFiniteNum(row.roa_ttm_pct) ? Number(row.roa_ttm_pct) : null,
+    int_cov: isFiniteNum(row.int_cov) ? Number(row.int_cov) : null,
+    ib_debt_ratio_pct: null,
+    goodwill_ratio_pct: null,
+    d_cash_3y: isFiniteNum(row.d_cash_3y) ? Number(row.d_cash_3y) : null,
+    consec_div_years: isFiniteNum(row.consec_div_years) ? Number(row.consec_div_years) : null,
+    buyback_yield_pct: isFiniteNum(row.buyback_yield_1y) ? Math.max(0, Number(row.buyback_yield_1y)) : 0,
+    _fromBackend: true
+  };
+}
+
 /**
- * Compute PR-v2 enhanced Profit Ratio metrics on a screener row (Stage 1 snapshot + Stage 2 bundle enrichment).
+ * Compute PR-v2 enhanced Profit Ratio metrics on a screener row (Stage 1 snapshot + backend 5Y precompute / Stage 2 bundle enrichment).
  */
 export function decorateRowPrVars(row, opts = {}) {
   const utilKr = Boolean(opts.utilKr);
   const { track, isUtility, isBank } = classifyPrTrack(row);
   const isFinTrack = track === "financial";
   const isCycleTrack = track === "cycle";
-  const enr = PR_ENRICH_CACHE.get(row.thscode) || null;
+  const enr = PR_ENRICH_CACHE.get(row.thscode) || extractBackendSnapPr(row) || null;
 
   const peRaw = isFiniteNum(row.pe_ttm) ? Number(row.pe_ttm) : null;
   const pb = isFiniteNum(row.pb) ? Number(row.pb) : null;
@@ -515,18 +582,48 @@ function decorateRowSlowVars(row) {
     }
   }
 
+  // Preserve immutable copy of backend P6-2 slow-variable columns so repeated re-scoring is idempotent
+  if (row._snapSlow === undefined) {
+    if (hasBackendMultiyearCols(row)) {
+      row._snapSlow = {
+        ag_pct: isFiniteNum(row.ag_pct) ? Number(row.ag_pct) : null,
+        ocfa_avg_pct: isFiniteNum(row.ocfa_avg_pct) ? Number(row.ocfa_avg_pct) : null,
+        acc_avg_pct: isFiniteNum(row.acc_avg_pct) ? Number(row.acc_avg_pct) : null,
+        droe_pp: isFiniteNum(row.droe_pp) ? Number(row.droe_pp) : null
+      };
+    } else {
+      row._snapSlow = null;
+    }
+  }
+
   row.bm = bm;
   row.ep_pct = epPct;
   row.ocfa_pct = ocfaPct;
   row.acc_pct = accPct;
   row._isFin = isFin;
   row._enriched = false;
+  row._backendEnriched = false;
   row.ag_pct = null;
   row.droe_pp = null;
 
+  if (row._snapSlow) {
+    const ss = row._snapSlow;
+    const hasAny = ss.ag_pct !== null || ss.ocfa_avg_pct !== null || ss.acc_avg_pct !== null || ss.droe_pp !== null;
+    if (hasAny) {
+      row._enriched = true;
+      row._backendEnriched = true;
+      if (ss.ocfa_avg_pct !== null) row.ocfa_pct = ss.ocfa_avg_pct;
+      if (!isFin && ss.acc_avg_pct !== null) row.acc_pct = ss.acc_avg_pct;
+      if (ss.ag_pct !== null) row.ag_pct = ss.ag_pct;
+      if (ss.droe_pp !== null) row.droe_pp = ss.droe_pp;
+    }
+  }
+
+  // Manual Stage-2 bundle enrichment overrides backend snapshot if present
   const enr = ENRICH_CACHE.get(row.thscode);
   if (enr) {
     row._enriched = true;
+    row._backendEnriched = false;
     if (enr.ocfa_pct !== null) row.ocfa_pct = enr.ocfa_pct;
     if (!isFin && enr.acc_pct !== null) row.acc_pct = enr.acc_pct;
     row.ag_pct = enr.ag_pct;
@@ -601,6 +698,19 @@ function recomputeUniverseScores(allRows) {
 
   updateShellCutoffBadge();
   populateIndustrySelect(UNIVERSE_CACHE.industries);
+
+  // Reflect backend P6-2 precomputed multi-year coverage in status bars
+  const backendReady = allRows.length > 0 && hasBackendMultiyearCols(allRows[0]);
+  if (backendReady) {
+    const slowSt = document.getElementById("scr-enrich-status");
+    if (slowSt && !STATE.screener.enriching) {
+      slowSt.textContent = "已启用后端每日快照预计算：全市场 5,000+ 只标的 AG / 平均资产 OCFA·ACC / ΔROE 与 6 因子满血综合分已即时就绪（仍可点击手动复核）";
+    }
+    const prSt = document.getElementById("scr-pr-enrich-status");
+    if (prSt && !STATE.screener.prEnriching) {
+      prSt.textContent = "已启用后端每日快照预计算：全市场 5Y均ROE / σ / 3Y收现比 / 3Y分红+净注销回购 / 5年亏损排雷已即时就绪（无需受前60只上限限制）";
+    }
+  }
 
   // Group ex-shell30 non-ST stocks by SW-L1 industry for intra-industry percentile ranking
   const byInd = new Map();
@@ -684,14 +794,14 @@ function populateIndustrySelect(industries) {
 }
 
 /**
- * Fetch and cache the full A-share screener snapshot (reuses API_CACHE with Tab 7 inspect).
+ * Fetch and cache the full A-share screener snapshot (reuses API_CACHE with Tab 1 macro & Tab 7 inspect).
  */
-async function ensureFullUniverse(onProgress) {
+export async function ensureFullUniverse(onProgress, forceFresh = false) {
   const now = Date.now();
-  if (UNIVERSE_CACHE.rows && now - UNIVERSE_CACHE.loadedAt < UNIVERSE_TTL_MS) {
+  if (!forceFresh && UNIVERSE_CACHE.rows && now - UNIVERSE_CACHE.loadedAt < UNIVERSE_TTL_MS) {
     return UNIVERSE_CACHE.rows;
   }
-  if (UNIVERSE_CACHE.loadingPromise) {
+  if (!forceFresh && UNIVERSE_CACHE.loadingPromise) {
     return UNIVERSE_CACHE.loadingPromise;
   }
 
@@ -699,7 +809,7 @@ async function ensureFullUniverse(onProgress) {
     const pageLimit = 500;
     const baseParams = { sort_by: "avg_turnover_20d", sort_dir: "desc", limit: pageLimit, offset: 0 };
     onProgress?.(0, null);
-    const first = await quantFetch("/api/screener", baseParams);
+    const first = await quantFetch("/api/screener", baseParams, { fresh: forceFresh });
     const total = Number(first?.total || first?.items?.length || 0);
     const raw = [...(first?.items || [])];
     onProgress?.(raw.length, total);
@@ -713,7 +823,7 @@ async function ensureFullUniverse(onProgress) {
     const workers = Array.from({ length: Math.min(4, offsets.length) }, async () => {
       while (cursor < offsets.length) {
         const off = offsets[cursor++];
-        const res = await quantFetch("/api/screener", { ...baseParams, offset: off });
+        const res = await quantFetch("/api/screener", { ...baseParams, offset: off }, { fresh: forceFresh });
         if (Array.isArray(res?.items)) raw.push(...res.items);
         onProgress?.(Math.min(raw.length, total), total);
       }
@@ -810,6 +920,8 @@ export function applyScreenerPreset(presetName) {
   setVal("f-max-pr-n", p.max_pr_n);
   setVal("f-min-roe-5y", p.min_roe_5y);
   setVal("f-max-roe-std", p.max_roe_std);
+  setVal("f-min-div-to-fin-all", p.min_div_to_fin_all);
+  setVal("f-min-div-to-fin-5y", p.min_div_to_fin_5y);
 
   setChk("f-ex-shell30", p.ex_shell30);
   setChk("f-ex-st", p.ex_st);
@@ -893,6 +1005,8 @@ export function readScreenerParams() {
     max_pr_n: numVal("f-max-pr-n"),
     min_roe_5y: numVal("f-min-roe-5y"),
     max_roe_std: numVal("f-max-roe-std"),
+    min_div_to_fin_all: numVal("f-min-div-to-fin-all"),
+    min_div_to_fin_5y: numVal("f-min-div-to-fin-5y"),
     min_close: numVal("f-min-close"),
     max_close: numVal("f-max-close"),
     min_turnover_20d: turnoverYi !== undefined ? Math.round(turnoverYi * 1e8) : undefined,
@@ -954,6 +1068,8 @@ function needsClientEngine(p) {
     p.max_pr_n !== undefined ||
     p.min_roe_5y !== undefined ||
     p.max_roe_std !== undefined ||
+    p.min_div_to_fin_all !== undefined ||
+    p.min_div_to_fin_5y !== undefined ||
     CLIENT_ONLY_SORT_KEYS.has(p.sort_by) ||
     STATE.screener.view === "slow" ||
     STATE.screener.view === "pr"
@@ -1073,6 +1189,12 @@ function applyClientFiltersAndSort(universe, p) {
     // Stage-2 PR-v2 filters only drop rows that have been enriched (never drop un-enriched rows prematurely)
     if (p.min_roe_5y !== undefined && isFiniteNum(r.roe_5y_mean) && Number(r.roe_5y_mean) < p.min_roe_5y) continue;
     if (p.max_roe_std !== undefined && isFiniteNum(r.roe_5y_std) && Number(r.roe_5y_std) > p.max_roe_std) continue;
+    if (p.min_div_to_fin_all !== undefined) {
+      if (!isFiniteNum(r.div_to_fin_all) || Number(r.div_to_fin_all) < p.min_div_to_fin_all) continue;
+    }
+    if (p.min_div_to_fin_5y !== undefined) {
+      if (!isFiniteNum(r.div_to_fin_5y) || Number(r.div_to_fin_5y) < p.min_div_to_fin_5y) continue;
+    }
     if (p.pr_clean_only && r._prSevere) continue;
     if (p.pr_min5y && r._prEnriched && (r._prHistoryLt5y || r._prLoss5y)) continue;
 
@@ -1203,6 +1325,18 @@ export function formatScreenerCell(row, col) {
     const cls = num >= 0.9 ? "down" : (num < 0.8 ? "up" : "");
     const tip = row._prEnriched ? `3年累计收现比（K_CF=${row._prKCF ?? 1}）` : `TTM收现比初算（K_CF=${row._prKCF ?? 1}）`;
     return `<span class="${cls}" title="${esc(tip)}">${num.toFixed(2)}</span>`;
+  }
+  if (col.fmt === "divToFin" || col.fmt === "divToFin5y") {
+    const v = col.fmt === "divToFin5y" ? row.div_to_fin_5y : row.div_to_fin_all;
+    if (!isFiniteNum(v)) return `<span class="flat">--</span>`;
+    const num = Number(v);
+    const tip = `全史(05起)累计分红+回购 ${fmtMoneyShort(row.cum_div_all)} / 累计股权融资 ${fmtMoneyShort(row.cum_eq_fin_all)}`;
+    if (num >= 99) {
+      return `<span class="mono" style="color:var(--emerald);font-weight:700;" title="${esc(tip)}">无融资(∞)</span>`;
+    }
+    const color = num >= 1.0 ? "var(--emerald)" : (num >= 0.5 ? "var(--ochre)" : "var(--crimson)");
+    const fw = num >= 1.0 ? "700" : "500";
+    return `<span class="mono" style="color:${color};font-weight:${fw};" title="${esc(tip)}">${num.toFixed(2)}x</span>`;
   }
   if (col.fmt === "prZone") {
     const zk = row._prZoneKey || "na";
@@ -1338,7 +1472,7 @@ export function renderScreenerTable() {
         STATE.screener.sort_dir = STATE.screener.sort_dir === "desc" ? "asc" : "desc";
       } else {
         STATE.screener.sort_by = key;
-        STATE.screener.sort_dir = (key === "acc_pct" || key === "ag_pct" || key === "pe_ttm" || key === "pb" || key === "pr_star" || key === "pr_base" || key === "pr_n" || key === "pb_pct_5y" || key === "roe_5y_std") ? "asc" : "desc";
+        STATE.screener.sort_dir = (key === "acc_pct" || key === "ag_pct" || key === "pe_ttm" || key === "pb" || key === "pr_star" || key === "pr_base" || key === "pr_n" || /^p[eb]_pct_/.test(key) || key === "roe_5y_std") ? "asc" : "desc";
       }
       document.getElementById("f-sort-by").value = STATE.screener.sort_by;
       document.getElementById("f-sort-dir").value = STATE.screener.sort_dir;
@@ -1940,6 +2074,33 @@ export async function enrichScreenerPrVars() {
   }
 }
 
+export function openScreenerForIndustry(swL1Name, opts = {}) {
+  const { preset = null, view = "pr", sortBy = "pr_star", sortDir = "asc" } = opts;
+  if (preset) {
+    applyScreenerPreset(preset);
+  } else {
+    clearScreenerInputs();
+    document.querySelectorAll(".scr-preset").forEach(b => b.classList.remove("active"));
+    setScreenerStrategyTab(view === "slow" ? "slow" : "pr");
+    setActiveViewUi(view);
+    const sortEl = document.getElementById("f-sort-by");
+    const dirEl = document.getElementById("f-sort-dir");
+    if (sortEl) sortEl.value = sortBy;
+    if (dirEl) dirEl.value = sortDir;
+  }
+  const sel = document.getElementById("f-sw-l1");
+  if (sel && swL1Name) {
+    if (!Array.from(sel.options).some(o => o.value === swL1Name)) {
+      const opt = document.createElement("option");
+      opt.value = swL1Name;
+      opt.textContent = swL1Name;
+      sel.appendChild(opt);
+    }
+    sel.value = swL1Name;
+  }
+  runScreener(true);
+}
+
 export function getScreenerExportRows() {
   if (STATE.screener.clientMode && STATE.screener.filteredAll.length) {
     return STATE.screener.filteredAll;
@@ -1978,6 +2139,8 @@ export async function runScreener(resetOffset = true) {
     delete apiParams.max_pr_n;
     delete apiParams.min_roe_5y;
     delete apiParams.max_roe_std;
+    delete apiParams.min_div_to_fin_all;
+    delete apiParams.min_div_to_fin_5y;
 
     try {
       const data = await quantFetch("/api/screener", apiParams);

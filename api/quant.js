@@ -5,6 +5,7 @@ const ALLOWED_ENDPOINT_PATTERNS = [
   /^\/api\/stocks\/bundles$/,
   /^\/api\/portfolio\/series$/,
   /^\/api\/screener$/,
+  /^\/api\/market\/valuation-overview$/,
   /^\/api\/industries\/indices$/,
   /^\/api\/industries\/catalog$/,
   /^\/api\/industries\/members$/,
@@ -28,6 +29,9 @@ function getCacheControl(endpoint, isFresh) {
   }
   if (endpoint === '/api/screener') {
     return 'public, max-age=60, s-maxage=300, stale-while-revalidate=1800';
+  }
+  if (endpoint === '/api/market/valuation-overview') {
+    return 'public, max-age=300, s-maxage=3600, stale-while-revalidate=14400';
   }
   if (endpoint === '/api/industries/indices') {
     return 'public, max-age=300, s-maxage=3600, stale-while-revalidate=14400';

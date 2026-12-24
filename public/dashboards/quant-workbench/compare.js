@@ -252,6 +252,46 @@ export async function loadIndustryMembersBySelection(opts = {}) {
     return data;
   } catch (err) {
     if (seq !== peerReqSeq) return null;
+    if ((err?.status === 404 || err?.status === 422 || err?.status === 400) && sel?.code) {
+      try {
+        const scrRes = await quantFetch(
+          "/api/screener",
+          {
+            [`sw_${sel.level}`]: sel.code,
+            sort_by: sortBy,
+            sort_dir: "desc",
+            limit: 20
+          },
+          forceFresh ? { fresh: true } : undefined
+        );
+        if (seq !== peerReqSeq) return null;
+        const scrItems = Array.isArray(scrRes?.items) ? scrRes.items : [];
+        const sample = scrItems[0] || {};
+        const pathParts = [sample.sw_l1_name];
+        if ((sel.level === "l2" || sel.level === "l3") && sample.sw_l2_name) pathParts.push(sample.sw_l2_name);
+        if (sel.level === "l3" && sample.sw_l3_name) pathParts.push(sample.sw_l3_name);
+        const reshaped = {
+          level: sel.level,
+          industry_code: sel.code,
+          industry_name: sample[`sw_${sel.level}_name`] || sel.code,
+          path: pathParts.filter(Boolean),
+          total_in_industry: Number(scrRes?.total || scrItems.length),
+          items: scrItems
+        };
+        cmp.peerLoading = false;
+        cmp.peerError = "";
+        cmp.peerData = reshaped;
+        cmp.indMembersCache[cacheKey] = reshaped;
+        for (const it of scrItems) {
+          if (it?.thscode && it?.name) cmp.names[String(it.thscode).toUpperCase()] = it.name;
+        }
+        renderIndustryDropdowns();
+        renderIndustryPeersPanel();
+        return reshaped;
+      } catch {
+        // fall through to original error display
+      }
+    }
     cmp.peerLoading = false;
     cmp.peerError = err?.message || "请求失败";
     cmp.peerData = null;
@@ -289,9 +329,65 @@ export async function replaceBasketWithIndustryTop(maxAdd = 5) {
   renderCompareBasketTags();
   renderIndustryPeersPanel();
   if (STATE.activeTab === "compare") {
-    loadComparePeers(false);
+    await loadComparePeers(false);
   }
   return nextCodes.length;
+}
+
+export async function openCompareForIndustry(swL1Code, opts = {}) {
+  const { maxAdd = 5, scrollToScatter = true } = opts;
+  const code = String(swL1Code || "").trim();
+  if (!code) return 0;
+
+  const cmp = STATE.compare;
+  // 1. Immediately clear existing basket & stale scatter/table
+  cmpLoadSeq++;
+  cmp.peerMode = "industry";
+  cmp.indL1 = code;
+  cmp.indL2 = "";
+  cmp.indL3 = "";
+  cmp.peerAnchorCode = "";
+  cmp.peerSortBy = "total_market_cap";
+  cmp.peerOpen = true;
+  cmp.codes = [];
+  cmp.errors = {};
+  cmp.loading = false;
+  cmp.loaded = true;
+  cmp.dirty = false;
+  saveCompareList();
+  syncCompareControls();
+  renderIndustryDropdowns();
+  renderCompareBasketTags();
+  renderCompareResults();
+
+  const statusEl = document.getElementById("cmp-status");
+  if (statusEl) statusEl.textContent = "正在加载该行业前 5 标的并绘制散点图…";
+
+  // 2. Load catalog (non-blocking if cached) + clicked SW-L1 members
+  const catalogPromise = loadIndustryCatalog(false);
+  const data = await loadIndustryMembersBySelection({ open: true });
+  await catalogPromise;
+
+  // Abort if user switched to another industry while loading
+  if (cmp.peerMode !== "industry" || cmp.indL1 !== code) return 0;
+
+  if (!Array.isArray(data?.items) || !data.items.length) {
+    if (statusEl) statusEl.textContent = "未获取到该行业成分股";
+    return 0;
+  }
+
+  // 3. Replace basket with top 5 and wait for bundle fetch + 2D scatter render
+  const added = await replaceBasketWithIndustryTop(maxAdd);
+
+  // 4. Smoothly scroll the 2D scatter plot card into view
+  if (added > 0 && scrollToScatter && STATE.activeTab === "compare" && cmp.indL1 === code) {
+    requestAnimationFrame(() => {
+      const scatterCard = document.getElementById("cmp-scatter-wrap")?.closest(".module-card")
+        || document.getElementById("cmp-scatter-wrap");
+      scatterCard?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+  return added;
 }
 
 export function renderIndustryPeersPanel() {
@@ -473,11 +569,38 @@ export async function loadIndustryPeers(anchorCode, opts = {}) {
   renderIndustryPeersPanel();
 
   try {
-    const data = await quantFetch(
-      `/api/stocks/${encodeURIComponent(clean)}/peers`,
-      { level, sort_by: sortBy, limit: 12, include_self: "false" },
-      forceFresh ? { fresh: true } : undefined
-    );
+    let data = null;
+    try {
+      data = await quantFetch(
+        `/api/stocks/${encodeURIComponent(clean)}/peers`,
+        { level, sort_by: sortBy, limit: 12, include_self: "false" },
+        forceFresh ? { fresh: true } : undefined
+      );
+    } catch (peerErr) {
+      // Fallback for older backends whose /peers sort_by only accepts total_market_cap | mkt_cap_proximity | avg_turnover_20d
+      if ((peerErr?.status === 422 || peerErr?.status === 400) && (sortBy === "div_yield_ttm" || sortBy === "roe_ttm_pct")) {
+        const fbData = await quantFetch(
+          `/api/stocks/${encodeURIComponent(clean)}/peers`,
+          { level, sort_by: "total_market_cap", limit: 30, include_self: "false" },
+          forceFresh ? { fresh: true } : undefined
+        );
+        const fbItems = Array.isArray(fbData?.items) ? [...fbData.items] : [];
+        fbItems.sort((a, b) => {
+          const va = a?.[sortBy];
+          const vb = b?.[sortBy];
+          const ha = va !== null && va !== undefined && Number.isFinite(Number(va));
+          const hb = vb !== null && vb !== undefined && Number.isFinite(Number(vb));
+          if (!ha && !hb) return String(a?.thscode || "").localeCompare(String(b?.thscode || ""));
+          if (!ha) return 1;
+          if (!hb) return -1;
+          const diff = Number(vb) - Number(va);
+          return diff !== 0 ? diff : String(a?.thscode || "").localeCompare(String(b?.thscode || ""));
+        });
+        data = { ...fbData, items: fbItems.slice(0, 12) };
+      } else {
+        throw peerErr;
+      }
+    }
     if (seq !== peerReqSeq) return null;
     STATE.compare.peerLoading = false;
     STATE.compare.peerError = "";
@@ -872,10 +995,14 @@ export async function fetchOneComparePeer(code, forceFresh = false) {
   delete STATE.compare.errors[code];
 }
 
+let cmpLoadSeq = 0;
+
 export async function loadComparePeers(forceReload = false) {
+  const seq = ++cmpLoadSeq;
   const codes = [...STATE.compare.codes];
   const statusEl = document.getElementById("cmp-status");
   if (!codes.length) {
+    STATE.compare.loading = false;
     STATE.compare.loaded = true;
     STATE.compare.dirty = false;
     if (statusEl) statusEl.textContent = "篮子为空";
@@ -885,6 +1012,7 @@ export async function loadComparePeers(forceReload = false) {
 
   const needFetch = forceReload ? codes : codes.filter(c => !STATE.compare.cache[c]);
   if (!needFetch.length) {
+    STATE.compare.loading = false;
     STATE.compare.loaded = true;
     STATE.compare.dirty = false;
     if (statusEl) statusEl.textContent = `已就绪 · ${codes.length} 只标的（本地内存复用）`;
@@ -912,6 +1040,7 @@ export async function loadComparePeers(forceReload = false) {
           { klineLimit: 1250, finLimit: 40, sharesLimit: 200 },
           forceReload ? { fresh: true } : undefined
         );
+        if (seq !== cmpLoadSeq) return;
         for (const c of chunk) {
           if (res.items[c]) {
             try {
@@ -920,25 +1049,42 @@ export async function loadComparePeers(forceReload = false) {
               STATE.compare.errors[c] = err?.message || "测算失败";
             }
           } else {
-            STATE.compare.errors[c] = res.errors[c] || "请求失败";
+            try {
+              await fetchOneComparePeer(c, forceReload);
+            } catch (fbErr) {
+              if (seq !== cmpLoadSeq) return;
+              STATE.compare.errors[c] = fbErr?.message || res.errors[c] || "请求失败";
+            }
           }
+          if (seq !== cmpLoadSeq) return;
           done++;
         }
       } catch (err) {
+        if (seq !== cmpLoadSeq) return;
         for (const c of chunk) {
-          STATE.compare.errors[c] = err?.message || "请求失败";
+          try {
+            await fetchOneComparePeer(c, forceReload);
+          } catch (fbErr) {
+            if (seq !== cmpLoadSeq) return;
+            STATE.compare.errors[c] = fbErr?.message || err?.message || "请求失败";
+          }
+          if (seq !== cmpLoadSeq) return;
           done++;
         }
       } finally {
-        finishedChunks++;
-        if (statusEl) statusEl.textContent = `测算进度 ${done} / ${needFetch.length}…`;
-        if (chunks.length > 1 && finishedChunks < chunks.length) {
-          renderCompareBasketTags();
-          renderCompareResults();
+        if (seq === cmpLoadSeq) {
+          finishedChunks++;
+          if (statusEl) statusEl.textContent = `测算进度 ${done} / ${needFetch.length}…`;
+          if (chunks.length > 1 && finishedChunks < chunks.length) {
+            renderCompareBasketTags();
+            renderCompareResults();
+          }
         }
       }
     })
   );
+
+  if (seq !== cmpLoadSeq) return;
 
   STATE.compare.loading = false;
   STATE.compare.loaded = true;
@@ -2387,6 +2533,7 @@ export function renderCompareTable(rows) {
     pb: { key: "pb", label: pbLbl, align: "", sortable: true },
     rpb: { key: rpbKey, label: rpbLbl, align: "", sortable: true },
     sh: { key: "shareholderYieldPct", label: "股东回报 (股息/净回购)", align: "", sortable: true },
+    dtf: { key: "divToFinAll", label: "回报/融资 (全史/5Y)", align: "", sortable: true },
     dst: { key: "divStabilityScore", label: "分红稳定性", align: "", sortable: true },
     cov: { key: covKey, label: covLbl, align: "", sortable: true },
     el: { key: elKey, label: elLbl, align: "", sortable: true },
@@ -2405,10 +2552,10 @@ export function renderCompareTable(rows) {
   };
 
   const order = isDivMode
-    ? ["code", "name", "mktCap", "unadjPrice", "sh", "dst", "cov", "el", "vol", "pe", "pb", "rpb", "fcf", "roic", "roiic", "pbBogle", "qual", "evEbit", "cycEdge", "g1Base", "dcf", "rim", "irr", "debt", "actions"]
+    ? ["code", "name", "mktCap", "unadjPrice", "sh", "dtf", "dst", "cov", "el", "vol", "pe", "pb", "rpb", "fcf", "roic", "roiic", "pbBogle", "qual", "evEbit", "cycEdge", "g1Base", "dcf", "rim", "irr", "debt", "actions"]
     : (isQualMode
-      ? ["code", "name", "mktCap", "unadjPrice", "roic", "roiic", "pbBogle", "irr", "rpb", "fcf", "qual", "pe", "pb", "evEbit", "cycEdge", "g1Base", "dcf", "rim", "debt", "sh", "vol", "dst", "cov", "el", "actions"]
-      : ["code", "name", "mktCap", "unadjPrice", "cycMoat", "rpb", "pb", "cycElast", "evEbit", "cycEdge", "debt", "pe", "roic", "roiic", "pbBogle", "fcf", "qual", "g1Base", "dcf", "rim", "irr", "vol", "sh", "dst", "cov", "el", "actions"]);
+      ? ["code", "name", "mktCap", "unadjPrice", "roic", "roiic", "pbBogle", "irr", "rpb", "fcf", "qual", "pe", "pb", "evEbit", "cycEdge", "g1Base", "dcf", "rim", "debt", "sh", "dtf", "vol", "dst", "cov", "el", "actions"]
+      : ["code", "name", "mktCap", "unadjPrice", "cycMoat", "rpb", "pb", "cycElast", "evEbit", "cycEdge", "debt", "pe", "roic", "roiic", "pbBogle", "fcf", "qual", "g1Base", "dcf", "rim", "irr", "vol", "sh", "dtf", "dst", "cov", "el", "actions"]);
   const cols = order.map(k => colMap[k]);
 
   thead.innerHTML = `<tr>${cols.map(c => {
@@ -2623,6 +2770,19 @@ export function renderCompareTable(rows) {
       pb: `<td>${r.pb != null ? `<strong>${fmtNum(r.pb, 2)}x</strong><br><small class="flat" style="font-size:10.5px;">${pbSub}</small>` : `--`}</td>`,
       [rpbKey]: `<td>${rpbMain != null ? `<strong style="color:${rpbColor};">${rpbMain.toFixed(1)}%</strong><br><small class="flat" style="font-size:10.5px;">${esc(rpbSub)}</small>` : `<span class="flat">--</span><br><small class="flat" style="font-size:10.5px;">${esc(rpbSub)}</small>`}</td>`,
       shareholderYieldPct: `<td${shTitleAttr}>${r.shareholderYieldPct != null ? `<strong style="${shColor}">${r.shareholderYieldPct.toFixed(2)}%</strong><br><small class="flat" style="font-size:10.5px;">${esc(divTxt)}${bbHtml}</small>` : `--`}</td>`,
+      divToFinAll: (() => {
+        const va = r.divToFinAll;
+        const v5 = r.divToFin5y;
+        const net = (r.cumDivAll != null && r.cumEqFinAll != null) ? (r.cumDivAll - r.cumEqFinAll) : null;
+        const tip = `全史(05起)累计分红+回购 ${fmtMoneyShort(r.cumDivAll)} / 累计股权融资 ${fmtMoneyShort(r.cumEqFinAll)}${net != null ? ` · 净反哺 ${net >= 0 ? "+" : ""}${fmtMoneyShort(net)}` : ""}`;
+        const mainHtml = va == null
+          ? `<span class="flat">--</span>`
+          : (va >= 99
+            ? `<strong style="color:var(--emerald);">无融资(∞)</strong>`
+            : `<strong style="color:${va >= 1 ? "var(--emerald)" : (va >= 0.5 ? "var(--ochre)" : "var(--crimson)")};">${va.toFixed(2)}x</strong>`);
+        const subTxt = v5 == null ? "5Y --" : (v5 >= 99 ? "5Y 无再融资" : `5Y ${v5.toFixed(1)}x`);
+        return `<td class="mono" title="${esc(tip)}">${mainHtml}<br><small class="flat" style="font-size:10.5px;">${esc(subTxt)}</small></td>`;
+      })(),
       divStabilityScore: `<td>${dstTrap}<strong style="color:${dstColor};">${r.divStabilityScore ?? 0}分 ${esc(r.divStabilityGrade || "无分红")}</strong><br><small class="flat" style="font-size:10.5px;">${esc(dstSub)}</small></td>`,
       [covKey]: `<td${covTitleAttr}>${covVal != null ? `<strong style="color:${covColor};">${covVal.toFixed(2)}x</strong><br><small class="flat" style="font-size:10.5px;">${esc(covSub)}</small>` : `<span class="flat">--</span><br><small class="flat" style="font-size:10.5px;">${esc(covSub)}</small>`}</td>`,
       [elKey]: `<td class="mono ${clsSign(elMain)}"><strong>${elMain != null ? fmtPct(elMain, 1, true) : "--"}</strong><br><small class="flat" style="font-size:10.5px;">${esc(elAlt)}</small></td>`,

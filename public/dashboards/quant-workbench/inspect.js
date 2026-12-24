@@ -6,6 +6,62 @@ import { quarterIndex, extractExDividendFromEvents } from "./valuation-engine.js
 const SNAP = { loading: false, loaded: false, result: null };
 let LAST_PROBE = { code: "", checks: [] };
 
+export const MULTI_WINDOW_PCT_COLS = [
+  "pe_pct_3y", "pb_pct_3y", "pe_pct_5y", "pb_pct_5y",
+  "pe_pct_10y", "pb_pct_10y", "pe_pct_all", "pb_pct_all"
+];
+
+export const P62_MULTIYEAR_COLS = [
+  "roe_ttm_avg_eq", "roe_5y_mean", "roe_5y_std",
+  "ocf_to_np_3y", "fcf_div_cov_3y", "d_cash_3y",
+  "consec_div_years", "buyback_yield_1y", "non_core_ratio",
+  "loss_in_5y", "listed_years", "fin_years_5y",
+  "roa_ttm_pct", "int_cov", "ag_pct",
+  "ocfa_avg_pct", "acc_avg_pct", "droe_pp", "rev_declining_2y",
+  "div_to_fin_all", "div_to_fin_5y", "cum_div_all", "cum_eq_fin_all"
+];
+
+function checkP62Bounds(r) {
+  if (!r || typeof r !== "object") return null;
+  if (isPresent(r.consec_div_years) && (Number(r.consec_div_years) < 0 || Number(r.consec_div_years) > 3)) {
+    return `连续分红:${r.consec_div_years}`;
+  }
+  if (isPresent(r.fin_years_5y) && (Number(r.fin_years_5y) < 0 || Number(r.fin_years_5y) > 5)) {
+    return `5Y期数:${r.fin_years_5y}`;
+  }
+  if (isPresent(r.d_cash_3y) && (Number(r.d_cash_3y) < 0 || Number(r.d_cash_3y) > 2.501)) {
+    return `3Y分红率:${Number(r.d_cash_3y).toFixed(2)}`;
+  }
+  if (isPresent(r.buyback_yield_1y) && (Number(r.buyback_yield_1y) < -15.01 || Number(r.buyback_yield_1y) > 15.01)) {
+    return `12M回购:${Number(r.buyback_yield_1y).toFixed(2)}%`;
+  }
+  if (isPresent(r.loss_in_5y) && ![0, 1].includes(Number(r.loss_in_5y))) {
+    return `5Y亏损标记:${r.loss_in_5y}`;
+  }
+  if (isPresent(r.rev_declining_2y) && ![0, 1].includes(Number(r.rev_declining_2y))) {
+    return `营收连降标记:${r.rev_declining_2y}`;
+  }
+  if (isPresent(r.non_core_ratio) && Number(r.non_core_ratio) < 0) {
+    return `非经常比:${Number(r.non_core_ratio).toFixed(2)}`;
+  }
+  if (isPresent(r.listed_years) && Number(r.listed_years) < 0) {
+    return `上市年限:${r.listed_years}`;
+  }
+  if (isPresent(r.div_to_fin_all) && (Number(r.div_to_fin_all) < 0 || Number(r.div_to_fin_all) > 99.91)) {
+    return `全史回报/融资:${r.div_to_fin_all}`;
+  }
+  if (isPresent(r.div_to_fin_5y) && (Number(r.div_to_fin_5y) < 0 || Number(r.div_to_fin_5y) > 99.91)) {
+    return `5Y回报/融资:${r.div_to_fin_5y}`;
+  }
+  if (isPresent(r.cum_div_all) && Number(r.cum_div_all) < 0) {
+    return `累计分红回购:${r.cum_div_all}`;
+  }
+  if (isPresent(r.cum_eq_fin_all) && Number(r.cum_eq_fin_all) < 0) {
+    return `累计股权融资:${r.cum_eq_fin_all}`;
+  }
+  return null;
+}
+
 export function expectedLatestPeriodEnd(dateIso) {
   const s = String(dateIso || "").slice(0, 10);
   const m = /^(\d{4})-(\d{2}-\d{2})$/.exec(s);
@@ -75,7 +131,7 @@ function isBadRun(r) {
   return /fail|error|err/i.test(String(r?.status || "")) || Boolean(r?.error_message);
 }
 
-export function buildOverviewAudits(health, ov, todayIso) {
+export function buildOverviewAudits(health, ov, todayIso, extra = {}) {
   const today = /^\d{4}-\d{2}-\d{2}/.test(String(todayIso || ""))
     ? String(todayIso).slice(0, 10)
     : new Date().toISOString().slice(0, 10);
@@ -224,7 +280,7 @@ export function buildOverviewAudits(health, ov, todayIso) {
       level: "fail",
       badge: "未返回",
       obs: "/api/overview 未返回 share_capital 字段",
-      rule: "历史股本用于净回购与 5Y ASOF 估值分位还原"
+      rule: "历史股本用于净回购与 3Y/5Y/10Y/全史 ASOF 估值分位还原"
     });
   } else {
     const scSym = Number(sc.symbols || 0);
@@ -337,6 +393,76 @@ export function buildOverviewAudits(health, ov, todayIso) {
     rule: "单次耗时 > 60s 且超过该任务中位数 3 倍时提示网络或限流阻塞"
   });
 
+  // 16. Screener snapshot schema upgrade (79 cols: multi-window + P6-2)
+  const scrSample = extra?.screenerSample || null;
+  if (!scrSample || typeof scrSample !== "object") {
+    audits.push({
+      name: "16. 选股快照 Schema 升级 (83 列 · 多窗口 + P6-2 + 回报融资比)",
+      level: "fail",
+      badge: "未采样",
+      obs: "未获取到 /api/screener?limit=1 样本",
+      rule: "校验 8 个 3Y/5Y/10Y/ALL 分位列与 23 个 P6-2 / 回报融资比列"
+    });
+  } else {
+    const keys = Object.keys(scrSample);
+    const colCnt = keys.length;
+    const keySet = new Set(keys);
+    const pctHave = MULTI_WINDOW_PCT_COLS.filter(c => keySet.has(c)).length;
+    const p62Have = P62_MULTIYEAR_COLS.filter(c => keySet.has(c)).length;
+    const schemaOk = pctHave === MULTI_WINDOW_PCT_COLS.length && p62Have === P62_MULTIYEAR_COLS.length;
+    audits.push({
+      name: "16. 选股快照 Schema 升级 (83 列 · 多窗口 + P6-2 + 回报融资比)",
+      level: schemaOk ? "pass" : "mid",
+      badge: schemaOk ? "83列就绪" : `旧版${colCnt}列`,
+      obs: `总列数 ${colCnt} · 多窗口分位 ${pctHave}/${MULTI_WINDOW_PCT_COLS.length} · P6-2/回报融资比 ${p62Have}/${P62_MULTIYEAR_COLS.length}`,
+      rule: "升级后须包含 8 个多窗口分位列 (3Y/5Y/10Y/ALL) 与 23 个 P6-2 / 股东回报融资比列"
+    });
+  }
+
+  // 17. Broad-market & 31 SW-L1 valuation overview endpoint
+  const mv = extra?.marketOverview || null;
+  if (!mv) {
+    audits.push({
+      name: "17. 大盘与31行业估值总览 (/api/market/valuation-overview)",
+      level: "fail",
+      badge: "未探测",
+      obs: "未探测 /api/market/valuation-overview",
+      rule: "2005 至今周频 PIT 大盘宽基与 31 申万一级 3Y/5Y/10Y/ALL 估值总览"
+    });
+  } else if (Array.isArray(mv.industries) && mv.industries.length >= 30 && Array.isArray(mv.available_windows) && mv.available_windows.length >= 4) {
+    audits.push({
+      name: "17. 大盘与31行业估值总览 (/api/market/valuation-overview)",
+      level: "pass",
+      badge: "已就绪",
+      obs: `${mv.hist_start_date || "--"} 起 ${fmtInt(mv.hist_weeks)} 周 · ${mv.industries.length} 行业 · 窗口 ${mv.available_windows.join("/")} · 截至 ${mv.as_of_date || "--"}`,
+      rule: "要求返回 30+ 申万一级行业、4 个历史窗口 (3y/5y/10y/all) 与全史周频曲线"
+    });
+  } else if (mv._status === 400 || mv._status === 404) {
+    audits.push({
+      name: "17. 大盘与31行业估值总览 (/api/market/valuation-overview)",
+      level: "mid",
+      badge: "代理待放行",
+      obs: `代理返回 HTTP ${mv._status}（待推送新版 api/quant.js）；Tab 1 自动使用 79 列全A快照聚合 3Y/5Y/10Y/全史`,
+      rule: "推送新版 api/quant.js 至 Vercel 后即可直连后端 2005 至今周频全史数据"
+    });
+  } else if (mv._error) {
+    audits.push({
+      name: "17. 大盘与31行业估值总览 (/api/market/valuation-overview)",
+      level: "mid",
+      badge: "未就绪",
+      obs: String(mv._error),
+      rule: "检查后端 market_valuation_overview.json.gz 是否已生成"
+    });
+  } else {
+    audits.push({
+      name: "17. 大盘与31行业估值总览 (/api/market/valuation-overview)",
+      level: "mid",
+      badge: "数据不全",
+      obs: `行业 ${Array.isArray(mv.industries) ? mv.industries.length : 0} · 窗口 ${(mv.available_windows || []).join("/") || "--"}`,
+      rule: "要求返回 30+ 申万一级行业与 4 个历史窗口 (3y/5y/10y/all)"
+    });
+  }
+
   return audits;
 }
 
@@ -383,9 +509,48 @@ export const SNAP_FIELD_GROUPS = [
       { key: "pb", note: "市净率 PB" },
       { key: "ps_ttm", note: "市销率 PS_TTM" },
       { key: "dps_ttm", note: "TTM 每股现金分红" },
-      { key: "div_yield_ttm", note: "TTM 股息率 (%)" },
+      { key: "div_yield_ttm", note: "TTM 股息率 (%)" }
+    ]
+  },
+  {
+    group: "多窗口分位",
+    fields: [
+      { key: "pe_pct_3y", note: "近3年 PE 历史分位 (%)" },
+      { key: "pb_pct_3y", note: "近3年 PB 历史分位 (%)" },
       { key: "pe_pct_5y", note: "近5年 PE 历史分位 (%)" },
-      { key: "pb_pct_5y", note: "近5年 PB 历史分位 (%)" }
+      { key: "pb_pct_5y", note: "近5年 PB 历史分位 (%)" },
+      { key: "pe_pct_10y", note: "近10年 PE 历史分位 (%)" },
+      { key: "pb_pct_10y", note: "近10年 PB 历史分位 (%)" },
+      { key: "pe_pct_all", note: "全史 PE 历史分位 (%)" },
+      { key: "pb_pct_all", note: "全史 PB 历史分位 (%)" }
+    ]
+  },
+  {
+    group: "多年因子 (P6-2)",
+    fields: [
+      { key: "roe_ttm_avg_eq", note: "TTM 归母净利 / 平均权益 (%)" },
+      { key: "roe_5y_mean", note: "近5年年度 ROE 均值 (%)" },
+      { key: "roe_5y_std", note: "近5年年度 ROE 标准差 σ (%)" },
+      { key: "ocf_to_np_3y", note: "近3年累计收现比 (OCF/NP)" },
+      { key: "fcf_div_cov_3y", note: "近3年 FCF 覆盖分红利息倍数" },
+      { key: "d_cash_3y", note: "近3年平均现金分红率 ([0,2.5])" },
+      { key: "consec_div_years", note: "近3年正现金分红年数 (0~3)" },
+      { key: "buyback_yield_1y", note: "近12月净注销回购率 (%)" },
+      { key: "non_core_ratio", note: "非核心损益占利润总额比" },
+      { key: "loss_in_5y", note: "近5年亏损或负净资产标记 (0/1)" },
+      { key: "listed_years", note: "距首个交易日上市年数" },
+      { key: "fin_years_5y", note: "近5年完整年报期数 (0~5)" },
+      { key: "roa_ttm_pct", note: "TTM 归母净利 / 平均总资产 (%)" },
+      { key: "int_cov", note: "利息保障倍数" },
+      { key: "ag_pct", note: "总资产同比增速 (%)" },
+      { key: "ocfa_avg_pct", note: "TTM OCF / 平均总资产 (%)" },
+      { key: "acc_avg_pct", note: "应计项 / 平均总资产 (%)" },
+      { key: "droe_pp", note: "1阶 ΔROE 同比变化 (pp)" },
+      { key: "rev_declining_2y", note: "营收连续2年降幅超10%标记 (0/1)" },
+      { key: "div_to_fin_all", note: "全史(05起)分红回购 / 股权融资 (倍, 99.9=无融资)" },
+      { key: "div_to_fin_5y", note: "近5年分红回购 / 股权再融资 (倍, 99.9=无再融资)" },
+      { key: "cum_div_all", note: "全史(05起)累计现金分红+注销回购 (元)" },
+      { key: "cum_eq_fin_all", note: "全史(05起)累计股权融资估算 (元)" }
     ]
   }
 ];
@@ -417,8 +582,10 @@ export function auditSnapshotRows(rawRows, { dailyMaxDate = null, todayIso } = {
   }
   const uniqRows = [...byCode.values()];
   const totalUniq = uniqRows.length || 1;
+  const colCount = uniqRows.length ? Object.keys(uniqRows[0]).length : 0;
+  const sampleKeySet = new Set(uniqRows.length ? Object.keys(uniqRows[0]) : []);
 
-  // Field coverage stats (27 fields)
+  // Field coverage stats (52 fields across 6 groups)
   const fieldStats = [];
   for (const grp of SNAP_FIELD_GROUPS) {
     for (const f of grp.fields) {
@@ -618,21 +785,26 @@ export function auditSnapshotRows(rawRows, { dailyMaxDate = null, todayIso } = {
     r8.samples
   );
 
-  // 9. 5Y percentile range
+  // 9. Multi-window percentile bounds & schema completeness (3Y/5Y/10Y/ALL)
+  const missingPctCols = uniqRows.length ? MULTI_WINDOW_PCT_COLS.filter(c => !sampleKeySet.has(c)) : [];
   const r9 = scanCheck(r => {
-    const peP = r.pe_pct_5y;
-    const pbP = r.pb_pct_5y;
-    if (isPresent(peP) && (peP < 0 || peP > 100)) return `PE分位:${peP.toFixed(1)}`;
-    if (isPresent(pbP) && (pbP < 0 || pbP > 100)) return `PB分位:${pbP.toFixed(1)}`;
+    for (const c of MULTI_WINDOW_PCT_COLS) {
+      const v = r[c];
+      if (isPresent(v) && (Number(v) < 0 || Number(v) > 100)) {
+        return `${c}:${Number(v).toFixed(1)}`;
+      }
+    }
     return null;
   });
-  pushRule(
-    "9. 5年估值分位越界 ([0, 100])",
-    "pe_pct_5y 与 pb_pct_5y 非空值均须落在 [0, 100]",
-    h => (h > 0 ? "hot" : "pass"),
-    r9.hits,
-    r9.samples
-  );
+  rules.push({
+    name: "9. 多窗口估值分位 (3Y/5Y/10Y/ALL) 越界与完整性",
+    level: r9.hits > 0 ? "hot" : (missingPctCols.length > 0 ? "mid" : "pass"),
+    hits: r9.hits > 0 ? r9.hits : missingPctCols.length,
+    samples: r9.hits > 0
+      ? r9.samples.slice(0, 6)
+      : missingPctCols.slice(0, 6).map(c => ({ code: "缺列", name: c, val: "schema缺失" })),
+    rule: "8 个分位列 (pe/pb_pct_3y/5y/10y/all) 均须存在且非空值落在 [0, 100]"
+  });
 
   // 10. Debt ratio bounds
   const r10 = scanCheck(r => {
@@ -703,9 +875,33 @@ export function auditSnapshotRows(rawRows, { dailyMaxDate = null, todayIso } = {
     r14.samples
   );
 
+  // 15. P6-2 multi-year factors bounds & schema validity
+  const missingP62Cols = uniqRows.length ? P62_MULTIYEAR_COLS.filter(c => !sampleKeySet.has(c)) : [];
+  if (missingP62Cols.length === P62_MULTIYEAR_COLS.length && uniqRows.length > 0) {
+    rules.push({
+      name: "15. P6-2 多年因子边界与合法性校验",
+      level: "mid",
+      hits: missingP62Cols.length,
+      samples: [{ code: "快照", name: "缺 P6-2 列", val: `${colCount}列旧版` }],
+      rule: "校验连续分红(0~3)、5Y期数(0~5)、分红率([0,2.5])、回购率([-15,15])、0/1标记等边界"
+    });
+  } else {
+    const r15 = scanCheck(checkP62Bounds);
+    rules.push({
+      name: "15. P6-2 多年因子边界与合法性校验",
+      level: r15.hits > 0 ? "hot" : (missingP62Cols.length > 0 ? "mid" : "pass"),
+      hits: r15.hits > 0 ? r15.hits : missingP62Cols.length,
+      samples: r15.hits > 0
+        ? r15.samples.slice(0, 6)
+        : missingP62Cols.slice(0, 6).map(c => ({ code: "缺列", name: c, val: "schema缺失" })),
+      rule: "校验连续分红(0~3)、5Y期数(0~5)、分红率([0,2.5])、回购率([-15,15])、0/1标记及非负字段"
+    });
+  }
+
   return {
     scanned: rows.length,
     unique: uniqRows.length,
+    colCount,
     maxTradeDate,
     fieldStats,
     rules,
@@ -721,6 +917,7 @@ export function buildProbeChecks({
   fin = null,
   sharesData = null,
   peers = null,
+  snapRow = null,
   overviewMaxDate = null,
   todayIso = ""
 } = {}) {
@@ -1201,15 +1398,25 @@ export function buildProbeChecks({
   }
   add(gV, "26. PB 财报最新净资产复算", pbLvl, pbObs, "核对总市值/所有者权益与快照 PB (≤ 8% 通过)");
 
-  const p5Pe = sym.pe_pct_5y;
-  const p5Pb = sym.pb_pct_5y;
-  const p5Bad = (isPresent(p5Pe) && (p5Pe < 0 || p5Pe > 100)) || (isPresent(p5Pb) && (p5Pb < 0 || p5Pb > 100));
+  const pctSrc = snapRow || sym;
+  const fmtPctShort = (v) => (isPresent(v) ? `${Number(v).toFixed(0)}` : "--");
+  const badPctPairs = [];
+  let pctPresentCnt = 0;
+  for (const c of MULTI_WINDOW_PCT_COLS) {
+    const v = pctSrc[c];
+    if (isPresent(v)) {
+      pctPresentCnt++;
+      if (Number(v) < 0 || Number(v) > 100) badPctPairs.push(`${c}=${Number(v).toFixed(1)}`);
+    }
+  }
   add(
     gV,
-    "27. 近5年 PE/PB 历史分位边界 [0, 100]",
-    p5Bad ? "hot" : (!isPresent(p5Pe) && !isPresent(p5Pb) ? "mid" : "pass"),
-    `PE 5Y分位=${isPresent(p5Pe) ? p5Pe.toFixed(1) + "%" : "null"} · PB 5Y分位=${isPresent(p5Pb) ? p5Pb.toFixed(1) + "%" : "null"}`,
-    "近5年分位非空值必须在 [0, 100] 区间内"
+    "27. 多窗口 PE/PB 历史分位 (3Y/5Y/10Y/ALL) 边界 [0, 100]",
+    badPctPairs.length > 0 ? "hot" : (pctPresentCnt === 0 ? "mid" : "pass"),
+    badPctPairs.length > 0
+      ? `越界: ${badPctPairs.join(", ")}`
+      : `PE(3Y/5Y/10Y/全史): ${fmtPctShort(pctSrc.pe_pct_3y)}/${fmtPctShort(pctSrc.pe_pct_5y)}/${fmtPctShort(pctSrc.pe_pct_10y)}/${fmtPctShort(pctSrc.pe_pct_all)}% · PB: ${fmtPctShort(pctSrc.pb_pct_3y)}/${fmtPctShort(pctSrc.pb_pct_5y)}/${fmtPctShort(pctSrc.pb_pct_10y)}/${fmtPctShort(pctSrc.pb_pct_all)}%`,
+    "全部 8 个历史分位列 (3Y/5Y/10Y/ALL) 非空值必须落在 [0, 100] 区间内"
   );
 
   const swFilled = [sym.sw_l1_code, sym.sw_l2_code, sym.sw_l3_code].filter(isPresent).length;
@@ -1234,6 +1441,23 @@ export function buildProbeChecks({
     peerObs = `生效层级 ${eff.toUpperCase()} (${peers.industry_name || "--"}) · 同行 ${peerItems.length} 家 · 自排除=${!hasSelf}`;
   }
   add(gV, "29. 同申万行业接口一致性与排重", peerLvl, peerObs, "同行 target 行业代码须与标的归属一致且默认不包含自身");
+
+  // 30. P6-2 precomputed multi-year factors check
+  const p62Src = snapRow || sym;
+  const p62PresentCols = P62_MULTIYEAR_COLS.filter(c => c in p62Src);
+  const p62Bad = p62PresentCols.length ? checkP62Bounds(p62Src) : null;
+  const fmtOpt = (v, d = 2) => (isPresent(v) ? Number(v).toFixed(d) : "--");
+  add(
+    gV,
+    "30. P6-2 多年因子预计算字段检验",
+    p62PresentCols.length === 0 ? "fail" : (p62Bad ? "hot" : (p62PresentCols.length < P62_MULTIYEAR_COLS.length ? "mid" : "pass")),
+    p62PresentCols.length === 0
+      ? "快照未返回 P6-2 预计算多年因子列"
+      : (p62Bad
+        ? `字段越界: ${p62Bad}`
+        : `5Y ROE均值=${fmtOpt(p62Src.roe_5y_mean, 1)}% (σ=${fmtOpt(p62Src.roe_5y_std, 1)}%) · 3Y收现比=${fmtOpt(p62Src.ocf_to_np_3y, 2)} · 3Y分红率=${fmtOpt(p62Src.d_cash_3y, 2)} · 连续分红=${isPresent(p62Src.consec_div_years) ? p62Src.consec_div_years : "--"}年 · 12M回购=${fmtOpt(p62Src.buyback_yield_1y, 2)}% · 上市=${fmtOpt(p62Src.listed_years, 1)}年 (${isPresent(p62Src.fin_years_5y) ? p62Src.fin_years_5y : "--"}期)`),
+    "校验快照中 19 个 P6-2 预计算多年因子字段存在性及值域合法性"
+  );
 
   return checks;
 }
@@ -1275,7 +1499,7 @@ export function renderHealthAndStatus(health) {
   }
 }
 
-export function renderOverview(ov) {
+export function renderOverview(ov, extra = {}) {
   STATE.overview = ov;
   const today = new Date().toISOString().slice(0, 10);
   const sym = Number(ov?.symbols_count || 0);
@@ -1348,8 +1572,8 @@ export function renderOverview(ov) {
     }
   }
 
-  // 15-Rule Audit Table
-  const audits = buildOverviewAudits(STATE.health, ov, today);
+  // 17-Rule Audit Table
+  const audits = buildOverviewAudits(STATE.health, ov, today, extra);
   STATE.overviewAudits = audits;
   document.getElementById("audit-tbody").innerHTML = audits.map(a => `
     <tr>
@@ -1436,16 +1660,16 @@ export function renderSnapshotScan(res, totalExpected) {
   const uniq = res.unique || 0;
   const freshCnt = res.rules.find(r => r.name.startsWith("3."))?.hits ?? 0;
   const freshPct = uniq > 0 ? clamp(((uniq - freshCnt) / uniq) * 100, 0, 100) : 0;
-  const swMiss = res.rules.find(r => r.name.startsWith("14."))?.hits ?? res.unclassified ?? 0;
-  const swPct = uniq > 0 ? clamp(((uniq - swMiss) / uniq) * 100, 0, 100) : 0;
-  const valFields = res.fieldStats.filter(f => f.group === "估值股本");
-  const valAvgPct = valFields.length ? valFields.reduce((s, f) => s + f.pct, 0) / valFields.length : 0;
+  const pctWinFields = res.fieldStats.filter(f => f.group === "多窗口分位");
+  const pctWinAvg = pctWinFields.length ? pctWinFields.reduce((s, f) => s + f.pct, 0) / pctWinFields.length : 0;
+  const p62Fields = res.fieldStats.filter(f => f.group === "多年因子 (P6-2)");
+  const p62Avg = p62Fields.length ? p62Fields.reduce((s, f) => s + f.pct, 0) / p62Fields.length : 0;
 
   kpiWrap.innerHTML = [
-    { lbl: "扫描唯一行 / 快照总行", val: `${fmtInt(uniq)} / ${fmtInt(total)}` },
+    { lbl: "扫描唯一行 / 快照列数", val: `${fmtInt(uniq)} / ${fmtInt(total)} (${res.colCount || "--"}列)` },
     { lbl: `行情近10日活跃 (${res.maxTradeDate || "--"})`, val: `${freshPct.toFixed(1)}%` },
-    { lbl: "申万一级分类覆盖率", val: `${swPct.toFixed(1)}%` },
-    { lbl: "估值股本 9 字段平均完整率", val: `${valAvgPct.toFixed(1)}%` }
+    { lbl: "多窗口分位 (8列) 平均覆盖", val: `${pctWinAvg.toFixed(1)}%` },
+    { lbl: "P6-2 / 回报融资 (23列) 平均覆盖", val: `${p62Avg.toFixed(1)}%` }
   ].map(c => `<div class="snap-stat"><div class="snap-stat-lbl">${esc(c.lbl)}</div><div class="snap-stat-val">${esc(c.val)}</div></div>`).join("");
 
   fieldTbody.innerHTML = res.fieldStats.map(f => {
@@ -1577,17 +1801,19 @@ export async function runStockProbe(code) {
   const tbody = document.getElementById("probe-tbody");
   const sumEl = document.getElementById("probe-summary");
   if (sumEl) sumEl.innerHTML = "";
-  tbody.innerHTML = `<tr><td colspan="4" class="center flat">正在并发抽检 ${esc(cleanCode)} 的前/不复权 K 线、三大财报、历史股本与申万同行…</td></tr>`;
+  tbody.innerHTML = `<tr><td colspan="4" class="center flat">正在并发抽检 ${esc(cleanCode)} 的前/不复权 K 线、三大财报、历史股本、申万同行与 79 列快照…</td></tr>`;
 
   try {
-    const [kf, kn, fin, sharesData, peers] = await Promise.all([
+    const [kf, kn, fin, sharesData, peers, scr] = await Promise.all([
       quantFetch(`/api/stocks/${encodeURIComponent(cleanCode)}/kline`, { adjust: "forward", limit: 260 }),
       quantFetch(`/api/stocks/${encodeURIComponent(cleanCode)}/kline`, { adjust: "none", limit: 260 }),
       quantFetch(`/api/stocks/${encodeURIComponent(cleanCode)}/financials`, { limit: 12 }),
       fetchSharesSafe(cleanCode, 60),
-      quantFetch(`/api/stocks/${encodeURIComponent(cleanCode)}/peers`, { level: "l2", limit: 5 }).catch(() => null)
+      quantFetch(`/api/stocks/${encodeURIComponent(cleanCode)}/peers`, { level: "l2", limit: 5 }).catch(() => null),
+      quantFetch("/api/screener", { q: cleanCode, limit: 10 }).catch(() => null)
     ]);
 
+    const snapRow = (scr?.items || []).find(it => it?.thscode === cleanCode) || null;
     const itemsF = kf.items || [];
     const itemsN = kn.items || [];
     const today = new Date().toISOString().slice(0, 10);
@@ -1598,6 +1824,7 @@ export async function runStockProbe(code) {
       fin,
       sharesData,
       peers,
+      snapRow,
       overviewMaxDate: STATE.overview?.daily_kline?.max_date || null,
       todayIso: today
     });
@@ -1638,8 +1865,16 @@ export async function runStockProbe(code) {
     const cfs = fin?.cash_flow_statements || [];
     const adj = fin?.adjustment_events || [];
     const shItems = sharesData?.items || [];
+    const p62Snapshot = snapRow
+      ? Object.fromEntries(
+          [...MULTI_WINDOW_PCT_COLS, ...P62_MULTIYEAR_COLS]
+            .filter(k => k in snapRow)
+            .map(k => [k, snapRow[k]])
+        )
+      : null;
     const snippet = {
       symbol_snapshot: fin?.symbol || kf?.symbol || null,
+      screener_p62_snapshot: p62Snapshot,
       latest_kline_forward_2: itemsF.slice(-2),
       latest_income_1: inc[0] || null,
       latest_balance_1: bal[0] || null,
@@ -1677,13 +1912,21 @@ export function exportInspectReportCsv() {
 
 export async function loadInspectData(forceFresh = false) {
   try {
-    const [health, overview] = await Promise.all([
+    const [health, overview, scrRes, mvRes] = await Promise.all([
       quantFetch("/health", {}, { fresh: forceFresh }),
-      quantFetch("/api/overview", {}, { fresh: forceFresh })
+      quantFetch("/api/overview", {}, { fresh: forceFresh }),
+      quantFetch("/api/screener", { limit: 1, offset: 0, sort_by: "avg_turnover_20d", sort_dir: "desc" }, { fresh: forceFresh }).catch(() => null),
+      quantFetch("/api/market/valuation-overview", {}, { fresh: forceFresh }).catch(err => ({
+        _error: err?.message || "请求失败",
+        _status: err?.status || 0
+      }))
     ]);
     clearGlobalAlert();
     renderHealthAndStatus(health);
-    renderOverview(overview);
+    renderOverview(overview, {
+      screenerSample: scrRes?.items?.[0] || null,
+      marketOverview: mvRes || null
+    });
     STATE.inspectLoaded = true;
 
     if (!SNAP.loaded) {

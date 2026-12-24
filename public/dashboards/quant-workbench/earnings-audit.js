@@ -2015,6 +2015,13 @@ export function analyzeEarningsReport(finData, shareData = null, opts = {}) {
   });
   const trend8 = trendAll.slice(-8);
   const annualReturns = buildAnnualShareholderReturns(finData, shareData, opts.klineData || null, quarters);
+  const sym = finData?.symbol || {};
+  const shareholderFin = {
+    divToFinAll: numOrNull(sym.div_to_fin_all),
+    divToFin5y: numOrNull(sym.div_to_fin_5y),
+    cumDivAll: numOrNull(sym.cum_div_all),
+    cumEqFinAll: numOrNull(sym.cum_eq_fin_all)
+  };
 
   return {
     ready: true,
@@ -2053,6 +2060,7 @@ export function analyzeEarningsReport(finData, shareData = null, opts = {}) {
     trend8,
     trendAll,
     annualReturns,
+    shareholderFin,
     checks
   };
 }
@@ -4241,6 +4249,32 @@ export function renderEarningsAudit() {
   document.querySelectorAll("#seg-ea-sh-mode button").forEach(b => {
     b.classList.toggle("active", b.dataset.val === shMode);
   });
+
+  const shFinEl = document.getElementById("ea-sh-fin-strip");
+  if (shFinEl) {
+    const sf = report.shareholderFin || {};
+    const hasSf = [sf.divToFinAll, sf.divToFin5y, sf.cumDivAll, sf.cumEqFinAll].some(v => v !== null && Number.isFinite(v));
+    if (!hasSf) {
+      shFinEl.classList.add("hidden");
+      shFinEl.innerHTML = "";
+    } else {
+      const fmtRatio = (v, infLbl) => {
+        if (v === null || !Number.isFinite(v)) return `<strong class="mono">--</strong>`;
+        if (v >= 99) return `<strong class="mono" style="color:var(--emerald);">${esc(infLbl)}</strong>`;
+        const col = v >= 1.0 ? "var(--emerald)" : (v >= 0.5 ? "var(--ochre)" : "var(--crimson)");
+        return `<strong class="mono" style="color:${col};">${v.toFixed(2)}x</strong>`;
+      };
+      const net = (sf.cumDivAll !== null && sf.cumEqFinAll !== null) ? (sf.cumDivAll - sf.cumEqFinAll) : null;
+      const netColor = net === null ? "var(--ink)" : (net >= 0 ? "var(--emerald)" : "var(--crimson)");
+      shFinEl.classList.remove("hidden");
+      shFinEl.innerHTML = `
+        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">全史回报/融资</span>${fmtRatio(sf.divToFinAll, "无融资(∞)")}</div>
+        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">近5年回报/再融资</span>${fmtRatio(sf.divToFin5y, "无再融资(∞)")}</div>
+        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">累计分红+回购 (05起)</span><strong class="mono">${esc(sf.cumDivAll !== null ? fmtMoneyShort(sf.cumDivAll) : "--")}</strong></div>
+        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">累计股权融资 / 净反哺</span><strong class="mono">${esc(sf.cumEqFinAll !== null ? fmtMoneyShort(sf.cumEqFinAll) : "--")} <span style="font-size:10.5px;color:${netColor};">${net !== null ? `(${net >= 0 ? "+" : ""}${fmtMoneyShort(net)})` : ""}</span></strong></div>
+      `;
+    }
+  }
 
   const growthSpan = resolveSpan(STATE.stock.eaGrowthSpan, "20");
   const growthTitleEl = document.getElementById("ea-growth-title");

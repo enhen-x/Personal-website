@@ -12,8 +12,15 @@ import {
   runScreener,
   enrichScreenerSlowVars,
   enrichScreenerPrVars,
+  openScreenerForIndustry,
   getScreenerExportRows
 } from "./screener.js";
+import {
+  setMacroHandlers,
+  loadMacroValuationOverview,
+  renderMacroValuationOverview,
+  bindMacroEvents
+} from "./macro-valuation.js";
 import {
   renderStockKlineCharts,
   renderStockFinCharts,
@@ -42,6 +49,7 @@ import {
   renderIndustryDropdowns,
   loadIndustryMembersBySelection,
   replaceBasketWithIndustryTop,
+  openCompareForIndustry,
   loadIndustryPeers,
   renderIndustryPeersPanel,
   addTopRecommendedPeers
@@ -153,7 +161,12 @@ function setTab(tab, opts = {}) {
 
   const noteEl = document.getElementById("tab-context-note");
   if (tab === "macro") {
-    noteEl.textContent = "沪深300动态相对分位、股债风险溢价 ERP、实时股息率与历史回测";
+    noteEl.textContent = "全A多维历史分位、31个申万一级行业估值温度地图、沪深300 ERP 与历史回测";
+    if (!STATE.macro.loaded) {
+      loadMacroValuationOverview(false);
+    } else {
+      renderMacroValuationOverview();
+    }
     requestAnimationFrame(() => {
       syncMacroFrameHeight();
       try {
@@ -185,20 +198,22 @@ function setTab(tab, opts = {}) {
     renderCompareBasketTags();
     syncCompareControls();
     loadIndustryCatalog(false);
-    if (STATE.compare.peerMode === "industry" && STATE.compare.indL1) {
-      loadIndustryMembersBySelection({ open: STATE.compare.peerOpen });
-    } else if (STATE.compare.codes.length) {
-      const anchor = STATE.compare.peerAnchorCode && STATE.compare.codes.includes(STATE.compare.peerAnchorCode)
-        ? STATE.compare.peerAnchorCode
-        : STATE.compare.codes[0];
-      loadIndustryPeers(anchor, { open: true });
-    } else {
-      renderIndustryPeersPanel();
-    }
-    if (!STATE.compare.loaded || STATE.compare.dirty) {
-      loadComparePeers(false);
-    } else {
-      renderCompareResults();
+    if (!opts.skipCompareAutoLoad) {
+      if (STATE.compare.peerMode === "industry" && STATE.compare.indL1) {
+        loadIndustryMembersBySelection({ open: STATE.compare.peerOpen });
+      } else if (STATE.compare.codes.length) {
+        const anchor = STATE.compare.peerAnchorCode && STATE.compare.codes.includes(STATE.compare.peerAnchorCode)
+          ? STATE.compare.peerAnchorCode
+          : STATE.compare.codes[0];
+        loadIndustryPeers(anchor, { open: true });
+      } else {
+        renderIndustryPeersPanel();
+      }
+      if (!STATE.compare.loaded || STATE.compare.dirty) {
+        loadComparePeers(false);
+      } else {
+        renderCompareResults();
+      }
     }
   } else if (tab === "stock") {
     noteEl.textContent = "个股复权行情、历史分位带、多维绝对估值、财报排雷与三表";
@@ -732,8 +747,9 @@ function bindEvents() {
     else if (STATE.activeTab === "industry") loadIndustryCorrelation(true);
     else if (STATE.activeTab === "portfolio") loadPortfolioData(true);
     else if (STATE.activeTab === "macro") {
+      loadMacroValuationOverview(true);
       const f = document.getElementById("macro-embed-frame");
-      if (f instanceof HTMLIFrameElement) f.src = f.src;
+      if (f instanceof HTMLIFrameElement && f.getAttribute("src")) f.src = f.src;
     }
     else loadStockDashboard(STATE.stock.code);
   });
@@ -1546,6 +1562,7 @@ function bindEvents() {
   });
   bindIndustryEvents();
   bindPortfolioEvents();
+  bindMacroEvents();
   initMacroIframeAutoResize();
 }
 
@@ -1590,6 +1607,27 @@ function initApp() {
     onWatchlistChanged: () => {
       syncStockWatchButton();
       renderWatchlistBar();
+    }
+  });
+  setMacroHandlers({
+    onJumpIndustryCompare: (swL1Code) => {
+      if (!swL1Code) return;
+      setTab("compare", { skipCompareAutoLoad: true });
+      openCompareForIndustry(swL1Code, { maxAdd: 5, scrollToScatter: true });
+    },
+    onJumpIndustryScreener: (swL1Name) => {
+      if (!swL1Name) return;
+      setTab("screener");
+      openScreenerForIndustry(swL1Name, { view: "pr", sortBy: "pr_star", sortDir: "asc" });
+    },
+    onJumpPrHitPool: () => {
+      setTab("screener");
+      applyScreenerPreset("pr_double5");
+      runScreener(true);
+    },
+    onSyncCsi300Frame: () => {
+      requestAnimationFrame(syncMacroFrameHeight);
+      setTimeout(syncMacroFrameHeight, 400);
     }
   });
 
