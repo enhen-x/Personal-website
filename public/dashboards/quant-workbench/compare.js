@@ -475,7 +475,8 @@ export function renderIndustryPeersPanel() {
     return;
   }
   if (cmp.peerError) {
-    listEl.innerHTML = `<div class="up" style="font-size:12px;padding:12px 4px;grid-column:1 / -1;">行业成分股加载失败：${esc(cmp.peerError)}</div>`;
+    const errPrefix = isIndustryMode ? "行业成分股加载失败" : "同业推荐加载失败";
+    listEl.innerHTML = `<div class="up" style="font-size:12px;padding:12px 4px;grid-column:1 / -1;">${errPrefix}：${esc(cmp.peerError)}</div>`;
     return;
   }
   if (!items.length) {
