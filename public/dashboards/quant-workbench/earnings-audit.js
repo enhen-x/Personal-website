@@ -4283,6 +4283,44 @@ export function renderEarningsAudit() {
   }
   syncSpanSeg("seg-ea-growth-span", growthSpan);
 
+  const growthStripEl = document.getElementById("ea-growth-strip");
+  if (growthStripEl) {
+    const k = report.kpis || {};
+    const t = report.target || {};
+    const isFin = Boolean(report.isFinancial);
+    const revYoY = Number.isFinite(k.qRevYoY) ? k.qRevYoY : null;
+    const profYoY = isFin
+      ? (Number.isFinite(k.qOpProfYoY) ? k.qOpProfYoY : null)
+      : (Number.isFinite(k.qCoreOpYoY) ? k.qCoreOpYoY : (Number.isFinite(k.qOpProfYoY) ? k.qOpProfYoY : null));
+    const ocfYoY = Number.isFinite(k.qOcfYoY) ? k.qOcfYoY : null;
+    const cashConv = Number.isFinite(t.ttmCashConv) ? t.ttmCashConv : null;
+    const profRevSpread = (profYoY !== null && revYoY !== null) ? (profYoY - revYoY) : null;
+    const ocfProfSpread = (ocfYoY !== null && profYoY !== null) ? (ocfYoY - profYoY) : null;
+    const hasGrowth = [revYoY, profYoY, ocfYoY, cashConv].some(v => v !== null);
+    if (!hasGrowth) {
+      growthStripEl.classList.add("hidden");
+      growthStripEl.innerHTML = "";
+    } else {
+      const fmtSgn = (v, unit = "%") => {
+        if (v === null || !Number.isFinite(v)) return `<span class="flat">--</span>`;
+        const col = v >= 0 ? "var(--emerald)" : "var(--crimson)";
+        return `<span style="color:${col};">${v >= 0 ? "+" : ""}${v.toFixed(1)}${unit}</span>`;
+      };
+      const prCol = profRevSpread === null ? "var(--ink)" : (profRevSpread >= 0 ? "var(--emerald)" : (profRevSpread < -10 ? "var(--crimson)" : "var(--ochre)"));
+      const prTag = profRevSpread === null ? "" : (profRevSpread >= 0 ? "弹性扩张" : (profRevSpread < -10 ? "增收不增利" : "略承压"));
+      const opCol = ocfProfSpread === null ? "var(--ink)" : (ocfProfSpread >= -5 ? "var(--emerald)" : (ocfProfSpread < -25 ? "var(--crimson)" : "var(--ochre)"));
+      const opTag = ocfProfSpread === null ? "" : (ocfProfSpread >= -5 ? "现金印证" : (ocfProfSpread < -25 ? "回款滞后" : "基本匹配"));
+      const convCol = cashConv === null ? "var(--ink-muted)" : (cashConv >= 0.85 ? "var(--emerald)" : (cashConv < 0.5 ? "var(--crimson)" : "var(--ochre)"));
+      growthStripEl.classList.remove("hidden");
+      growthStripEl.innerHTML = `
+        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">当季营收 / ${isFin ? "营业利润" : "主业利润"} YoY (${esc(t.label || "--")})</span><strong class="mono">${fmtSgn(revYoY)} <span class="flat">/</span> ${fmtSgn(profYoY)}</strong></div>
+        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">当季 OCF 同比 / TTM净现比</span><strong class="mono">${fmtSgn(ocfYoY)} <span style="font-size:10.5px;color:${convCol};">${cashConv !== null ? `(${cashConv.toFixed(2)}x)` : ""}</span></strong></div>
+        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">利润−营收剪刀差 (经营杠杆)</span><strong class="mono" style="color:${prCol};">${profRevSpread !== null ? `${profRevSpread >= 0 ? "+" : ""}${profRevSpread.toFixed(1)}pp` : "--"} ${prTag ? `<span style="font-size:10.5px;font-weight:600;">${esc(prTag)}</span>` : ""}</strong></div>
+        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">现金流−利润剪刀差 (盈利兑现)</span><strong class="mono" style="color:${opCol};">${ocfProfSpread !== null ? `${ocfProfSpread >= 0 ? "+" : ""}${ocfProfSpread.toFixed(1)}pp` : "--"} ${opTag ? `<span style="font-size:10.5px;font-weight:600;">${esc(opTag)}</span>` : ""}</strong></div>
+      `;
+    }
+  }
+
   const allSevenSpans = [effSpan, wcSpan, meSpan, dupontSpan, debtSpan, shSpan, growthSpan];
   const unifiedSpan = allSevenSpans.every(v => v === allSevenSpans[0]) ? allSevenSpans[0] : "";
   syncSpanSeg("seg-ea-all-span", unifiedSpan);
