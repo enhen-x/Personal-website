@@ -143,18 +143,28 @@
 | `cum_div_all` | `double` | 全史（2005 至今）累计现金分红 + 注销式回购金额（元） |
 | `cum_eq_fin_all` | `double` | 全史（2005 至今）累计股权融资估算金额（元） |
 
-### 3.5 `GET /api/market/valuation-overview` *(P6-1 新增，已上线)*
+### 3.5 `GET /api/market/valuation-overview` *(P6-1 新增，v2 抗泡沫加权已上线)*
 数据源：`/root/quant_data/data/parquet/market_valuation_overview.json.gz`（随 `build_screener_snapshot` 每日自动重建，内存中按 `mtime_ns` 缓存 `gzip` 原字节直出，支持 `Content-Encoding: gzip`）。
+
+`schema_ver: 2` 新增 `since2016` 窗口（2016-01-01 起现代体制）与 `horizons_adaptive` 抗泡沫加权分位（5 年时间半衰期 + `2007-01..2008-06` / `2014-11..2015-12` 超级泡沫期降权 90% + 上尾 `> med + 2.5 × 1.4826 × MAD` 极端周降权 80%），同时完整保留 `horizons` 原始等权口径。
 
 **响应结构**：
 ```json
 {
-  "schema_ver": 1,
+  "schema_ver": 2,
   "source": "backend",
-  "as_of_date": "2026-12-24",
+  "as_of_date": "2026-12-25",
   "hist_start_date": "2005-01-07",
-  "hist_weeks": 1120,
-  "available_windows": ["3y", "5y", "10y", "all"],
+  "hist_weeks": 1124,
+  "available_windows": ["3y", "5y", "since2016", "10y", "all"],
+  "adaptive_meta": {
+    "regime_cut": "2016-01-01",
+    "half_life_years": 5,
+    "bubble_periods": [["2007-01-01", "2008-06-30"], ["2014-11-01", "2015-12-31"]],
+    "bubble_weight": 0.1,
+    "upper_tail_sigma": 2.5,
+    "upper_tail_weight": 0.2
+  },
   "breadth": {
     "total_valid": 5300,
     "broken_net_count": 480,
@@ -181,8 +191,12 @@
       "horizons": {
         "3y": { "pe_pct": 52.1, "pb_pct": 44.3, "temp": 48.2 },
         "5y": { "pe_pct": 45.0, "pb_pct": 38.0, "temp": 41.5 },
+        "since2016": { "pe_pct": 42.1, "pb_pct": 34.0, "temp": 38.1 },
         "10y": { "pe_pct": 41.2, "pb_pct": 33.8, "temp": 37.5 },
         "all": { "pe_pct": 39.5, "pb_pct": 30.1, "temp": 34.8 }
+      },
+      "horizons_adaptive": {
+        "3y": {}, "5y": {}, "since2016": {}, "10y": {}, "all": {}
       }
     }
   ],
@@ -206,7 +220,8 @@
       "pr_hit_count": 2,
       "pr_d5_count": 6,
       "pr_build_count": 12,
-      "horizons": { "3y": {}, "5y": {}, "10y": {}, "all": {} }
+      "horizons": { "3y": {}, "5y": {}, "since2016": {}, "10y": {}, "all": {} },
+      "horizons_adaptive": { "3y": {}, "5y": {}, "since2016": {}, "10y": {}, "all": {} }
     }
   ],
   "history": {

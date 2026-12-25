@@ -430,12 +430,13 @@ export function buildOverviewAudits(health, ov, todayIso, extra = {}) {
       rule: "2005 至今周频 PIT 大盘宽基与 31 申万一级 3Y/5Y/10Y/ALL 估值总览"
     });
   } else if (Array.isArray(mv.industries) && mv.industries.length >= 30 && Array.isArray(mv.available_windows) && mv.available_windows.length >= 4) {
+    const hasAdp = Boolean(mv.broad?.[0]?.horizons_adaptive && mv.available_windows.includes("since2016"));
     audits.push({
       name: "17. 大盘与31行业估值总览 (/api/market/valuation-overview)",
       level: "pass",
-      badge: "已就绪",
-      obs: `${mv.hist_start_date || "--"} 起 ${fmtInt(mv.hist_weeks)} 周 · ${mv.industries.length} 行业 · 窗口 ${mv.available_windows.join("/")} · 截至 ${mv.as_of_date || "--"}`,
-      rule: "要求返回 30+ 申万一级行业、4 个历史窗口 (3y/5y/10y/all) 与全史周频曲线"
+      badge: hasAdp ? "已就绪(v2)" : "已就绪",
+      obs: `${mv.hist_start_date || "--"} 起 ${fmtInt(mv.hist_weeks)} 周 · ${mv.industries.length} 行业 · 窗口 ${mv.available_windows.join("/")} · ${hasAdp ? "含抗泡沫加权" : "原始等权"} · 截至 ${mv.as_of_date || "--"}`,
+      rule: "要求返回 30+ 申万一级行业、4+ 历史窗口 (3y/5y/since2016/10y/all) 与抗泡沫加权分位"
     });
   } else if (mv._status === 400 || mv._status === 404) {
     audits.push({

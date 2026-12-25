@@ -120,13 +120,20 @@ function renderCsi300CompactPanel(winKey) {
     ribbon.textContent = `最新 ${sum.latestDate} · 全收益点位 ${isFin(sum.h300) ? fmtNum(sum.h300, 1) : "--"} · PE_TTM ${isFin(sum.pe) ? `${sum.pe.toFixed(1)}x` : "--"} · 股债ERP ${isFin(sum.erp) ? `${sum.erp.toFixed(2)}%` : "--"}`;
   }
 
-  const lenMap = { "3y": 756, "5y": 1260, "10y": 2520, "all": raw.dates.length };
+  const idx2016 = raw.dates.findIndex(d => String(d) >= "2016-01-01");
+  const lenMap = {
+    "3y": 756,
+    "5y": 1260,
+    "since2016": idx2016 >= 0 ? (raw.dates.length - idx2016) : 2520,
+    "10y": 2520,
+    "all": raw.dates.length
+  };
   const take = Math.min(raw.dates.length, lenMap[winKey] || 1260);
   const startIdx = Math.max(0, raw.dates.length - take);
   const dates = raw.dates.slice(startIdx);
   const h300 = (raw.h300 || []).slice(startIdx);
   const pctKey = winKey === "3y" ? "pct_ew_3y" : (winKey === "5y" ? "pct_ew_5y" : "pct_ew_exp");
-  const pctLbl = winKey === "3y" ? "3Y滚动分位" : (winKey === "5y" ? "5Y滚动分位" : "全史扩张分位");
+  const pctLbl = winKey === "3y" ? "3Y滚动分位" : (winKey === "5y" ? "5Y滚动分位" : (winKey === "since2016" ? "2016起扩张分位" : "全史扩张分位"));
   const pctArr = (raw[pctKey] || []).slice(startIdx);
 
   // Left SVG: Total Return curve
@@ -457,16 +464,59 @@ export function buildOverviewFromSnapshot(universe) {
   };
 }
 
+function getItemHorizon(item, winKey, mode = STATE.macro.calcMode) {
+  if (mode === "adaptive" && item?.horizons_adaptive?.[winKey]) {
+    return item.horizons_adaptive[winKey];
+  }
+  return item?.horizons?.[winKey] || {};
+}
+
+function getAbsValGuard(ind, temp) {
+  if (!isFin(temp)) return null;
+  const t = Number(temp);
+  const pe = isFin(ind?.pe_med) ? Number(ind.pe_med) : null;
+  const pb = isFin(ind?.pb_med) ? Number(ind.pb_med) : null;
+  const pr = isFin(ind?.pr_star_med) ? Number(ind.pr_star_med) : null;
+  const div = isFin(ind?.div_med) ? Number(ind.div_med) : null;
+  if (t < 35) {
+    if ((pr !== null && pr >= 2.8 && pe !== null && pe >= 35) || (pe !== null && pe >= 45 && pb !== null && pb >= 2.5)) {
+      return {
+        cls: "guard-rich",
+        label: "绝对偏贵",
+        tip: "历史泡沫拉低了相对分位，但当前绝对PE/PR*仍偏高，谨防伪低估"
+      };
+    }
+  }
+  if (t >= 65) {
+    if ((pb !== null && pb <= 1.0 && pe !== null && pe <= 15) || (pr !== null && pr <= 1.0 && div !== null && div >= 3.0)) {
+      return {
+        cls: "guard-cheap",
+        label: "绝对低估",
+        tip: "低基数修复推高了相对分位，但绝对PB/PE/PR*仍处价值区"
+      };
+    }
+  }
+  return null;
+}
+
 function getActiveWindow(data) {
   const avail = Array.isArray(data?.available_windows) && data.available_windows.length
     ? data.available_windows
     : ["5y"];
   if (avail.includes(STATE.macro.window)) return STATE.macro.window;
-  STATE.macro.window = avail.includes("5y") ? "5y" : avail[0];
+  STATE.macro.window = avail.includes("since2016") ? "since2016" : (avail.includes("5y") ? "5y" : avail[0]);
   return STATE.macro.window;
 }
 
-function sortAndFilterIndustries(industries, winKey) {
+function getActiveCalcMode(data) {
+  const hasAdaptive = Boolean(
+    data?.broad?.[0]?.horizons_adaptive || data?.industries?.[0]?.horizons_adaptive
+  );
+  if (!hasAdaptive) return "raw";
+  return STATE.macro.calcMode === "raw" ? "raw" : "adaptive";
+}
+
+function sortAndFilterIndustries(industries, winKey, calcMode) {
   const scope = STATE.macro.sectorScope || "all";
   const list = scope === "all"
     ? [...industries]
@@ -474,8 +524,8 @@ function sortAndFilterIndustries(industries, winKey) {
 
   const sortMode = STATE.macro.indSort || "temp_asc";
   list.sort((a, b) => {
-    const ha = a.horizons?.[winKey] || {};
-    const hb = b.horizons?.[winKey] || {};
+    const ha = getItemHorizon(a, winKey, calcMode);
+    const hb = getItemHorizon(b, winKey, calcMode);
     if (sortMode === "temp_asc") {
       const va = isFin(ha.temp) ? Number(ha.temp) : 999;
       const vb = isFin(hb.temp) ? Number(hb.temp) : 999;
@@ -515,7 +565,7 @@ function sortAndFilterIndustries(industries, winKey) {
   return list;
 }
 
-function renderMacroHistorySvg(history) {
+function renderMacroHistorySvg(history, winKey, calcMode) {
   const box = document.getElementById("macro-hist-box");
   const svg = document.getElementById("macro-hist-svg");
   if (!box || !svg) return;
@@ -528,7 +578,7 @@ function renderMacroHistorySvg(history) {
   }
   box.classList.remove("hidden");
 
-  const W = 1040, H = 190, PL = 46, PR = 46, PT = 16, PB = 26;
+  const W = 1040, H = 190, PL = 46, PR = 46, PT = 18, PB = 26;
   const pw = W - PL - PR;
   const ph = H - PT - PB;
   const n = dates.length;
@@ -543,6 +593,42 @@ function renderMacroHistorySvg(history) {
   const xOf = (i) => PL + (i / Math.max(1, n - 1)) * pw;
   const yPe = (v) => PT + (1 - (v - peMin) / Math.max(1e-6, peMax - peMin)) * ph;
   const yBr = (v) => PT + (1 - (v - brMin) / Math.max(1e-6, brMax - brMin)) * ph;
+
+  const idxFirstGe = (target) => dates.findIndex(d => String(d) >= target);
+  const idxLastLe = (target) => {
+    for (let i = dates.length - 1; i >= 0; i--) {
+      if (String(dates[i]) <= target) return i;
+    }
+    return -1;
+  };
+
+  let overlays = "";
+  const idx2016 = idxFirstGe("2016-01-01");
+  if (winKey === "since2016" && idx2016 > 0) {
+    const x16 = xOf(idx2016);
+    overlays += `<rect x="${PL}" y="${PT}" width="${Math.max(0, x16 - PL).toFixed(1)}" height="${ph}" fill="rgba(107,114,128,0.08)" />`;
+  }
+  const bubbleBands = [
+    ["2007-01-01", "2008-06-30", "07-08泡沫"],
+    ["2014-11-01", "2015-12-31", "15杠杆牛"]
+  ];
+  const bubbleFill = calcMode === "adaptive" ? "rgba(220,38,38,0.08)" : "rgba(220,38,38,0.045)";
+  for (const [lo, hi, lbl] of bubbleBands) {
+    const i0 = idxFirstGe(lo);
+    const i1 = idxLastLe(hi);
+    if (i0 >= 0 && i1 >= i0) {
+      const x0 = xOf(i0);
+      const x1 = xOf(i1);
+      const w = Math.max(6, x1 - x0);
+      overlays += `<rect x="${x0.toFixed(1)}" y="${PT}" width="${w.toFixed(1)}" height="${ph}" fill="${bubbleFill}" />`;
+      overlays += `<text x="${(x0 + w / 2).toFixed(1)}" y="${PT - 5}" text-anchor="middle" font-size="9" fill="#B91C1C">${esc(lbl)}</text>`;
+    }
+  }
+  if (idx2016 > 0) {
+    const x16 = xOf(idx2016);
+    overlays += `<line x1="${x16.toFixed(1)}" y1="${PT}" x2="${x16.toFixed(1)}" y2="${(PT + ph).toFixed(1)}" stroke="#4B5563" stroke-width="1" stroke-dasharray="4,3" />`;
+    overlays += `<text x="${(x16 + 4).toFixed(1)}" y="${PT - 5}" text-anchor="start" font-size="9" fill="#374151">2016起 现代体制</text>`;
+  }
 
   const buildPath = (arr, yFn) => {
     let d = "";
@@ -572,6 +658,7 @@ function renderMacroHistorySvg(history) {
 
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.innerHTML = `
+    ${overlays}
     ${gridLines}
     <path d="${buildPath(broken, yBr)}" fill="none" stroke="#0F766E" stroke-width="1.6" stroke-dasharray="4,3" />
     <path d="${buildPath(pe, yPe)}" fill="none" stroke="#3730A3" stroke-width="2" />
@@ -584,16 +671,19 @@ export function renderMacroValuationOverview() {
   if (!data) return;
 
   const winKey = getActiveWindow(data);
+  const hasAdaptive = Boolean(data?.broad?.[0]?.horizons_adaptive || data?.industries?.[0]?.horizons_adaptive);
+  const calcMode = getActiveCalcMode(data);
   const isBackend = data.source === "backend";
   const avail = new Set(data.available_windows || ["5y"]);
 
   const srcPill = document.getElementById("macro-source-pill");
   if (srcPill) {
     srcPill.className = `status-pill ${isBackend ? "pill-pass" : "pill-mid"}`;
-    const winLabels = { "3y": "3Y", "5y": "5Y", "10y": "10Y", "all": "全史" };
+    const winLabels = { "3y": "3Y", "5y": "5Y", "since2016": "2016起", "10y": "10Y", "all": "全史" };
     const availTxt = (data.available_windows || ["5y"]).map(w => winLabels[w] || w).join("/");
+    const modeTxt = calcMode === "adaptive" ? " · 抗泡沫加权" : " · 原始等权";
     srcPill.textContent = isBackend
-      ? `后端全史周频 (${data.hist_start_date || "--"} 起 · ${data.hist_weeks || 0} 周)`
+      ? `后端全史周频 (${data.hist_start_date || "--"} 起 · ${data.hist_weeks || 0} 周${modeTxt})`
       : (avail.size >= 4
         ? `全A快照聚合 (${data.as_of_date || "--"} · ${availTxt})`
         : `实时全A快照聚合 (${data.as_of_date || "--"} · ${availTxt}口径)`);
@@ -604,7 +694,23 @@ export function renderMacroValuationOverview() {
     const enabled = avail.has(w);
     b.disabled = !enabled;
     b.classList.toggle("active", w === winKey);
-    b.title = enabled ? "" : "部署后端更新并重建快照后自动解锁 3年/10年/全史 分位";
+    if (!enabled) {
+      b.title = "部署后端更新并重建快照后自动解锁";
+    } else if (w === "since2016") {
+      b.title = "2016年注册制/外资化后现代体制，彻底剥离07-08与15超级牛市";
+    } else {
+      b.title = "";
+    }
+  });
+
+  document.querySelectorAll("#seg-macro-calc-mode button").forEach(b => {
+    const m = b.dataset.val;
+    const enabled = m === "raw" || hasAdaptive;
+    b.disabled = !enabled;
+    b.classList.toggle("active", m === calcMode);
+    if (m === "adaptive" && !hasAdaptive) {
+      b.title = "后端快照升级至 schema_ver 2 后自动解锁抗泡沫加权";
+    }
   });
 
   document.querySelectorAll("#seg-macro-ind-view button").forEach(b => {
@@ -613,23 +719,23 @@ export function renderMacroValuationOverview() {
 
   const broad = data.broad || [];
   const allAMed = broad.find(x => x.code === "ALL_A_MED") || broad[0] || {};
-  const allAH = allAMed.horizons?.[winKey] || {};
+  const allAH = getItemHorizon(allAMed, winKey, calcMode);
   const br = data.breadth || {};
   const inds = data.industries || [];
 
   let coldCnt = 0, midCnt = 0, hotCnt = 0;
   for (const ind of inds) {
-    const t = ind.horizons?.[winKey]?.temp;
+    const t = getItemHorizon(ind, winKey, calcMode)?.temp;
     if (!isFin(t)) continue;
     if (Number(t) < 35) coldCnt++;
     else if (Number(t) <= 65) midCnt++;
     else hotCnt++;
   }
   const coldest3 = [...inds]
-    .filter(x => isFin(x.horizons?.[winKey]?.temp))
-    .sort((a, b) => Number(a.horizons[winKey].temp) - Number(b.horizons[winKey].temp))
+    .filter(x => isFin(getItemHorizon(x, winKey, calcMode)?.temp))
+    .sort((a, b) => Number(getItemHorizon(a, winKey, calcMode).temp) - Number(getItemHorizon(b, winKey, calcMode).temp))
     .slice(0, 3)
-    .map(x => `${x.name}(${x.horizons[winKey].temp.toFixed(0)}°)`)
+    .map(x => `${x.name}(${getItemHorizon(x, winKey, calcMode).temp.toFixed(0)}°)`)
     .join(" · ");
 
   // 5 KPI Cards
@@ -699,19 +805,23 @@ export function renderMacroValuationOverview() {
   const bTbody = document.getElementById("macro-broad-tbody");
   if (bTbody) {
     bTbody.innerHTML = broad.map(b => {
-      const h = b.horizons?.[winKey] || {};
+      const h = getItemHorizon(b, winKey, calcMode);
+      const rawH = b.horizons?.[winKey] || {};
       const isTop300 = b.code === "TOP300_CAP";
       const displayName = isTop300 && csiSum ? "沪深300（大盘核心）" : b.name;
       const displayDesc = isTop300 && csiSum
         ? `官方PE/股息/ERP（10Y国债 ${isFin(csiSum.cn10y) ? `${csiSum.cn10y.toFixed(2)}%` : "--"} · ERP ${isFin(csiSum.erp) ? `${csiSum.erp.toFixed(2)}%` : "--"}）+ 前300 PB/PR*`
         : (b.desc || "");
       const dispPe = isTop300 && csiSum && isFin(csiSum.pe) ? csiSum.pe : b.pe;
-      const dispPePct = isTop300 && csiSum
-        ? (winKey === "3y" ? csiSum.pct3y : (winKey === "5y" ? csiSum.pct5y : (winKey === "all" ? csiSum.pctExp : h.pe_pct)))
+      const dispPePct = isTop300 && csiSum && calcMode !== "adaptive" && winKey !== "since2016" && winKey !== "10y"
+        ? (winKey === "3y" ? csiSum.pct3y : (winKey === "5y" ? csiSum.pct5y : csiSum.pctExp))
         : h.pe_pct;
       const dispDiv = isTop300 && csiSum && isFin(csiSum.dy) ? csiSum.dy : b.div_yield;
       const dispTemp = isTop300 && csiSum ? calcTemp(dispPePct, h.pb_pct, false) : h.temp;
       const ti = tempTier(dispTemp);
+      const rawDiffHtml = (calcMode === "adaptive" && isFin(dispTemp) && isFin(rawH.temp) && Math.abs(dispTemp - rawH.temp) >= 5)
+        ? ` <span class="macro-raw-diff" title="原始等权分位温度 ${rawH.temp.toFixed(0)}°，抗泡沫加权校准后为 ${dispTemp.toFixed(0)}°">原${rawH.temp.toFixed(0)}°</span>`
+        : "";
       const inlineAction = isTop300
         ? ` <button type="button" id="btn-broad-csi-toggle" class="btn-mini macro-inline-btn">${STATE.macro.csi300Mode === "full" ? "收起回测 ↑" : "完整回测 ↓"}</button>`
         : "";
@@ -727,7 +837,7 @@ export function renderMacroValuationOverview() {
           <td>
             <div class="macro-inline-temp">
               <div class="macro-pct-bar"><span style="width:${clamp(dispTemp || 0, 0, 100)}%;background:${ti.color};"></span></div>
-              <span class="mono" style="min-width:38px;text-align:right;font-weight:700;color:${ti.color};">${isFin(dispTemp) ? `${Number(dispTemp).toFixed(0)}°` : "--"}</span>
+              <span class="mono" style="min-width:38px;text-align:right;font-weight:700;color:${ti.color};">${isFin(dispTemp) ? `${Number(dispTemp).toFixed(0)}°` : "--"}</span>${rawDiffHtml}
             </div>
           </td>
           <td class="center"><span class="status-pill ${ti.pillCls}">${esc(ti.label)}</span></td>
@@ -745,12 +855,12 @@ export function renderMacroValuationOverview() {
   }
 
   // Optional weekly macro history chart + integrated CSI 300 compact sub-module
-  renderMacroHistorySvg(data.history);
+  renderMacroHistorySvg(data.history, winKey, calcMode);
   renderCsi300CompactPanel(winKey);
   setCsi300Mode(STATE.macro.csi300Mode);
 
   // 31 SW-L1 industries heatmap / table
-  const viewList = sortAndFilterIndustries(inds, winKey);
+  const viewList = sortAndFilterIndustries(inds, winKey, calcMode);
   const heatEl = document.getElementById("macro-ind-heatmap");
   const tblWrap = document.getElementById("macro-ind-table-wrap");
   const tblBody = document.getElementById("macro-ind-tbody");
@@ -761,14 +871,22 @@ export function renderMacroValuationOverview() {
 
   if (heatEl && showHeat) {
     heatEl.innerHTML = viewList.map(ind => {
-      const h = ind.horizons?.[winKey] || {};
+      const h = getItemHorizon(ind, winKey, calcMode);
+      const rawH = ind.horizons?.[winKey] || {};
       const ti = tempTier(h.temp);
+      const guard = getAbsValGuard(ind, h.temp);
+      const rawDiffHtml = (calcMode === "adaptive" && isFin(h.temp) && isFin(rawH.temp) && Math.abs(h.temp - rawH.temp) >= 5)
+        ? `<span class="macro-raw-diff" title="原始等权分位温度 ${rawH.temp.toFixed(0)}°，抗泡沫加权校准后为 ${h.temp.toFixed(0)}°">原${rawH.temp.toFixed(0)}°</span>`
+        : "";
+      const guardHtml = guard
+        ? `<span class="macro-guard-badge ${guard.cls}" title="${esc(guard.tip)}">${esc(guard.label)}</span>`
+        : "";
       return `
         <div class="macro-ind-card ${ti.cls}" data-code="${esc(ind.code)}" data-name="${esc(ind.name)}">
           <div class="macro-ind-head">
             <div>
-              <div class="macro-ind-name">${esc(ind.name)}</div>
-              <div class="macro-ind-meta">${esc(ind.sector_group)} · ${ind.count}只${ind.is_pb_heavy ? " · PB锚" : ""}</div>
+              <div class="macro-ind-name">${esc(ind.name)}${guardHtml}</div>
+              <div class="macro-ind-meta">${esc(ind.sector_group)} · ${ind.count}只${ind.is_pb_heavy ? " · PB锚" : ""}${rawDiffHtml ? " " + rawDiffHtml : ""}</div>
             </div>
             <span class="macro-temp-pill ${ti.pillCls}">${isFin(h.temp) ? `${Number(h.temp).toFixed(0)}°` : "--"}</span>
           </div>
@@ -813,11 +931,19 @@ export function renderMacroValuationOverview() {
 
   if (tblBody && !showHeat) {
     tblBody.innerHTML = viewList.map(ind => {
-      const h = ind.horizons?.[winKey] || {};
+      const h = getItemHorizon(ind, winKey, calcMode);
+      const rawH = ind.horizons?.[winKey] || {};
       const ti = tempTier(h.temp);
+      const guard = getAbsValGuard(ind, h.temp);
+      const rawDiffHtml = (calcMode === "adaptive" && isFin(h.temp) && isFin(rawH.temp) && Math.abs(h.temp - rawH.temp) >= 5)
+        ? ` <span class="macro-raw-diff" title="原始等权分位温度 ${rawH.temp.toFixed(0)}°，抗泡沫加权校准后为 ${h.temp.toFixed(0)}°">原${rawH.temp.toFixed(0)}°</span>`
+        : "";
+      const guardHtml = guard
+        ? `<span class="macro-guard-badge ${guard.cls}" title="${esc(guard.tip)}">${esc(guard.label)}</span>`
+        : "";
       return `
         <tr>
-          <td class="left"><strong>${esc(ind.name)}</strong></td>
+          <td class="left"><strong>${esc(ind.name)}</strong>${guardHtml}</td>
           <td class="left"><span class="mini-pill">${esc(ind.sector_group)}</span></td>
           <td>${ind.count}</td>
           <td>${fmtMoneyShort(ind.total_mcap)}</td>
@@ -830,7 +956,7 @@ export function renderMacroValuationOverview() {
           <td>${isFin(ind.pr_star_med) ? Number(ind.pr_star_med).toFixed(2) : "--"}</td>
           <td>${isFin(ind.broken_net_pct) ? `${Number(ind.broken_net_pct).toFixed(1)}%` : "--"}</td>
           <td>${ind.pr_hit_count ?? 0} / ${ind.pr_build_count ?? 0}</td>
-          <td class="center"><span class="macro-temp-pill ${ti.pillCls}">${isFin(h.temp) ? `${Number(h.temp).toFixed(0)}° ${ti.label}` : "--"}</span></td>
+          <td class="center"><span class="macro-temp-pill ${ti.pillCls}">${isFin(h.temp) ? `${Number(h.temp).toFixed(0)}° ${ti.label}` : "--"}</span>${rawDiffHtml}</td>
           <td class="center">
             <div class="scr-act-group">
               <button type="button" class="btn-mini btn-macro-cmp" data-code="${esc(ind.code)}">同业</button>
@@ -854,22 +980,25 @@ export function exportMacroIndustriesCsv() {
   const data = STATE.macro.data;
   if (!data?.industries?.length) return;
   const winKey = getActiveWindow(data);
+  const calcMode = getActiveCalcMode(data);
   const headers = [
     "code", "name", "sector_group", "count", "total_mcap",
     "pe_med", "pe_agg", "pe_pct", "pb_med", "pb_agg", "pb_pct",
-    "temp", "div_med", "roe_med", "pr_star_med", "broken_net_pct",
-    "pr_hit_count", "pr_build_count", "window", "source"
+    "temp", "temp_raw", "temp_adaptive", "div_med", "roe_med", "pr_star_med", "broken_net_pct",
+    "pr_hit_count", "pr_build_count", "window", "calc_mode", "source"
   ];
   const rows = data.industries.map(ind => {
-    const h = ind.horizons?.[winKey] || {};
+    const h = getItemHorizon(ind, winKey, calcMode);
+    const hRaw = ind.horizons?.[winKey] || {};
+    const hAdp = ind.horizons_adaptive?.[winKey] || {};
     return [
       ind.code, ind.name, ind.sector_group, ind.count, ind.total_mcap,
       ind.pe_med, ind.pe_agg, h.pe_pct, ind.pb_med, ind.pb_agg, h.pb_pct,
-      h.temp, ind.div_med, ind.roe_med, ind.pr_star_med, ind.broken_net_pct,
-      ind.pr_hit_count, ind.pr_build_count, winKey, data.source
+      h.temp, hRaw.temp, hAdp.temp, ind.div_med, ind.roe_med, ind.pr_star_med, ind.broken_net_pct,
+      ind.pr_hit_count, ind.pr_build_count, winKey, calcMode, data.source
     ];
   });
-  downloadCsv(`macro_industry_valuation_${data.as_of_date || "latest"}_${winKey}.csv`, headers, rows);
+  downloadCsv(`macro_industry_valuation_${data.as_of_date || "latest"}_${winKey}_${calcMode}.csv`, headers, rows);
 }
 
 export async function loadMacroValuationOverview(forceFresh = false) {
@@ -929,8 +1058,15 @@ export function bindMacroEvents() {
   document.querySelectorAll("#seg-macro-window button").forEach(btn => {
     btn.addEventListener("click", () => {
       if (btn.disabled) return;
-      const w = btn.dataset.val || "5y";
+      const w = btn.dataset.val || "since2016";
       STATE.macro.window = w;
+      renderMacroValuationOverview();
+    });
+  });
+  document.querySelectorAll("#seg-macro-calc-mode button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      STATE.macro.calcMode = btn.dataset.val === "raw" ? "raw" : "adaptive";
       renderMacroValuationOverview();
     });
   });

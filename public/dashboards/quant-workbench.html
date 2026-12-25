@@ -12,7 +12,7 @@
     u.searchParams.set('endpoint', ep);
     var merged = Object.assign({}, params || {});
     if (ep === '/api/screener' || ep === '/api/market/valuation-overview' || ep === '/api/stocks' || ep === '/api/stocks/bundles' || ep === '/api/portfolio/series' || ep === '/api/industries/indices' || ep === '/api/industries/catalog' || ep === '/api/industries/members' || /\/(financials|peers|shares|bundle)$/.test(ep)) {
-      merged.v = '8';
+      merged.v = '9';
     }
     Object.keys(merged).sort().forEach(function (k) {
       var v = merged[k];
@@ -133,9 +133,14 @@
           <span id="macro-source-pill" class="status-pill pill-mid">等待加载</span>
           <div class="seg" id="seg-macro-window">
             <button type="button" data-val="3y">3年</button>
-            <button type="button" data-val="5y" class="active">5年</button>
+            <button type="button" data-val="5y">5年</button>
+            <button type="button" data-val="since2016" class="active" title="2016年注册制/外资化后现代体制，彻底剥离07-08与15超级牛市">2016起</button>
             <button type="button" data-val="10y">10年</button>
             <button type="button" data-val="all">全史</button>
+          </div>
+          <div class="seg" id="seg-macro-calc-mode" title="抗泡沫加权：时间半衰期5年 + 07-08/15超级泡沫期降权90% + 上尾极端周(>2.5σ)降权80%">
+            <button type="button" data-val="adaptive" class="active">抗泡沫</button>
+            <button type="button" data-val="raw">原始等权</button>
           </div>
           <button id="btn-macro-refresh" class="btn btn-sm" type="button">刷新</button>
         </div>
@@ -268,7 +273,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">二、31 个申万一级行业估值分位与温度地图</h2>
-          <span class="mod-desc">金融/周期/地产采用 75% PB分位 + 25% PE分位加权；点击「同业」或「筛选」一键联动跳转</span>
+          <span class="mod-desc">默认采用「2016起 · 抗泡沫加权」淡化08/15超级泡沫与局部尖峰；金融/周期/地产采用 75% PB分位 + 25% PE分位加权；点击「同业」或「筛选」一键联动跳转</span>
         </div>
         <div class="inline-group">
           <select id="seg-macro-sector" class="select" style="width:118px;height:28px;font-size:12px;">
@@ -307,6 +312,8 @@
         <span class="macro-leg-sep">|</span>
         <span><i style="background:#3730A3"></i>PE分位</span>
         <span><i style="background:#0F766E"></i>PB分位</span>
+        <span class="macro-leg-sep">|</span>
+        <span><span class="macro-guard-badge guard-rich">绝对偏贵</span>/<span class="macro-guard-badge guard-cheap">绝对低估</span> 绝对估值护栏</span>
       </div>
 
       <div id="macro-ind-heatmap" class="macro-heatmap-grid">

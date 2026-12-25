@@ -4052,6 +4052,36 @@ html, body {
   border-radius: 999px;
   white-space: nowrap;
 }
+.macro-raw-diff {
+  display: inline-block;
+  margin-left: 3px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.macro-guard-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.macro-guard-badge.guard-rich {
+  background: rgba(185, 28, 28, 0.11);
+  color: #991B1B;
+  border: 1px solid rgba(185, 28, 28, 0.25);
+}
+.macro-guard-badge.guard-cheap {
+  background: rgba(15, 118, 110, 0.11);
+  color: #0F766E;
+  border: 1px solid rgba(15, 118, 110, 0.28);
+}
 .macro-dual-bars {
   display: flex;
   flex-direction: column;
