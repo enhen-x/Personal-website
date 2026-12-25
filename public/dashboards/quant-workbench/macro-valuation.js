@@ -909,6 +909,7 @@ export function renderMacroValuationOverview() {
             <div><span class="macro-tile-temp">${tempTxt}</span>${rawTag}</div>
             <div class="macro-tile-kv">PE ${peTxt}<br/>PB ${pbTxt}</div>
           </div>
+          <div class="macro-tile-bar"><span style="width:${clamp(h.temp || 0, 0, 100)}%;"></span></div>
           <div class="macro-tile-foot">
             <span class="mono">${esc(footLeft)}</span>
             <span class="macro-tile-acts">

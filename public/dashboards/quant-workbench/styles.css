@@ -3990,56 +3990,48 @@ html, body {
 }
 .macro-heatmap-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
+  gap: 8px;
 }
 .macro-ind-card {
-  border-radius: 7px;
+  border-radius: var(--radius);
   padding: 8px 10px;
   border: 1px solid var(--border);
-  background: #F3F4F6;
-  color: #1F2937;
+  border-left: 3.5px solid #D1D5DB;
+  background: var(--surface);
+  color: var(--ink);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 5px;
   cursor: pointer;
-  transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
 }
 .macro-ind-card:hover {
+  border-top-color: var(--border-strong);
+  border-right-color: var(--border-strong);
+  border-bottom-color: var(--border-strong);
   transform: translateY(-1px);
-  box-shadow: 0 3px 10px rgba(17, 24, 39, 0.10);
+  box-shadow: 0 2px 8px rgba(17, 24, 39, 0.06);
 }
-.macro-ind-card.temp-freeze {
-  background: #0F766E;
-  border-color: #0F766E;
-  color: #FFFFFF;
-}
-.macro-ind-card.temp-cool {
-  background: #D1FAE5;
-  border-color: #6EE7B7;
-  color: #064E3B;
-}
-.macro-ind-card.temp-mid {
-  background: #F3F4F6;
-  border-color: #D1D5DB;
-  color: #1F2937;
-}
-.macro-ind-card.temp-warm {
-  background: #FEE2E2;
-  border-color: #FCA5A5;
-  color: #7F1D1D;
-}
-.macro-ind-card.temp-hot {
-  background: #B91C1C;
-  border-color: #B91C1C;
-  color: #FFFFFF;
-}
-.macro-ind-card.temp-na {
-  background: #F9FAFB;
-  border-color: #E5E7EB;
-  color: #6B7280;
-}
+.macro-ind-card.temp-freeze { border-left-color: #0F766E; }
+.macro-ind-card.temp-freeze .macro-tile-temp { color: #0F766E; }
+.macro-ind-card.temp-freeze .macro-tile-bar > span { background: #0F766E; }
+.macro-ind-card.temp-cool { border-left-color: #14B8A6; }
+.macro-ind-card.temp-cool .macro-tile-temp { color: #0D9488; }
+.macro-ind-card.temp-cool .macro-tile-bar > span { background: #14B8A6; }
+.macro-ind-card.temp-mid { border-left-color: #D1D5DB; }
+.macro-ind-card.temp-mid .macro-tile-temp { color: #4B5563; }
+.macro-ind-card.temp-mid .macro-tile-bar > span { background: #9CA3AF; }
+.macro-ind-card.temp-warm { border-left-color: #F87171; }
+.macro-ind-card.temp-warm .macro-tile-temp { color: #DC2626; }
+.macro-ind-card.temp-warm .macro-tile-bar > span { background: #EF4444; }
+.macro-ind-card.temp-hot { border-left-color: #B91C1C; }
+.macro-ind-card.temp-hot .macro-tile-temp { color: #991B1B; }
+.macro-ind-card.temp-hot .macro-tile-bar > span { background: #B91C1C; }
+.macro-ind-card.temp-na { border-left-color: #E5E7EB; }
+.macro-ind-card.temp-na .macro-tile-temp { color: var(--ink-faint); }
+.macro-ind-card.temp-na .macro-tile-bar > span { background: #E5E7EB; }
 .macro-tile-top {
   display: flex;
   align-items: center;
@@ -4049,7 +4041,7 @@ html, body {
 .macro-ind-name {
   font-size: 12.5px;
   font-weight: 700;
-  color: inherit;
+  color: var(--ink);
   line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
@@ -4063,17 +4055,16 @@ html, body {
 }
 .macro-tile-temp {
   font-family: var(--font-mono);
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
-  color: inherit;
 }
 .macro-tile-raw {
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 500;
-  opacity: 0.72;
+  color: var(--ink-faint);
   margin-left: 3px;
 }
 .macro-tile-kv {
@@ -4081,8 +4072,19 @@ html, body {
   font-size: 10px;
   line-height: 1.3;
   text-align: right;
-  opacity: 0.85;
+  color: var(--ink-muted);
   white-space: nowrap;
+}
+.macro-tile-bar {
+  height: 4px;
+  background: #F3F4F6;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.macro-tile-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
 }
 .macro-tile-foot {
   display: flex;
@@ -4090,9 +4092,9 @@ html, body {
   justify-content: space-between;
   gap: 4px;
   padding-top: 4px;
-  border-top: 1px solid rgba(17, 24, 39, 0.09);
+  border-top: 1px dashed var(--border);
   font-size: 10px;
-  opacity: 0.86;
+  color: var(--ink-muted);
 }
 .macro-tile-acts {
   display: inline-flex;
@@ -4104,28 +4106,15 @@ html, body {
   background: none;
   border: none;
   padding: 0;
-  color: inherit;
+  color: var(--ink-muted);
   font: inherit;
   cursor: pointer;
-  opacity: 0.72;
   text-decoration: none;
 }
 .macro-ind-card:hover .macro-tile-act,
 .macro-tile-act:hover {
-  opacity: 1;
+  color: var(--ink);
   text-decoration: underline;
-}
-.macro-ind-card.temp-freeze .macro-tile-foot,
-.macro-ind-card.temp-hot .macro-tile-foot {
-  border-top-color: rgba(255, 255, 255, 0.22);
-}
-.macro-ind-card.temp-freeze .macro-guard-badge.guard-rich,
-.macro-ind-card.temp-freeze .macro-guard-badge.guard-cheap,
-.macro-ind-card.temp-hot .macro-guard-badge.guard-rich,
-.macro-ind-card.temp-hot .macro-guard-badge.guard-cheap {
-  background: rgba(255, 255, 255, 0.18);
-  color: #FFFFFF;
-  border-color: rgba(255, 255, 255, 0.45);
 }
 .macro-temp-pill {
   font-family: var(--font-mono);
