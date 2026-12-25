@@ -12,7 +12,7 @@
     u.searchParams.set('endpoint', ep);
     var merged = Object.assign({}, params || {});
     if (ep === '/api/screener' || ep === '/api/market/valuation-overview' || ep === '/api/stocks' || ep === '/api/stocks/bundles' || ep === '/api/portfolio/series' || ep === '/api/industries/indices' || ep === '/api/industries/catalog' || ep === '/api/industries/members' || /\/(financials|peers|shares|bundle)$/.test(ep)) {
-      merged.v = '10';
+      merged.v = '11';
     }
     Object.keys(merged).sort().forEach(function (k) {
       var v = merged[k];
@@ -605,7 +605,7 @@
       <h3>接口口径与使用说明</h3>
       <ul>
         <li><strong>透明代理</strong>：前端请求经同源 <code>/api/quant</code> 转发至后端 FastAPI，不在浏览器暴露 <code>QUANT_API_TOKEN</code>。</li>
-        <li><strong>选股快照与行业指数</strong>：选股读取 83 字段预计算快照 <code>screener_latest_cn.parquet</code>（含 3Y/5Y/10Y/全史分位、19 个 P6-2 多年因子与 4 个股东回报/融资比列，TTM / YTD 口径）；行业与组合模块读取 2005 至今动态 PIT 流通市值加权、后复权全收益指数 <code>sw_l1_indices_daily.parquet</code>（配套 <code>sw_indices_precomputed/</code> 与大盘估值总览 <code>market_valuation_overview.json.gz</code>）。</li>
+        <li><strong>选股快照与行业指数</strong>：选股读取 100 字段预计算快照 <code>screener_latest_cn.parquet</code>（含 3Y/5Y/10Y/全史分位、19 个 P6-2 多年因子、4 个股东回报/融资比列与 17 个 PR-v2 / 慢变量派生评分列，TTM / YTD 口径）；行业与组合模块读取 2005 至今动态 PIT 流通市值加权、后复权全收益指数 <code>sw_l1_indices_daily.parquet</code>（配套 <code>sw_indices_precomputed/</code> 与大盘估值总览 <code>market_valuation_overview.json.gz</code>）。</li>
         <li><strong>行情与复权</strong>：A 股红涨绿跌；K 线默认前复权（<code>forward</code>），可切换后复权（全收益）与不复权（核对除权除息）。</li>
         <li><strong>估值与 PIT 口径</strong>：现价与倍数为不复权口径（<code>adjust=none</code>），采用权威总股本与 PIT 披露日对齐（结合送转配股还原历史股本）；绝对估值默认纯风险 CAPM，支持周期 FCF、常态均值回归及少数股东 FCF 折算。</li>
       </ul>

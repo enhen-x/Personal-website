@@ -143,6 +143,9 @@
 | `cum_div_all` | `double` | 全史（2005 至今）累计现金分红 + 注销式回购金额（元） |
 | `cum_eq_fin_all` | `double` | 全史（2005 至今）累计股权融资估算金额（元） |
 
+**17 个后端预计算 PR-v2 与慢变量衍生列（总计 `100` 列，前端单次请求直出）**：
+`is_st`, `is_shell30`, `bm`, `ep_pct`, `ocfa_pct`, `acc_pct`, `slow_score`, `slow_factors`, `pr_track`, `pr_base`, `pr_n`, `pr_star`, `pr_star_util_kr`, `broad_div_yield_pct`, `ocf_ratio_disp`, `pr_severe`, `pr_history_lt_5y`；并新增支持服务端过滤参数 `ex_shell30`、`ex_st`、`ex_bj`、`per_ind`、`min_bm`、`min_ep`、`min_ocfa`、`max_acc`、`min_slow_score`、`pr_track`、`pr_double5`、`pr_util_kr`、`pr_clean_only`、`pr_min5y`、`max_pr_star`、`max_pr_base`、`min_broad_div`、`max_pr_n` 及响应 `meta`（`precomputed_v2`, `mcap_cut30`, `industries`, `universe_count`, `col_count`）。
+
 ### 3.5 `GET /api/market/valuation-overview` *(P6-1 新增，v2 抗泡沫加权已上线)*
 数据源：`/root/quant_data/data/parquet/market_valuation_overview.json.gz`（随 `build_screener_snapshot` 每日自动重建，内存中按 `mtime_ns` 缓存 `gzip` 原字节直出，支持 `Content-Encoding: gzip`）。
 

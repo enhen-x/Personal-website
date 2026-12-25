@@ -413,7 +413,7 @@ export function buildOverviewAudits(health, ov, todayIso, extra = {}) {
     audits.push({
       name: "16. 选股快照 Schema 升级 (83 列 · 多窗口 + P6-2 + 回报融资比)",
       level: schemaOk ? "pass" : "mid",
-      badge: schemaOk ? "83列就绪" : `旧版${colCnt}列`,
+      badge: schemaOk ? `${colCnt}列就绪` : `旧版${colCnt}列`,
       obs: `总列数 ${colCnt} · 多窗口分位 ${pctHave}/${MULTI_WINDOW_PCT_COLS.length} · P6-2/回报融资比 ${p62Have}/${P62_MULTIYEAR_COLS.length}`,
       rule: "升级后须包含 8 个多窗口分位列 (3Y/5Y/10Y/ALL) 与 23 个 P6-2 / 股东回报融资比列"
     });

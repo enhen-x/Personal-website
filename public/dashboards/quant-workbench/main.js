@@ -228,7 +228,7 @@ function setTab(tab, opts = {}) {
       requestAnimationFrame(() => renderAllStockCharts());
     }
   } else if (tab === "screener") {
-    noteEl.textContent = "54 字段快照 + 增强型市赚率 PR-v2 + 实证慢变量五件套（申万行业分轨 · 双5红利 · 去壳30%）";
+    noteEl.textContent = "100 字段预计算快照 + 增强型市赚率 PR-v2 + 实证慢变量五件套（后端直出 · 申万行业分轨 · 双5红利 · 去壳30%）";
     if (!STATE.screenerLoaded) runScreener(false);
   } else if (tab === "inspect") {
     noteEl.textContent = "全库就绪度、数据新鲜度、同步任务与个股样本交叉检验";

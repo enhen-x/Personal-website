@@ -52,6 +52,7 @@ const UNIVERSE_CACHE = {
 // Per-symbol Stage-2 bundle enrichment caches (persist across filter/sort tweaks)
 const ENRICH_CACHE = new Map();
 const PR_ENRICH_CACHE = new Map();
+let BACKEND_PRECOMPUTED_V2 = true;
 
 let screenerHandlers = {
   onOpenStock: null,
@@ -1062,34 +1063,11 @@ export function readScreenerParams() {
 }
 
 function needsClientEngine(p) {
-  return Boolean(
-    p.ex_shell30 ||
-    p.ex_st ||
-    p.ex_bj ||
-    p.per_ind > 0 ||
-    p.min_bm !== undefined ||
-    p.min_ep !== undefined ||
-    p.min_ocfa !== undefined ||
-    p.max_acc !== undefined ||
-    p.max_ag !== undefined ||
-    p.min_slow_score !== undefined ||
-    (p.pr_track && p.pr_track !== "all") ||
-    p.pr_double5 ||
-    p.pr_util_kr ||
-    p.pr_clean_only ||
-    p.pr_min5y ||
-    p.max_pr_star !== undefined ||
-    p.max_pr_base !== undefined ||
-    p.min_broad_div !== undefined ||
-    p.max_pr_n !== undefined ||
-    p.min_roe_5y !== undefined ||
-    p.max_roe_std !== undefined ||
-    p.min_div_to_fin_all !== undefined ||
-    p.min_div_to_fin_5y !== undefined ||
-    CLIENT_ONLY_SORT_KEYS.has(p.sort_by) ||
-    STATE.screener.view === "slow" ||
-    STATE.screener.view === "pr"
-  );
+  // Prefer fast single-request server-side screening when backend precomputes PR-v2 & slow scores.
+  // Drop to client engine only when backend lacks v2 columns or user ran manual Stage-2 bundle enrichment.
+  if (!BACKEND_PRECOMPUTED_V2) return true;
+  if (ENRICH_CACHE.size > 0 || PR_ENRICH_CACHE.size > 0) return true;
+  return false;
 }
 
 function applyClientFiltersAndSort(universe, p) {
@@ -2132,43 +2110,74 @@ export async function runScreener(resetOffset = true) {
   STATE.screener.clientMode = useClient;
 
   if (!useClient) {
-    tbody.innerHTML = `<tr><td colspan="12" class="center flat" style="padding:24px;">正在筛选全市场快照…</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="12" class="center flat" style="padding:24px;">正在筛选全市场预计算快照…</td></tr>`;
     const apiParams = { ...params };
-    delete apiParams.ex_shell30;
-    delete apiParams.ex_st;
-    delete apiParams.ex_bj;
-    delete apiParams.per_ind;
-    delete apiParams.min_bm;
-    delete apiParams.min_ep;
-    delete apiParams.min_ocfa;
-    delete apiParams.max_acc;
-    delete apiParams.max_ag;
-    delete apiParams.min_slow_score;
-    delete apiParams.pr_track;
-    delete apiParams.pr_double5;
-    delete apiParams.pr_util_kr;
-    delete apiParams.pr_clean_only;
-    delete apiParams.pr_min5y;
-    delete apiParams.max_pr_star;
-    delete apiParams.max_pr_base;
-    delete apiParams.min_broad_div;
-    delete apiParams.max_pr_n;
-    delete apiParams.min_roe_5y;
-    delete apiParams.max_roe_std;
-    delete apiParams.min_div_to_fin_all;
-    delete apiParams.min_div_to_fin_5y;
+    // Send clean query params: omit false booleans, "all" track, and 0 per_ind
+    for (const bk of ["ex_shell30", "ex_st", "ex_bj", "pr_double5", "pr_util_kr", "pr_clean_only", "pr_min5y"]) {
+      if (apiParams[bk]) apiParams[bk] = "true";
+      else delete apiParams[bk];
+    }
+    if (!apiParams.per_ind || Number(apiParams.per_ind) <= 0) delete apiParams.per_ind;
+    if (!apiParams.pr_track || apiParams.pr_track === "all") delete apiParams.pr_track;
 
     try {
       const data = await quantFetch("/api/screener", apiParams);
+      const hasV2 = Boolean(data?.meta?.precomputed_v2);
+      const needsV2 = Boolean(
+        params.ex_shell30 || params.ex_st || params.ex_bj || params.per_ind > 0 ||
+        params.min_bm !== undefined || params.min_ep !== undefined || params.min_ocfa !== undefined ||
+        params.max_acc !== undefined || params.min_slow_score !== undefined ||
+        (params.pr_track && params.pr_track !== "all") || params.pr_double5 || params.pr_util_kr ||
+        params.pr_clean_only || params.pr_min5y || params.max_pr_star !== undefined ||
+        params.max_pr_base !== undefined || params.min_broad_div !== undefined || params.max_pr_n !== undefined ||
+        CLIENT_ONLY_SORT_KEYS.has(params.sort_by)
+      );
+      if (!hasV2 && needsV2) {
+        BACKEND_PRECOMPUTED_V2 = false;
+        return runScreener(resetOffset);
+      }
+      if (data?.meta) {
+        UNIVERSE_CACHE.mcapCut30 = data.meta.mcap_cut30 ?? UNIVERSE_CACHE.mcapCut30;
+        STATE.screener.mcapCut30 = data.meta.mcap_cut30 ?? STATE.screener.mcapCut30;
+        if (data.meta.universe_count) STATE.screener.universeCount = data.meta.universe_count;
+        if (Array.isArray(data.meta.industries) && data.meta.industries.length) {
+          UNIVERSE_CACHE.industries = data.meta.industries;
+          populateIndustrySelect(data.meta.industries);
+        }
+        updateShellCutoffBadge();
+        if (hasV2) {
+          const slowSt = document.getElementById("scr-enrich-status");
+          if (slowSt && !STATE.screener.enriching) {
+            slowSt.textContent = `后端全市场预计算直出（${fmtInt(data.meta.universe_count)} 只 · ${data.meta.col_count || 100} 列），筛选/排序毫秒级响应`;
+          }
+          const prSt = document.getElementById("scr-pr-enrich-status");
+          if (prSt && !STATE.screener.prEnriching) {
+            prSt.textContent = `后端全市场预计算直出（${fmtInt(data.meta.universe_count)} 只 · ${data.meta.col_count || 100} 列），5Y均ROE / σ / 3Y收现比 / 净注销回购已全量就绪`;
+          }
+        }
+      }
       clearGlobalAlert();
       const utilKr = Boolean(params.pr_util_kr);
-      const rows = (Array.isArray(data.items) ? data.items : []).map(r => decorateRowPrVars(decorateRowSlowVars({ ...r }), { utilKr }));
+      const rows = (Array.isArray(data.items) ? data.items : []).map(r => {
+        const row = { ...r };
+        const origSlowScore = isFiniteNum(row.slow_score) ? Number(row.slow_score) : null;
+        const origSlowFactors = isFiniteNum(row.slow_factors) ? Number(row.slow_factors) : null;
+        decorateRowSlowVars(row);
+        decorateRowPrVars(row, { utilKr });
+        if (origSlowScore !== null) row.slow_score = origSlowScore;
+        if (origSlowFactors !== null) row._slowFactors = origSlowFactors;
+        return row;
+      });
       STATE.screener.total = Number(data.total || 0);
       STATE.screener.items = rows;
       STATE.screener.filteredAll = [];
       STATE.screenerLoaded = true;
       renderScreenerTable();
     } catch (err) {
+      if (BACKEND_PRECOMPUTED_V2 && err?.status === 400 && /Unsupported sort_by/i.test(String(err?.message || ""))) {
+        BACKEND_PRECOMPUTED_V2 = false;
+        return runScreener(resetOffset);
+      }
       tbody.innerHTML = `<tr><td colspan="12" class="center up" style="padding:24px;">筛选请求失败：${esc(err.message)}</td></tr>`;
       showGlobalAlert(err);
     }

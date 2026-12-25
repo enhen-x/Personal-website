@@ -1,6 +1,6 @@
 export const API_CACHE = new Map();
 export const INFLIGHT = new Map();
-export const API_SCHEMA_VER = "10";
+export const API_SCHEMA_VER = "11";
 
 export function getClientCacheTtlMs(endpoint) {
   if (endpoint === "/health") return 20000;
