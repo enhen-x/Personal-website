@@ -50,6 +50,8 @@ import {
   loadIndustryMembersBySelection,
   replaceBasketWithIndustryTop,
   openCompareForIndustry,
+  loadAndRenderCompareIndustryOverview,
+  renderCompareIndustryOverview,
   loadIndustryPeers,
   renderIndustryPeersPanel,
   addTopRecommendedPeers
@@ -201,6 +203,7 @@ function setTab(tab, opts = {}) {
     if (!opts.skipCompareAutoLoad) {
       if (STATE.compare.peerMode === "industry" && STATE.compare.indL1) {
         loadIndustryMembersBySelection({ open: STATE.compare.peerOpen });
+        loadAndRenderCompareIndustryOverview(false);
       } else if (STATE.compare.codes.length) {
         const anchor = STATE.compare.peerAnchorCode && STATE.compare.codes.includes(STATE.compare.peerAnchorCode)
           ? STATE.compare.peerAnchorCode
@@ -1264,9 +1267,23 @@ function bindEvents() {
     loadComparePeers(true);
     if (STATE.compare.peerMode === "industry" && STATE.compare.indL1) {
       loadIndustryMembersBySelection({ open: STATE.compare.peerOpen, forceFresh: true });
+      loadAndRenderCompareIndustryOverview(true);
     } else if (STATE.compare.peerAnchorCode) {
       loadIndustryPeers(STATE.compare.peerAnchorCode, { open: STATE.compare.peerOpen, forceFresh: true });
     }
+  });
+  document.querySelectorAll("#seg-cmp-ind-win button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      STATE.compare.indOvWin = btn.dataset.val || "all";
+      renderCompareIndustryOverview();
+    });
+  });
+  document.querySelectorAll("#seg-cmp-ind-mode button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      STATE.compare.indOvMode = btn.dataset.val === "raw" ? "raw" : "adaptive";
+      renderCompareIndustryOverview();
+    });
   });
   document.getElementById("cmp-ind-l1")?.addEventListener("change", (e) => {
     STATE.compare.indL1 = e.target.value || "";

@@ -202,8 +202,10 @@ export async function loadIndustryMembersBySelection(opts = {}) {
     renderIndustryDropdowns();
     renderCompareBasketTags();
     renderIndustryPeersPanel();
+    renderCompareIndustryOverview();
     return null;
   }
+  loadAndRenderCompareIndustryOverview(false);
 
   if (open) cmp.peerOpen = true;
   if (cmp.peerSortBy === "mkt_cap_proximity") {
@@ -346,6 +348,8 @@ export async function openCompareForIndustry(swL1Code, opts = {}) {
   cmp.indL1 = code;
   cmp.indL2 = "";
   cmp.indL3 = "";
+  cmp.indOvWin = "";
+  cmp.indOvMode = "";
   cmp.peerAnchorCode = "";
   cmp.peerSortBy = "total_market_cap";
   cmp.peerOpen = true;
@@ -361,12 +365,13 @@ export async function openCompareForIndustry(swL1Code, opts = {}) {
   renderCompareResults();
 
   const statusEl = document.getElementById("cmp-status");
-  if (statusEl) statusEl.textContent = "正在加载该行业前 5 标的并绘制散点图…";
+  if (statusEl) statusEl.textContent = "正在加载该行业走势、前 5 标的并绘制散点图…";
 
-  // 2. Load catalog (non-blocking if cached) + clicked SW-L1 members
+  // 2. Load catalog + industry overview (trend + percentile) + clicked SW-L1 members in parallel
+  const ovPromise = loadAndRenderCompareIndustryOverview(false);
   const catalogPromise = loadIndustryCatalog(false);
   const data = await loadIndustryMembersBySelection({ open: true });
-  await catalogPromise;
+  await Promise.all([catalogPromise, ovPromise]);
 
   // Abort if user switched to another industry while loading
   if (cmp.peerMode !== "industry" || cmp.indL1 !== code) return 0;
@@ -379,15 +384,365 @@ export async function openCompareForIndustry(swL1Code, opts = {}) {
   // 3. Replace basket with top 5 and wait for bundle fetch + 2D scatter render
   const added = await replaceBasketWithIndustryTop(maxAdd);
 
-  // 4. Smoothly scroll the 2D scatter plot card into view
+  // 4. Smoothly scroll the industry overview card (above 2D scatter) into view
   if (added > 0 && scrollToScatter && STATE.activeTab === "compare" && cmp.indL1 === code) {
     requestAnimationFrame(() => {
-      const scatterCard = document.getElementById("cmp-scatter-wrap")?.closest(".module-card")
-        || document.getElementById("cmp-scatter-wrap");
-      scatterCard?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const ovCard = document.getElementById("cmp-ind-overview-card");
+      const target = (ovCard && !ovCard.classList.contains("hidden"))
+        ? ovCard
+        : (document.getElementById("cmp-scatter-wrap")?.closest(".module-card") || document.getElementById("cmp-scatter-wrap"));
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   }
   return added;
+}
+
+const CMP_OV_WINS = [
+  ["3y", "3年", 156],
+  ["5y", "5年", 260],
+  ["since2016", "2016起", 0],
+  ["10y", "10年", 520],
+  ["all", "全史", null]
+];
+
+function cmpOvIsFin(v) {
+  return v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+}
+
+function cmpOvTempMeta(temp) {
+  if (!cmpOvIsFin(temp)) return { label: "--", color: "#9CA3AF", pillCls: "pill-fail" };
+  const t = Number(temp);
+  if (t < 20) return { label: "冰点", color: "#0F766E", pillCls: "pill-pass" };
+  if (t < 40) return { label: "偏低", color: "#0D9488", pillCls: "pill-pass" };
+  if (t < 60) return { label: "适中", color: "#4B5563", pillCls: "pill-mid" };
+  if (t < 80) return { label: "偏高", color: "#DC2626", pillCls: "pill-hot" };
+  return { label: "过热", color: "#991B1B", pillCls: "pill-hot" };
+}
+
+function cmpOvGuard(ind, temp) {
+  if (!cmpOvIsFin(temp)) return null;
+  const t = Number(temp);
+  const pe = cmpOvIsFin(ind?.pe_med) ? Number(ind.pe_med) : null;
+  const pb = cmpOvIsFin(ind?.pb_med) ? Number(ind.pb_med) : null;
+  const pr = cmpOvIsFin(ind?.pr_star_med) ? Number(ind.pr_star_med) : null;
+  const div = cmpOvIsFin(ind?.div_med) ? Number(ind.div_med) : null;
+  if (t < 35 && ((pr !== null && pr >= 2.8 && pe !== null && pe >= 35) || (pe !== null && pe >= 45 && pb !== null && pb >= 2.5))) {
+    return { cls: "guard-rich", shortLabel: "偏贵", tip: "历史泡沫拉低了相对分位，但当前绝对PE/PR*仍偏高，谨防伪低估" };
+  }
+  if (t >= 65 && ((pb !== null && pb <= 1.0 && pe !== null && pe <= 15) || (pr !== null && pr <= 1.0 && div !== null && div >= 3.0))) {
+    return { cls: "guard-cheap", shortLabel: "低估", tip: "低基数修复推高了相对分位，但绝对PB/PE/PR*仍处价值区" };
+  }
+  return null;
+}
+
+function getActiveCompareIndL1() {
+  const cmp = STATE.compare;
+  if (cmp.indL1) return String(cmp.indL1).trim();
+  const t = cmp.peerData?.target;
+  if (t?.sw_l1_code) return String(t.sw_l1_code).trim();
+  return "";
+}
+
+async function ensureCompareIndustryOverviewData(forceFresh = false) {
+  const cmp = STATE.compare;
+  const tasks = [];
+  if (!cmp.indIndicesData?.industries?.length || forceFresh) {
+    tasks.push(
+      quantFetch(
+        "/api/industries/indices",
+        { window: "all", freq: "weekly", weighting: "mcap", compact: 1 },
+        forceFresh ? { fresh: true } : undefined
+      ).then(d => {
+        if (d && Array.isArray(d.industries) && d.industries.length) cmp.indIndicesData = d;
+      }).catch(err => {
+        console.warn("[compare] load industry indices failed:", err?.message);
+      })
+    );
+  }
+  if (!STATE.macro?.data?.industries?.length || forceFresh) {
+    tasks.push(
+      quantFetch("/api/market/valuation-overview", {}, forceFresh ? { fresh: true } : undefined).then(d => {
+        if (d && Array.isArray(d.industries) && d.industries.length) {
+          STATE.macro.data = d;
+          STATE.macro.source = "backend";
+          STATE.macro.loaded = true;
+        }
+      }).catch(err => {
+        console.warn("[compare] load valuation overview failed:", err?.message);
+      })
+    );
+  }
+  if (tasks.length) {
+    cmp.indIndicesLoading = true;
+    try {
+      await Promise.all(tasks);
+    } finally {
+      cmp.indIndicesLoading = false;
+    }
+  }
+}
+
+export async function loadAndRenderCompareIndustryOverview(forceFresh = false) {
+  const code = getActiveCompareIndL1();
+  const card = document.getElementById("cmp-ind-overview-card");
+  if (!code) {
+    if (card) card.classList.add("hidden");
+    return;
+  }
+  if (card) card.classList.remove("hidden");
+  renderCompareIndustryOverview();
+  await ensureCompareIndustryOverviewData(forceFresh);
+  if (getActiveCompareIndL1() === code) {
+    renderCompareIndustryOverview();
+  }
+}
+
+export function renderCompareIndustryOverview() {
+  const card = document.getElementById("cmp-ind-overview-card");
+  if (!card) return;
+  const code = getActiveCompareIndL1();
+  if (!code) {
+    card.classList.add("hidden");
+    return;
+  }
+  card.classList.remove("hidden");
+
+  const cmp = STATE.compare;
+  const winKey = cmp.indOvWin || STATE.macro?.window || "all";
+  const ovData = STATE.macro?.data;
+  const hasAdaptive = Boolean(ovData?.industries?.[0]?.horizons_adaptive || ovData?.broad?.[0]?.horizons_adaptive);
+  const rawMode = cmp.indOvMode || STATE.macro?.calcMode || "adaptive";
+  const calcMode = hasAdaptive ? (rawMode === "raw" ? "raw" : "adaptive") : "raw";
+
+  document.querySelectorAll("#seg-cmp-ind-win button").forEach(b => {
+    b.classList.toggle("active", b.dataset.val === winKey);
+  });
+  document.querySelectorAll("#seg-cmp-ind-mode button").forEach(b => {
+    const enabled = b.dataset.val === "raw" || hasAdaptive;
+    b.disabled = !enabled;
+    b.classList.toggle("active", b.dataset.val === calcMode);
+  });
+
+  const idxData = cmp.indIndicesData;
+  const ovInd = (ovData?.industries || []).find(x => x.code === code) || null;
+  const idxInd = (idxData?.industries || []).find(x => x.code === code)
+    || (ovInd ? (idxData?.industries || []).find(x => x.name === ovInd.name) : null)
+    || null;
+  const indName = ovInd?.name || idxInd?.name || (cmp.indCatalog?.l1 || []).find(g => g.code === code)?.name || code;
+
+  const titleEl = document.getElementById("cmp-ind-ov-title");
+  const subEl = document.getElementById("cmp-ind-ov-sub");
+  if (titleEl) titleEl.textContent = `${indName} · 行业总体走势与当前估值分位`;
+  if (subEl) {
+    const metaParts = [
+      ovInd?.sector_group || idxInd?.sector_group || "",
+      ovInd?.count ? `${ovInd.count}只成分股` : (idxInd?.constituents ? `${idxInd.constituents}只` : ""),
+      ovInd?.is_pb_heavy ? "PB锚行业(75% PB + 25% PE)" : "PE/PB等权",
+      `口径: ${calcMode === "adaptive" ? "抗泡沫加权" : "原始等权"}`
+    ].filter(Boolean);
+    subEl.textContent = metaParts.join(" · ");
+  }
+
+  // ---- Left: Industry total-return NAV curve vs ALL_A ----
+  const statsEl = document.getElementById("cmp-ind-ov-trend-stats");
+  const svg = document.getElementById("cmp-ind-trend-svg");
+  if (idxData?.dates?.length && idxInd?.returns?.length && svg) {
+    const datesAll = idxData.dates;
+    let startIdx = 0;
+    if (winKey === "3y") startIdx = Math.max(0, datesAll.length - 156);
+    else if (winKey === "5y") startIdx = Math.max(0, datesAll.length - 260);
+    else if (winKey === "10y") startIdx = Math.max(0, datesAll.length - 520);
+    else if (winKey === "since2016") {
+      const i16 = datesAll.findIndex(d => String(d) >= "2016-01-01");
+      startIdx = i16 >= 0 ? i16 : 0;
+    }
+    const dates = datesAll.slice(startIdx);
+    const indRets = (idxInd.returns || []).slice(startIdx);
+    const bmRets = (idxData.benchmark?.returns || []).slice(startIdx);
+    const n = dates.length;
+    const indNav = new Array(n);
+    const bmNav = new Array(n);
+    indNav[0] = 100;
+    bmNav[0] = 100;
+    let peak = 100, maxDd = 0;
+    for (let i = 1; i < n; i++) {
+      const ri = Number.isFinite(Number(indRets[i])) ? Number(indRets[i]) : 0;
+      const rb = Number.isFinite(Number(bmRets[i])) ? Number(bmRets[i]) : 0;
+      indNav[i] = indNav[i - 1] * (1 + ri);
+      bmNav[i] = bmNav[i - 1] * (1 + rb);
+      if (indNav[i] > peak) peak = indNav[i];
+      const dd = peak > 0 ? (indNav[i] / peak - 1) * 100 : 0;
+      if (dd < maxDd) maxDd = dd;
+    }
+    const indRetPct = indNav[n - 1] - 100;
+    const bmRetPct = bmNav[n - 1] - 100;
+    const excessPct = indRetPct - bmRetPct;
+
+    if (statsEl) {
+      const chip = (lbl, val, color = "") =>
+        `<span class="kv-chip"><span>${esc(lbl)}</span><strong${color ? ` style="color:${color};"` : ""}>${esc(val)}</strong></span>`;
+      statsEl.innerHTML = [
+        chip("区间涨跌", `${indRetPct >= 0 ? "+" : ""}${indRetPct.toFixed(1)}%`, indRetPct >= 0 ? "var(--crimson)" : "var(--emerald)"),
+        chip("相对全A", `${excessPct >= 0 ? "+" : ""}${excessPct.toFixed(1)}%`, excessPct >= 0 ? "var(--crimson)" : "var(--emerald)"),
+        chip("区间最大回撤", `${maxDd.toFixed(1)}%`, "#4B5563"),
+        cmpOvIsFin(idxInd.beta_all_a) ? chip("Beta", Number(idxInd.beta_all_a).toFixed(2)) : "",
+        cmpOvIsFin(idxInd.mcap_share_pct) ? chip("市值占比", `${Number(idxInd.mcap_share_pct).toFixed(1)}%`) : ""
+      ].filter(Boolean).join("");
+    }
+
+    const W = 560, H = 196, PL = 46, PR = 14, PT = 16, PB = 24;
+    const pw = W - PL - PR, ph = H - PT - PB;
+    let minV = Infinity, maxV = -Infinity;
+    for (let i = 0; i < n; i++) {
+      if (indNav[i] < minV) minV = indNav[i];
+      if (indNav[i] > maxV) maxV = indNav[i];
+      if (bmNav[i] < minV) minV = bmNav[i];
+      if (bmNav[i] > maxV) maxV = bmNav[i];
+    }
+    const pad = Math.max(4, (maxV - minV) * 0.08);
+    minV = Math.max(0, minV - pad);
+    maxV = maxV + pad;
+    const xOf = (i) => PL + (i / Math.max(1, n - 1)) * pw;
+    const yOf = (v) => PT + (1 - (v - minV) / Math.max(1e-6, maxV - minV)) * ph;
+
+    const decimate = (arr, maxPts = 220) => {
+      const step = Math.max(1, Math.floor(arr.length / maxPts));
+      let d = "";
+      for (let i = 0; i < arr.length; i += step) {
+        d += `${d ? "L" : "M"}${xOf(i).toFixed(1)},${yOf(arr[i]).toFixed(1)}`;
+      }
+      if ((arr.length - 1) % step !== 0) {
+        d += `L${xOf(arr.length - 1).toFixed(1)},${yOf(arr[arr.length - 1]).toFixed(1)}`;
+      }
+      return d;
+    };
+
+    let overlays = "";
+    if (winKey === "all") {
+      const idxFirstGe = (t) => dates.findIndex(d => String(d) >= t);
+      const idxLastLe = (t) => {
+        for (let i = dates.length - 1; i >= 0; i--) { if (String(dates[i]) <= t) return i; }
+        return -1;
+      };
+      for (const [lo, hi, lbl] of [["2007-01-01", "2008-06-30", "07-08"], ["2014-11-01", "2015-12-31", "15"]]) {
+        const i0 = idxFirstGe(lo), i1 = idxLastLe(hi);
+        if (i0 >= 0 && i1 >= i0) {
+          const x0 = xOf(i0), w = Math.max(4, xOf(i1) - x0);
+          overlays += `<rect x="${x0.toFixed(1)}" y="${PT}" width="${w.toFixed(1)}" height="${ph}" fill="rgba(220,38,38,0.06)" />` +
+            `<text x="${(x0 + w / 2).toFixed(1)}" y="${PT - 4}" text-anchor="middle" font-size="8.5" fill="#B91C1C">${lbl}</text>`;
+        }
+      }
+      const i16 = idxFirstGe("2016-01-01");
+      if (i16 > 0) {
+        const x16 = xOf(i16);
+        overlays += `<line x1="${x16.toFixed(1)}" y1="${PT}" x2="${x16.toFixed(1)}" y2="${(PT + ph).toFixed(1)}" stroke="#6B7280" stroke-width="0.9" stroke-dasharray="3,3" />`;
+      }
+    }
+
+    const grids = [0, 0.5, 1].map(f => {
+      const y = PT + f * ph;
+      const v = maxV - f * (maxV - minV);
+      return `<line x1="${PL}" y1="${y.toFixed(1)}" x2="${W - PR}" y2="${y.toFixed(1)}" stroke="#E5E7EB" stroke-dasharray="3,3" />` +
+        `<text x="${PL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#6B7280">${v.toFixed(0)}</text>`;
+    }).join("");
+    const baseLine = (100 >= minV && 100 <= maxV)
+      ? `<line x1="${PL}" y1="${yOf(100).toFixed(1)}" x2="${W - PR}" y2="${yOf(100).toFixed(1)}" stroke="#D1D5DB" stroke-width="1" />`
+      : "";
+    const xTicks = [0, 0.5, 1].map(f => {
+      const idx = Math.round(f * (n - 1));
+      return `<text x="${xOf(idx).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9.5" fill="#6B7280">${esc(String(dates[idx]).slice(0, 7))}</text>`;
+    }).join("");
+
+    const indPath = decimate(indNav);
+    const bmPath = decimate(bmNav);
+    const areaPath = `${indPath}L${xOf(n - 1).toFixed(1)},${(PT + ph).toFixed(1)}L${xOf(0).toFixed(1)},${(PT + ph).toFixed(1)}Z`;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.innerHTML = `
+      ${overlays}
+      ${grids}
+      ${baseLine}
+      <path d="${areaPath}" fill="rgba(30,58,138,0.06)" />
+      <path d="${bmPath}" fill="none" stroke="#9CA3AF" stroke-width="1.3" stroke-dasharray="4,3" />
+      <path d="${indPath}" fill="none" stroke="#1E3A8A" stroke-width="1.9" />
+      <circle cx="${xOf(n - 1).toFixed(1)}" cy="${yOf(indNav[n - 1]).toFixed(1)}" r="3.2" fill="#1E3A8A" />
+      ${xTicks}
+    `;
+  } else if (svg) {
+    if (statsEl) statsEl.innerHTML = `<span class="flat">${cmp.indIndicesLoading ? "加载行业全收益序列中…" : "暂无该行业全收益指数数据"}</span>`;
+    svg.innerHTML = "";
+  }
+
+  // ---- Right: Current Valuation & Percentiles ----
+  const valPanel = document.getElementById("cmp-ind-ov-val-panel");
+  if (!valPanel) return;
+  if (!ovInd) {
+    valPanel.innerHTML = `<div class="flat" style="font-size:12px;padding:18px 0;">${cmp.indIndicesLoading ? "加载行业估值分位中…" : "暂无该行业估值快照数据"}</div>`;
+    return;
+  }
+
+  const getH = (wk) => (calcMode === "adaptive" && ovInd.horizons_adaptive?.[wk]) ? ovInd.horizons_adaptive[wk] : (ovInd.horizons?.[wk] || {});
+  const h = getH(winKey);
+  const rawH = ovInd.horizons?.[winKey] || {};
+  const ti = cmpOvTempMeta(h.temp);
+  const guard = cmpOvGuard(ovInd, h.temp);
+  const rawTag = (calcMode === "adaptive" && cmpOvIsFin(h.temp) && cmpOvIsFin(rawH.temp) && Math.abs(h.temp - rawH.temp) >= 5)
+    ? `<span class="macro-raw-diff" title="原始等权 ${rawH.temp.toFixed(0)}°，抗泡沫加权校准后为 ${h.temp.toFixed(0)}°">原${rawH.temp.toFixed(0)}°</span>`
+    : "";
+  const guardHtml = guard
+    ? `<span class="macro-guard-badge ${guard.cls}" title="${esc(guard.tip)}">${esc(guard.shortLabel)}</span>`
+    : "";
+
+  const winBtns = CMP_OV_WINS.map(([wk, lbl]) => {
+    const hw = getH(wk);
+    const wt = cmpOvTempMeta(hw.temp);
+    return `<button type="button" class="cmp-ind-win-btn${wk === winKey ? " active" : ""}" data-ov-win="${wk}">
+      <span class="w-lbl">${lbl}</span>
+      <span class="w-val" style="color:${wt.color};">${cmpOvIsFin(hw.temp) ? `${Number(hw.temp).toFixed(0)}°` : "--"}</span>
+    </button>`;
+  }).join("");
+
+  valPanel.innerHTML = `
+    <div class="cmp-ind-val-hero">
+      <div class="cmp-ind-val-temp-wrap">
+        <span class="cmp-ind-val-temp" style="color:${ti.color};">${cmpOvIsFin(h.temp) ? `${Number(h.temp).toFixed(0)}°` : "--"}</span>
+        <span class="status-pill ${ti.pillCls}">${esc(ti.label)}</span>
+        ${rawTag}${guardHtml}
+      </div>
+      <span class="flat" style="font-size:10.5px;">${ovInd.is_pb_heavy ? "PB锚" : "均衡锚"} · ${ovData?.as_of_date || "--"}</span>
+    </div>
+    <div class="cmp-ind-val-bars">
+      <div class="cmp-ind-val-bar-row">
+        <div class="cmp-ind-val-bar-lbl">
+          <span>PE_TTM ${cmpOvIsFin(ovInd.pe_med) ? `${Number(ovInd.pe_med).toFixed(1)}x` : "--"}</span>
+          <span class="mono">分位 ${cmpOvIsFin(h.pe_pct) ? `${Number(h.pe_pct).toFixed(0)}%` : "--"}</span>
+        </div>
+        <div class="cmp-ind-val-bar-track"><span style="width:${clamp(h.pe_pct || 0, 0, 100)}%;background:#3730A3;"></span></div>
+      </div>
+      <div class="cmp-ind-val-bar-row">
+        <div class="cmp-ind-val-bar-lbl">
+          <span>PB_LF ${cmpOvIsFin(ovInd.pb_med) ? `${Number(ovInd.pb_med).toFixed(2)}x` : "--"}</span>
+          <span class="mono">分位 ${cmpOvIsFin(h.pb_pct) ? `${Number(h.pb_pct).toFixed(0)}%` : "--"}</span>
+        </div>
+        <div class="cmp-ind-val-bar-track"><span style="width:${clamp(h.pb_pct || 0, 0, 100)}%;background:#0F766E;"></span></div>
+      </div>
+    </div>
+    <div class="cmp-ind-val-grid">
+      <div class="cmp-ind-val-cell"><span>股息率</span><strong>${cmpOvIsFin(ovInd.div_med) ? `${Number(ovInd.div_med).toFixed(2)}%` : "--"}</strong></div>
+      <div class="cmp-ind-val-cell"><span>中位ROE</span><strong>${cmpOvIsFin(ovInd.roe_med) ? `${Number(ovInd.roe_med).toFixed(1)}%` : "--"}</strong></div>
+      <div class="cmp-ind-val-cell"><span>中位PR*</span><strong>${cmpOvIsFin(ovInd.pr_star_med) ? Number(ovInd.pr_star_med).toFixed(2) : "--"}</strong></div>
+      <div class="cmp-ind-val-cell"><span>破净率</span><strong>${cmpOvIsFin(ovInd.broken_net_pct) ? `${Number(ovInd.broken_net_pct).toFixed(0)}%` : "--"}</strong></div>
+      <div class="cmp-ind-val-cell"><span>击球≤0.4</span><strong>${ovInd.pr_hit_count ?? 0}只</strong></div>
+      <div class="cmp-ind-val-cell"><span>建仓≤0.6</span><strong>${ovInd.pr_build_count ?? 0}只</strong></div>
+    </div>
+    <div class="cmp-ind-win-strip">${winBtns}</div>
+  `;
+
+  valPanel.querySelectorAll(".cmp-ind-win-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      STATE.compare.indOvWin = btn.dataset.ovWin || "all";
+      renderCompareIndustryOverview();
+    });
+  });
 }
 
 export function renderIndustryPeersPanel() {
@@ -611,6 +966,7 @@ export async function loadIndustryPeers(anchorCode, opts = {}) {
       STATE.compare.indL1 = data.target.sw_l1_code || "";
       STATE.compare.indL2 = data.target.sw_l2_code || "";
       STATE.compare.indL3 = data.target.sw_l3_code || "";
+      loadAndRenderCompareIndustryOverview(false);
     }
     if (data?.target?.thscode && data.target.name) {
       STATE.compare.names[data.target.thscode] = data.target.name;

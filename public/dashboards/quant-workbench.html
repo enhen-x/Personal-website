@@ -1993,6 +1993,42 @@
       </div>
     </div>
 
+    <!-- Industry Overall Trend & Current Valuation Percentile -->
+    <div class="module-card cmp-ind-ov-card hidden" id="cmp-ind-overview-card">
+      <div class="mod-header">
+        <div>
+          <h2 class="mod-title" id="cmp-ind-ov-title">行业总体走势与估值分位</h2>
+          <span id="cmp-ind-ov-sub" class="mod-desc">申万一级流通市值加权全收益走势（vs 全A基准）与当前历史估值分位</span>
+        </div>
+        <div class="inline-group">
+          <div class="seg" id="seg-cmp-ind-win">
+            <button type="button" data-val="3y">3年</button>
+            <button type="button" data-val="5y">5年</button>
+            <button type="button" data-val="since2016">2016起</button>
+            <button type="button" data-val="10y">10年</button>
+            <button type="button" data-val="all" class="active">全史</button>
+          </div>
+          <div class="seg" id="seg-cmp-ind-mode" title="抗泡沫加权：时间半衰期5年 + 07-08/15超级泡沫期降权90% + 上尾极端周(>2.5σ)降权80%">
+            <button type="button" data-val="adaptive" class="active">抗泡沫</button>
+            <button type="button" data-val="raw">原始等权</button>
+          </div>
+        </div>
+      </div>
+      <div class="cmp-ind-ov-grid">
+        <div class="cmp-ind-ov-chart-pane">
+          <div class="cmp-ind-ov-metrics" id="cmp-ind-ov-trend-stats"></div>
+          <svg id="cmp-ind-trend-svg" class="cmp-ind-trend-svg"></svg>
+          <div class="cmp-ind-ov-legend">
+            <span><i style="background:#1E3A8A;"></i>行业全收益(基期=100)</span>
+            <span><i class="dashed"></i>全A基准(基期=100)</span>
+          </div>
+        </div>
+        <div class="cmp-ind-ov-val-pane" id="cmp-ind-ov-val-panel">
+          <div class="flat" style="font-size:12px;padding:18px 0;">加载行业估值分位中…</div>
+        </div>
+      </div>
+    </div>
+
     <!-- 2D Scatter Valuation Map -->
     <div class="module-card">
       <div class="cmp-mode-bar">

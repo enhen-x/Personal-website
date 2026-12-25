@@ -143,7 +143,11 @@ export const STATE = {
     indL1: "",
     indL2: "",
     indL3: "",
-    indMembersCache: {}
+    indMembersCache: {},
+    indIndicesData: null,
+    indIndicesLoading: false,
+    indOvWin: "",
+    indOvMode: ""
   },
   industry: {
     subView: "industry",
