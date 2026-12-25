@@ -518,6 +518,50 @@ function getActiveCalcMode(data) {
   return STATE.macro.calcMode === "raw" ? "raw" : "adaptive";
 }
 
+function sortIndustriesForTable(industries, winKey, calcMode) {
+  const scope = STATE.macro.sectorScope || "all";
+  const list = scope === "all"
+    ? [...industries]
+    : industries.filter(ind => ind.sector_group === scope);
+  const key = STATE.macro.tblSortKey || "temp";
+  const dir = STATE.macro.tblSortDir === "desc" ? -1 : 1;
+
+  const getVal = (ind) => {
+    const h = getItemHorizon(ind, winKey, calcMode);
+    if (key === "name") return String(ind.name || "");
+    if (key === "pe_pct" || key === "pb_pct" || key === "temp") return isFin(h[key]) ? Number(h[key]) : null;
+    return isFin(ind[key]) ? Number(ind[key]) : null;
+  };
+
+  list.sort((a, b) => {
+    if (key === "name") {
+      return dir * String(a.name || "").localeCompare(String(b.name || ""), "zh-CN");
+    }
+    const va = getVal(a);
+    const vb = getVal(b);
+    if (va === null && vb === null) return String(a.name || "").localeCompare(String(b.name || ""), "zh-CN");
+    if (va === null) return 1;
+    if (vb === null) return -1;
+    if (va !== vb) return dir * (va - vb);
+    return String(a.name || "").localeCompare(String(b.name || ""), "zh-CN");
+  });
+  return list;
+}
+
+function syncMacroTableSortHeaders() {
+  const curKey = STATE.macro.tblSortKey || "temp";
+  const curDir = STATE.macro.tblSortDir === "desc" ? "desc" : "asc";
+  document.querySelectorAll("#macro-ind-table-wrap thead th.sortable").forEach(th => {
+    const active = th.dataset.sort === curKey;
+    th.classList.toggle("sort-active", active);
+    if (active) {
+      th.setAttribute("data-dir", curDir);
+    } else {
+      th.removeAttribute("data-dir");
+    }
+  });
+}
+
 function sortAndFilterIndustries(industries, winKey, calcMode) {
   const scope = STATE.macro.sectorScope || "all";
   const list = scope === "all"
@@ -942,38 +986,40 @@ export function renderMacroValuationOverview() {
   }
 
   if (tblBody && !showHeat) {
-    tblBody.innerHTML = viewList.map(ind => {
+    const tblList = sortIndustriesForTable(inds, winKey, calcMode);
+    syncMacroTableSortHeaders();
+    tblBody.innerHTML = tblList.map(ind => {
       const h = getItemHorizon(ind, winKey, calcMode);
       const rawH = ind.horizons?.[winKey] || {};
       const ti = tempTier(h.temp);
       const guard = getAbsValGuard(ind, h.temp);
+      const tempNum = isFin(h.temp) ? `${Number(h.temp).toFixed(0)}°` : "--";
+      const rawTip = isFin(rawH.temp) ? ` (原始 ${rawH.temp.toFixed(0)}°)` : "";
       const rawDiffHtml = (calcMode === "adaptive" && isFin(h.temp) && isFin(rawH.temp) && Math.abs(h.temp - rawH.temp) >= 5)
         ? ` <span class="macro-raw-diff" title="原始等权分位温度 ${rawH.temp.toFixed(0)}°，抗泡沫加权校准后为 ${h.temp.toFixed(0)}°">原${rawH.temp.toFixed(0)}°</span>`
         : "";
       const guardHtml = guard
-        ? `<span class="macro-guard-badge ${guard.cls}" title="${esc(guard.tip)}">${esc(guard.label)}</span>`
+        ? `<span class="macro-guard-badge ${guard.cls}" title="${esc(guard.tip)}">${esc(guard.shortLabel || guard.label)}</span>`
         : "";
+      const nameTip = `${ind.sector_group} · ${ind.count}只${ind.is_pb_heavy ? " · PB锚" : ""} · 击球/建仓 ${ind.pr_hit_count ?? 0}/${ind.pr_build_count ?? 0}`;
       return `
         <tr>
-          <td class="left"><strong>${esc(ind.name)}</strong>${guardHtml}</td>
-          <td class="left"><span class="mini-pill">${esc(ind.sector_group)}</span></td>
-          <td>${ind.count}</td>
+          <td class="left" title="${esc(nameTip)}"><strong>${esc(ind.name)}</strong>${guardHtml}</td>
           <td>${fmtMoneyShort(ind.total_mcap)}</td>
           <td>${isFin(ind.pe_med) ? `${Number(ind.pe_med).toFixed(1)}x` : "--"}</td>
-          <td>${isFin(h.pe_pct) ? `${Number(h.pe_pct).toFixed(1)}%` : "--"}</td>
+          <td>${isFin(h.pe_pct) ? `${Number(h.pe_pct).toFixed(0)}%` : "--"}</td>
           <td>${isFin(ind.pb_med) ? `${Number(ind.pb_med).toFixed(2)}x` : "--"}</td>
-          <td>${isFin(h.pb_pct) ? `${Number(h.pb_pct).toFixed(1)}%` : "--"}</td>
-          <td>${isFin(ind.div_med) ? `${Number(ind.div_med).toFixed(2)}%` : "--"}</td>
+          <td>${isFin(h.pb_pct) ? `${Number(h.pb_pct).toFixed(0)}%` : "--"}</td>
+          <td>${isFin(ind.div_med) ? `${Number(ind.div_med).toFixed(1)}%` : "--"}</td>
           <td>${isFin(ind.roe_med) ? `${Number(ind.roe_med).toFixed(1)}%` : "--"}</td>
           <td>${isFin(ind.pr_star_med) ? Number(ind.pr_star_med).toFixed(2) : "--"}</td>
-          <td>${isFin(ind.broken_net_pct) ? `${Number(ind.broken_net_pct).toFixed(1)}%` : "--"}</td>
-          <td>${ind.pr_hit_count ?? 0} / ${ind.pr_build_count ?? 0}</td>
-          <td class="center"><span class="macro-temp-pill ${ti.pillCls}">${isFin(h.temp) ? `${Number(h.temp).toFixed(0)}° ${ti.label}` : "--"}</span>${rawDiffHtml}</td>
+          <td>${isFin(ind.broken_net_pct) ? `${Number(ind.broken_net_pct).toFixed(0)}%` : "--"}</td>
+          <td class="center"><span class="macro-temp-pill ${ti.pillCls}" title="${esc(ti.label + rawTip)}">${tempNum}</span>${rawDiffHtml}</td>
           <td class="center">
-            <div class="scr-act-group">
-              <button type="button" class="btn-mini btn-macro-cmp" data-code="${esc(ind.code)}">同业</button>
-              <button type="button" class="btn-mini btn-macro-scr" data-name="${esc(ind.name)}">筛选</button>
-            </div>
+            <span class="macro-tbl-acts">
+              <button type="button" class="macro-tbl-act btn-macro-cmp" data-code="${esc(ind.code)}">同业</button>
+              <button type="button" class="macro-tbl-act btn-macro-scr" data-name="${esc(ind.name)}">筛选</button>
+            </span>
           </td>
         </tr>
       `;
@@ -1089,8 +1135,35 @@ export function bindMacroEvents() {
     });
   });
   document.getElementById("seg-macro-ind-sort")?.addEventListener("change", (e) => {
-    STATE.macro.indSort = e.target.value || "temp_asc";
+    const val = e.target.value || "temp_asc";
+    STATE.macro.indSort = val;
+    const presetMap = {
+      temp_asc: ["temp", "asc"],
+      temp_desc: ["temp", "desc"],
+      pb_pct_asc: ["pb_pct", "asc"],
+      pe_pct_asc: ["pe_pct", "asc"],
+      pr_asc: ["pr_star_med", "asc"],
+      div_desc: ["div_med", "desc"]
+    };
+    if (presetMap[val]) {
+      STATE.macro.tblSortKey = presetMap[val][0];
+      STATE.macro.tblSortDir = presetMap[val][1];
+    }
     renderMacroValuationOverview();
+  });
+  const descDefaultCols = new Set(["total_mcap", "div_med", "roe_med", "broken_net_pct"]);
+  document.querySelectorAll("#macro-ind-table-wrap thead th.sortable").forEach(th => {
+    th.addEventListener("click", () => {
+      const col = th.dataset.sort;
+      if (!col) return;
+      if (STATE.macro.tblSortKey === col) {
+        STATE.macro.tblSortDir = STATE.macro.tblSortDir === "asc" ? "desc" : "asc";
+      } else {
+        STATE.macro.tblSortKey = col;
+        STATE.macro.tblSortDir = descDefaultCols.has(col) ? "desc" : "asc";
+      }
+      renderMacroValuationOverview();
+    });
   });
   document.getElementById("seg-macro-sector")?.addEventListener("change", (e) => {
     STATE.macro.sectorScope = e.target.value || "all";

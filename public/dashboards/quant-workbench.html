@@ -319,24 +319,21 @@
         <div class="center flat" style="grid-column:1/-1;padding:24px;">正在聚合 31 个申万一级行业估值温度…</div>
       </div>
 
-      <div id="macro-ind-table-wrap" class="table-wrap tall hidden">
-        <table>
+      <div id="macro-ind-table-wrap" class="table-wrap macro-ind-table-wrap hidden">
+        <table class="macro-ind-table">
           <thead>
             <tr>
-              <th class="left">申万一级</th>
-              <th class="left">板块</th>
-              <th>家数</th>
-              <th>总市值</th>
-              <th>中位PE</th>
-              <th>PE分位</th>
-              <th>中位PB</th>
-              <th>PB分位</th>
-              <th>股息率</th>
-              <th>ROE</th>
-              <th>中位PR*</th>
-              <th>破净率</th>
-              <th>击球/建仓</th>
-              <th class="center">温度/定位</th>
+              <th class="left sortable" data-sort="name">申万一级</th>
+              <th class="sortable" data-sort="total_mcap">总市值</th>
+              <th class="sortable" data-sort="pe_med">中位PE</th>
+              <th class="sortable" data-sort="pe_pct">PE分位</th>
+              <th class="sortable" data-sort="pb_med">中位PB</th>
+              <th class="sortable" data-sort="pb_pct">PB分位</th>
+              <th class="sortable" data-sort="div_med">股息率</th>
+              <th class="sortable" data-sort="roe_med">ROE</th>
+              <th class="sortable" data-sort="pr_star_med">PR*</th>
+              <th class="sortable" data-sort="broken_net_pct">破净率</th>
+              <th class="center sortable sort-active" data-sort="temp" data-dir="asc">温度</th>
               <th class="center">联动</th>
             </tr>
           </thead>

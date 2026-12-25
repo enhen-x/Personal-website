@@ -12,6 +12,8 @@ export const STATE = {
     calcMode: "adaptive",
     indView: "heatmap",
     indSort: "temp_asc",
+    tblSortKey: "temp",
+    tblSortDir: "asc",
     sectorScope: "all",
     csi300Mode: "compact",
     csi300Data: null,

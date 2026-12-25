@@ -4154,6 +4154,63 @@ html, body {
   color: #0F766E;
   border: 1px solid rgba(15, 118, 110, 0.28);
 }
+.macro-ind-table-wrap {
+  max-height: none;
+  overflow-x: auto;
+}
+.macro-ind-table {
+  width: 100%;
+  table-layout: auto;
+  font-size: 11.5px;
+}
+.macro-ind-table thead th {
+  padding: 7px 6px;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.macro-ind-table thead th.sortable::after {
+  content: " ⇅";
+  font-size: 9.5px;
+  color: var(--ink-faint);
+  opacity: 0.45;
+}
+.macro-ind-table thead th.sortable:hover::after {
+  opacity: 0.9;
+}
+.macro-ind-table thead th.sort-active[data-dir="asc"]::after {
+  content: " ▲";
+  font-size: 9px;
+  color: var(--indigo);
+  opacity: 1;
+}
+.macro-ind-table thead th.sort-active[data-dir="desc"]::after {
+  content: " ▼";
+  font-size: 9px;
+  color: var(--indigo);
+  opacity: 1;
+}
+.macro-ind-table tbody td {
+  padding: 6px 6px;
+  white-space: nowrap;
+}
+.macro-ind-table .macro-tbl-acts {
+  display: inline-flex;
+  gap: 8px;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+}
+.macro-ind-table .macro-tbl-act {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--indigo);
+  font: inherit;
+  cursor: pointer;
+}
+.macro-ind-table .macro-tbl-act:hover {
+  text-decoration: underline;
+}
 .macro-inline-btn {
   margin-left: 6px;
   vertical-align: middle;
