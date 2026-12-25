@@ -45,11 +45,27 @@ function quantApiDevProxy() {
           const resolvedBase = (fileEnv.QUANT_API_BASE || initialShellBase || 'http://127.0.0.1:8000').trim().replace(/\/+$/, '');
           if (/\/api\/quant$/i.test(resolvedBase)) {
             const targetUrl = `${resolvedBase}${reqUrl.search}`;
-            const upstreamRes = await fetch(targetUrl, {
-              method: 'GET',
-              headers: { Accept: 'application/json' },
-              signal: AbortSignal.timeout(20000),
-            });
+            let upstreamRes = null;
+            for (let attempt = 0; attempt < 2; attempt++) {
+              try {
+                upstreamRes = await fetch(targetUrl, {
+                  method: 'GET',
+                  headers: { Accept: 'application/json' },
+                  signal: AbortSignal.timeout(35000),
+                });
+                if (attempt === 0 && (upstreamRes.status === 502 || upstreamRes.status === 503 || upstreamRes.status === 504)) {
+                  await new Promise((r) => setTimeout(r, 350));
+                  continue;
+                }
+                break;
+              } catch (fetchErr) {
+                if (attempt === 0) {
+                  await new Promise((r) => setTimeout(r, 350));
+                  continue;
+                }
+                throw fetchErr;
+              }
+            }
             res.statusCode = upstreamRes.status;
             upstreamRes.headers.forEach((value, key) => {
               const lk = key.toLowerCase();
@@ -75,9 +91,14 @@ function quantApiDevProxy() {
           res.end(bodyBuffer);
         } catch (err) {
           console.error('[dev-proxy /api/quant] unexpected error:', err);
-          res.statusCode = 500;
+          const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+          res.statusCode = isTimeout ? 504 : 500;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.end(JSON.stringify({ error: '本地开发代理异常', code: 'DEV_PROXY_ERROR' }));
+          res.end(JSON.stringify({
+            error: isTimeout ? '本地开发代理请求上游超时' : '本地开发代理异常',
+            code: isTimeout ? 'DEV_PROXY_TIMEOUT' : 'DEV_PROXY_ERROR',
+            detail: err?.message || '',
+          }));
         }
       });
     },

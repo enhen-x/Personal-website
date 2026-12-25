@@ -808,8 +808,24 @@ export async function ensureFullUniverse(onProgress, forceFresh = false) {
   UNIVERSE_CACHE.loadingPromise = (async () => {
     const pageLimit = 500;
     const baseParams = { sort_by: "avg_turnover_20d", sort_dir: "desc", limit: pageLimit, offset: 0 };
+    const fetchPageWithRetry = async (params, maxAttempts = 3) => {
+      let lastErr = null;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          return await quantFetch("/api/screener", params, { fresh: forceFresh });
+        } catch (err) {
+          lastErr = err;
+          const st = err?.status;
+          const retryable = !st || st === 500 || st === 502 || st === 503 || st === 504;
+          if (!retryable || attempt === maxAttempts) throw err;
+          await new Promise((r) => setTimeout(r, 450 * attempt));
+        }
+      }
+      throw lastErr;
+    };
+
     onProgress?.(0, null);
-    const first = await quantFetch("/api/screener", baseParams, { fresh: forceFresh });
+    const first = await fetchPageWithRetry(baseParams);
     const total = Number(first?.total || first?.items?.length || 0);
     const raw = [...(first?.items || [])];
     onProgress?.(raw.length, total);
@@ -820,10 +836,10 @@ export async function ensureFullUniverse(onProgress, forceFresh = false) {
     }
 
     let cursor = 0;
-    const workers = Array.from({ length: Math.min(4, offsets.length) }, async () => {
+    const workers = Array.from({ length: Math.min(3, offsets.length) }, async () => {
       while (cursor < offsets.length) {
         const off = offsets[cursor++];
-        const res = await quantFetch("/api/screener", { ...baseParams, offset: off }, { fresh: forceFresh });
+        const res = await fetchPageWithRetry({ ...baseParams, offset: off });
         if (Array.isArray(res?.items)) raw.push(...res.items);
         onProgress?.(Math.min(raw.length, total), total);
       }
