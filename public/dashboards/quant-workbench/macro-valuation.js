@@ -506,7 +506,7 @@ function getActiveWindow(data) {
     ? data.available_windows
     : ["5y"];
   if (avail.includes(STATE.macro.window)) return STATE.macro.window;
-  STATE.macro.window = avail.includes("since2016") ? "since2016" : (avail.includes("5y") ? "5y" : avail[0]);
+  STATE.macro.window = avail.includes("all") ? "all" : (avail.includes("since2016") ? "since2016" : (avail.includes("5y") ? "5y" : avail[0]));
   return STATE.macro.window;
 }
 
@@ -762,6 +762,10 @@ export function renderMacroValuationOverview() {
   document.querySelectorAll("#seg-macro-ind-view button").forEach(b => {
     b.classList.toggle("active", b.dataset.val === STATE.macro.indView);
   });
+  const indSortSel = document.getElementById("seg-macro-ind-sort");
+  if (indSortSel && indSortSel.value !== STATE.macro.indSort) {
+    indSortSel.value = STATE.macro.indSort || "temp_desc";
+  }
 
   const broad = data.broad || [];
   const allAMed = broad.find(x => x.code === "ALL_A_MED") || broad[0] || {};

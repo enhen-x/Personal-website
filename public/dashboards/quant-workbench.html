@@ -134,9 +134,9 @@
           <div class="seg" id="seg-macro-window">
             <button type="button" data-val="3y">3年</button>
             <button type="button" data-val="5y">5年</button>
-            <button type="button" data-val="since2016" class="active" title="2016年注册制/外资化后现代体制，彻底剥离07-08与15超级牛市">2016起</button>
+            <button type="button" data-val="since2016" title="2016年注册制/外资化后现代体制，彻底剥离07-08与15超级牛市">2016起</button>
             <button type="button" data-val="10y">10年</button>
-            <button type="button" data-val="all">全史</button>
+            <button type="button" data-val="all" class="active">全史</button>
           </div>
           <div class="seg" id="seg-macro-calc-mode" title="抗泡沫加权：时间半衰期5年 + 07-08/15超级泡沫期降权90% + 上尾极端周(>2.5σ)降权80%">
             <button type="button" data-val="adaptive" class="active">抗泡沫</button>
@@ -273,7 +273,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">二、31 个申万一级行业估值分位与温度地图</h2>
-          <span class="mod-desc">默认采用「2016起 · 抗泡沫加权」淡化08/15超级泡沫与局部尖峰；金融/周期/地产采用 75% PB分位 + 25% PE分位加权；点击「同业」或「筛选」一键联动跳转</span>
+          <span class="mod-desc">默认采用「全史 · 抗泡沫加权」淡化08/15超级泡沫与局部尖峰；金融/周期/地产采用 75% PB分位 + 25% PE分位加权；点击「同业」或「筛选」一键联动跳转</span>
         </div>
         <div class="inline-group">
           <select id="seg-macro-sector" class="select" style="width:118px;height:28px;font-size:12px;">
@@ -288,7 +288,7 @@
           </select>
           <select id="seg-macro-ind-sort" class="select" style="width:134px;height:28px;font-size:12px;">
             <option value="temp_asc">温度由低到高</option>
-            <option value="temp_desc">温度由高到低</option>
+            <option value="temp_desc" selected>温度由高到低</option>
             <option value="pb_pct_asc">PB分位由低到高</option>
             <option value="pe_pct_asc">PE分位由低到高</option>
             <option value="pr_asc">中位PR*由低到高</option>
@@ -333,7 +333,7 @@
               <th class="sortable" data-sort="roe_med">ROE</th>
               <th class="sortable" data-sort="pr_star_med">PR*</th>
               <th class="sortable" data-sort="broken_net_pct">破净率</th>
-              <th class="center sortable sort-active" data-sort="temp" data-dir="asc">温度</th>
+              <th class="center sortable sort-active" data-sort="temp" data-dir="desc">温度</th>
               <th class="center">联动</th>
             </tr>
           </thead>
