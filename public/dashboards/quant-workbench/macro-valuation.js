@@ -483,6 +483,7 @@ function getAbsValGuard(ind, temp) {
       return {
         cls: "guard-rich",
         label: "绝对偏贵",
+        shortLabel: "偏贵",
         tip: "历史泡沫拉低了相对分位，但当前绝对PE/PR*仍偏高，谨防伪低估"
       };
     }
@@ -492,6 +493,7 @@ function getAbsValGuard(ind, temp) {
       return {
         cls: "guard-cheap",
         label: "绝对低估",
+        shortLabel: "低估",
         tip: "低基数修复推高了相对分位，但绝对PB/PE/PR*仍处价值区"
       };
     }
@@ -875,46 +877,55 @@ export function renderMacroValuationOverview() {
       const rawH = ind.horizons?.[winKey] || {};
       const ti = tempTier(h.temp);
       const guard = getAbsValGuard(ind, h.temp);
-      const rawDiffHtml = (calcMode === "adaptive" && isFin(h.temp) && isFin(rawH.temp) && Math.abs(h.temp - rawH.temp) >= 5)
-        ? `<span class="macro-raw-diff" title="原始等权分位温度 ${rawH.temp.toFixed(0)}°，抗泡沫加权校准后为 ${h.temp.toFixed(0)}°">原${rawH.temp.toFixed(0)}°</span>`
-        : "";
+      const tempTxt = isFin(h.temp) ? `${Number(h.temp).toFixed(0)}°` : "--";
+      const showRawDiff = calcMode === "adaptive" && isFin(h.temp) && isFin(rawH.temp) && Math.abs(h.temp - rawH.temp) >= 5;
+      const rawTag = showRawDiff ? `<span class="macro-tile-raw">原${rawH.temp.toFixed(0)}°</span>` : "";
       const guardHtml = guard
-        ? `<span class="macro-guard-badge ${guard.cls}" title="${esc(guard.tip)}">${esc(guard.label)}</span>`
+        ? `<span class="macro-guard-badge ${guard.cls}" title="${esc(guard.tip)}">${esc(guard.shortLabel || guard.label)}</span>`
         : "";
+      const peTxt = isFin(ind.pe_med) ? `${Number(ind.pe_med).toFixed(1)}x` : "--";
+      const pbTxt = isFin(ind.pb_med) ? `${Number(ind.pb_med).toFixed(2)}x` : "--";
+      const pePctTxt = isFin(h.pe_pct) ? `${Number(h.pe_pct).toFixed(0)}%` : "--";
+      const pbPctTxt = isFin(h.pb_pct) ? `${Number(h.pb_pct).toFixed(0)}%` : "--";
+      const footLeft = isFin(ind.pr_star_med)
+        ? `PR* ${Number(ind.pr_star_med).toFixed(2)}`
+        : `息 ${isFin(ind.div_med) ? `${Number(ind.div_med).toFixed(1)}%` : "--"}`;
+      const rawInfo = isFin(rawH.temp) ? ` (原始 ${rawH.temp.toFixed(0)}°)` : "";
+      const tipParts = [
+        `${ind.name} · ${ind.sector_group} (${ind.count}只${ind.is_pb_heavy ? " · PB锚" : ""})`,
+        `温度 ${tempTxt}${rawInfo} [${ti.label}]`,
+        `PE ${peTxt} (${pePctTxt}) · PB ${pbTxt} (${pbPctTxt})`,
+        `股息 ${isFin(ind.div_med) ? `${Number(ind.div_med).toFixed(1)}%` : "--"} · PR* ${isFin(ind.pr_star_med) ? Number(ind.pr_star_med).toFixed(2) : "--"} · 击球 ${ind.pr_hit_count ?? 0}`,
+        guard ? `提示: ${guard.tip}` : "",
+        `点击进入同业对比`
+      ].filter(Boolean);
       return `
-        <div class="macro-ind-card ${ti.cls}" data-code="${esc(ind.code)}" data-name="${esc(ind.name)}">
-          <div class="macro-ind-head">
-            <div>
-              <div class="macro-ind-name">${esc(ind.name)}${guardHtml}</div>
-              <div class="macro-ind-meta">${esc(ind.sector_group)} · ${ind.count}只${ind.is_pb_heavy ? " · PB锚" : ""}${rawDiffHtml ? " " + rawDiffHtml : ""}</div>
-            </div>
-            <span class="macro-temp-pill ${ti.pillCls}">${isFin(h.temp) ? `${Number(h.temp).toFixed(0)}°` : "--"}</span>
+        <div class="macro-ind-card ${ti.cls}" data-code="${esc(ind.code)}" data-name="${esc(ind.name)}" title="${esc(tipParts.join("\n"))}">
+          <div class="macro-tile-top">
+            <span class="macro-ind-name">${esc(ind.name)}</span>
+            ${guardHtml}
           </div>
-          <div class="macro-dual-bars">
-            <div class="macro-bar-row">
-              <span>PE ${isFin(ind.pe_med) ? `${Number(ind.pe_med).toFixed(1)}x` : "--"}</span>
-              <span class="mono">${isFin(h.pe_pct) ? `${Number(h.pe_pct).toFixed(0)}%` : "--"}</span>
-            </div>
-            <div class="macro-pct-bar"><span style="width:${clamp(h.pe_pct || 0, 0, 100)}%;background:#3730A3;"></span></div>
-            <div class="macro-bar-row">
-              <span>PB ${isFin(ind.pb_med) ? `${Number(ind.pb_med).toFixed(2)}x` : "--"}</span>
-              <span class="mono">${isFin(h.pb_pct) ? `${Number(h.pb_pct).toFixed(0)}%` : "--"}</span>
-            </div>
-            <div class="macro-pct-bar"><span style="width:${clamp(h.pb_pct || 0, 0, 100)}%;background:#0F766E;"></span></div>
+          <div class="macro-tile-mid">
+            <div><span class="macro-tile-temp">${tempTxt}</span>${rawTag}</div>
+            <div class="macro-tile-kv">PE ${peTxt}<br/>PB ${pbTxt}</div>
           </div>
-          <div class="macro-ind-stats mono">
-            <span>股息 ${isFin(ind.div_med) ? `${Number(ind.div_med).toFixed(1)}%` : "--"}</span>
-            <span>PR* ${isFin(ind.pr_star_med) ? Number(ind.pr_star_med).toFixed(2) : "--"}</span>
-            <span>击球 ${ind.pr_hit_count ?? 0}</span>
-          </div>
-          <div class="macro-card-actions">
-            <button type="button" class="btn-mini btn-macro-cmp" data-code="${esc(ind.code)}">同业 →</button>
-            <button type="button" class="btn-mini btn-macro-scr" data-name="${esc(ind.name)}">筛选 →</button>
+          <div class="macro-tile-foot">
+            <span class="mono">${esc(footLeft)}</span>
+            <span class="macro-tile-acts">
+              <button type="button" class="macro-tile-act btn-macro-cmp" data-code="${esc(ind.code)}">同业</button>
+              <button type="button" class="macro-tile-act btn-macro-scr" data-name="${esc(ind.name)}">筛选</button>
+            </span>
           </div>
         </div>
       `;
     }).join("");
 
+    heatEl.querySelectorAll(".macro-ind-card").forEach(card => {
+      card.addEventListener("click", (e) => {
+        if (e.target.closest(".btn-macro-scr")) return;
+        _handlers.onJumpIndustryCompare?.(card.dataset.code);
+      });
+    });
     heatEl.querySelectorAll(".btn-macro-cmp").forEach(btn => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
