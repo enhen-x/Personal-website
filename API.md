@@ -15,7 +15,7 @@
 ## 1. Vercel 透明代理层（`api/quant.js`）
 
 - **请求格式**：`GET /api/quant?endpoint=<ALLOWED_PATH>&<query_params>&v=5&fresh=1`
-- **白名单（`ALLOWED_ENDPOINT_PATTERNS`）**：`/health`、`/api/overview`、`/api/stocks`、`/api/stocks/bundles`、`/api/portfolio/series`、`/api/screener`、`/api/market/valuation-overview`、`/api/industries/indices`、`/api/industries/catalog`、`/api/industries/members`、`/api/stocks/{code}/(kline|financials|peers|shares|bundle)`。
+- **白名单（`ALLOWED_ENDPOINT_PATTERNS`）**：`/health`、`/api/overview`、`/api/stocks`、`/api/stocks/bundles`、`/api/portfolio/series`、`/api/screener`、`/api/market/valuation-overview`、`/api/industries/indices`、`/api/industries/catalog`、`/api/industries/members`、`/api/holdings`、`/api/stocks/{code}/(kline|financials|peers|shares|bundle)`。
 - **缓存策略（CDN / 浏览器）**：
   | 端点 | `Cache-Control` / `CDN-Cache-Control` |
   | :--- | :--- |
@@ -25,7 +25,7 @@
   | `/api/market/valuation-overview` | `max-age=300, s-maxage=3600, stale-while-revalidate=14400` |
   | `/api/industries/indices` | `max-age=300, s-maxage=3600, stale-while-revalidate=14400` |
   | `/api/industries/catalog`、`/members` | `max-age=300, s-maxage=3600, stale-while-revalidate=86400` |
-  | `/api/stocks`、`/bundles`、`/portfolio/series`、`/{code}/bundle` | `max-age=120, s-maxage=600, stale-while-revalidate=3600` |
+  | `/api/stocks`、`/bundles`、`/portfolio/series`、`/holdings`、`/{code}/bundle` | `max-age=120, s-maxage=600, stale-while-revalidate=3600` |
   | `/api/stocks/{code}/kline` | `max-age=60, s-maxage=300, stale-while-revalidate=3600` |
   | `/api/stocks/{code}/(financials|shares)` | `max-age=300, s-maxage=3600, stale-while-revalidate=86400` |
   | `/api/stocks/{code}/peers` | `max-age=120, s-maxage=3600, stale-while-revalidate=86400` |
@@ -62,6 +62,7 @@
 | 13 | `GET /api/industries/catalog` | 是 | 申万 2021 一/二/三级完整行业树（含成分家数与总市值） |
 | 14 | `GET /api/industries/members` | 是 | 指定申万一/二/三级行业成分股列表与核心指标 |
 | 15 | `GET /api/industries/indices` | 是 | 2005 至今 31 申万一级流通市值加权全收益指数与 `ALL_A`（含 `compact=1` 预计算 gzip） |
+| 16 | `GET /api/holdings` | 是 | 脱敏持仓明细快照（仓位比例、行业/个股分布、区间净值走势、收益率与交易流水；服务端剥离全部绝对金额） |
 
 ---
 
@@ -102,7 +103,7 @@
   - `min_roe_5y`（`roe_5y_mean >=`）、`max_roe_std`（`roe_5y_std <=`）
   - `min_ocf_3y`（`ocf_to_np_3y >=`）、`max_ag`（`ag_pct <=`）
   - `min_listed_years`（`listed_years >=`）、`exclude_loss_5y`（`bool`，过滤 `COALESCE(loss_in_5y,0)=0`）
-  - `min_div_to_fin_all`（`div_to_fin_all >=`）、`min_div_to_fin_5y`（`div_to_fin_5y >=`）
+  - `min_div_to_fin_all`（`div_to_fin_all >=`，建议作反抽血门槛 `>=1.0`）、`min_net_sh_yield_5y`（`net_sh_yield_5y_pct >=`，%，主排序指标）、`min_div_to_fin_ann`（`div_to_fin_ann >=`，倍/年）、`min_div_to_fin_5y`（`div_to_fin_5y >=`）
 - 排序分页：`sort_by`（白名单见下，默认 `avg_turnover_20d`）、`sort_dir`（`asc`/`desc`）、`limit`（`1~500`）、`offset`（`>=0`）
 
 **54 个基础字段**：
@@ -138,12 +139,15 @@
 | `acc_avg_pct` | `double` | 实证慢变量精确口径 `(TTM 净利润 - TTM OCF) / 平均总资产`（%） |
 | `droe_pp` | `double` | 1 阶 ΔROE 同比变化（百分点） |
 | `rev_declining_2y` | `int32` | 连续 2 年营业收入负增长超 10% 标记（`1`/`0`） |
-| `div_to_fin_all` | `double` | 全史（2005 至今）累计分红+注销回购 / 累计股权融资（倍，`99.9` 表示零融资现金奶牛） |
-| `div_to_fin_5y` | `double` | 近 5 年累计分红+注销回购 / 累计股权再融资（倍，`99.9` 表示零再融资） |
-| `cum_div_all` | `double` | 全史（2005 至今）累计现金分红 + 注销式回购金额（元） |
-| `cum_eq_fin_all` | `double` | 全史（2005 至今）累计股权融资估算金额（元） |
+| `div_to_fin_all` | `double` | 全史（上市起，取消 2005 截断）累计分红+严格注销回购 / 累计股权融资（倍，上限 `999.0`，`9999.0` 表示零融资；**建议作反抽血门槛 `>=1.0x`**；先 H 后 A / 红筹回 A 标的 `初H股占比 >= 35%` 如中国海油/中国移动采用纯 A 股股东口径 `A股分红+A股回购 ÷ A股融资`） |
+| `div_to_fin_ann` | `double` | 年化回报/融资比 `div_to_fin_all / max(1, 统计年数)`（倍/年，辅助参考，受低发行价新股影响） |
+| `div_to_fin_5y` | `double` | 近 5 年累计分红+严格注销回购 / 实质股权再融资（剔除仅含微额激励/期权行权 `<1% 市值` 或 `<5% 分红` 的噪音，倍，`9999.0` 表示无实质再融资） |
+| `net_sh_yield_5y_pct` | `double` | **近 5 年年均净股东回报率（%）** = `((5Y分红+回购 − 5Y股权再融资) / min(5, 上市年数) / 当前总市值) × 100`，消除低发行价、换股回A与上市年限小分母失真，适合横向排序 |
+| `cum_div_all` | `double` | 全史（上市起）累计现金分红 + 严格注销式回购金额（元） |
+| `cum_eq_fin_all` | `double` | 全史（上市起）累计股权融资（Clean-Surplus 净资产注入法 + `allotment_price` 配股价交叉校验，兼容 2005 前 IPO 与 A+H 发行，元） |
+| `sh_fin_since_yr` | `int32` | 回报/融资比实际起算年份（如 `2001`、`1996`、`2022`） |
 
-**17 个后端预计算 PR-v2 与慢变量衍生列（总计 `100` 列，前端单次请求直出）**：
+**17 个后端预计算 PR-v2 与慢变量衍生列（总计 `103` 列，前端单次请求直出）**：
 `is_st`, `is_shell30`, `bm`, `ep_pct`, `ocfa_pct`, `acc_pct`, `slow_score`, `slow_factors`, `pr_track`, `pr_base`, `pr_n`, `pr_star`, `pr_star_util_kr`, `broad_div_yield_pct`, `ocf_ratio_disp`, `pr_severe`, `pr_history_lt_5y`；并新增支持服务端过滤参数 `ex_shell30`、`ex_st`、`ex_bj`、`per_ind`、`min_bm`、`min_ep`、`min_ocfa`、`max_acc`、`min_slow_score`、`pr_track`、`pr_double5`、`pr_util_kr`、`pr_clean_only`、`pr_min5y`、`max_pr_star`、`max_pr_base`、`min_broad_div`、`max_pr_n` 及响应 `meta`（`precomputed_v2`, `mcap_cut30`, `industries`, `universe_count`, `col_count`）。
 
 ### 3.5 `GET /api/market/valuation-overview` *(P6-1 新增，v2 抗泡沫加权已上线)*

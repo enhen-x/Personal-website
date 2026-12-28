@@ -280,7 +280,7 @@ function clusterSortIndices(corrMat, avgCorrs) {
 
 function corrCellColors(r, isDiag) {
   if (isDiag) {
-    return { bg: "#f1f5f9", fg: "#64748b" };
+    return { bg: "#f8fafc", fg: "#94a3b8" };
   }
   if (r === null || !Number.isFinite(r)) {
     return { bg: "#fafaf9", fg: "#9ca3af" };
@@ -681,15 +681,119 @@ function renderSummaryKpis(ctx) {
   }
 }
 
+let _matrixViewMode = "auto";
+let _lastRenderedMatrixMode = "";
+let _rankBaseCode = "";
+let _matrixResizeObserver = null;
+
+function resolveEffectiveMatrixView(width, n) {
+  if (_matrixViewMode !== "auto") return _matrixViewMode;
+  if (n <= 12) return "numeric";
+  if (width > 0 && width < 600) return "rank";
+  if (width > 0 && width < 1060) return "blocks";
+  return "numeric";
+}
+
+function renderCorrRankingView(container, ctx) {
+  const { items, activeMat, ordRawMat, ordResMat } = ctx;
+  const tip = document.getElementById("ind-matrix-tooltip");
+  if (tip) tip.style.display = "none";
+
+  let baseIdx = items.findIndex(it => it.code === _rankBaseCode);
+  if (baseIdx < 0) baseIdx = Math.max(0, Math.min(ctx.idxA || 0, items.length - 1));
+  const baseItem = items[baseIdx];
+  _rankBaseCode = baseItem.code;
+
+  const entries = [];
+  for (let j = 0; j < items.length; j++) {
+    if (j === baseIdx) continue;
+    const r = activeMat[baseIdx][j];
+    if (r === null || !Number.isFinite(r)) continue;
+    entries.push({
+      idx: j,
+      item: items[j],
+      r,
+      rawR: ordRawMat[baseIdx][j],
+      resR: ordResMat[baseIdx][j]
+    });
+  }
+  entries.sort((a, b) => a.r - b.r);
+
+  const minE = entries[0];
+  const maxE = entries[entries.length - 1];
+  const maxAbs = Math.max(0.4, ...entries.map(e => Math.abs(e.r)));
+
+  const optionsHtml = items.map(it =>
+    `<option value="${esc(it.code)}"${it.code === baseItem.code ? " selected" : ""}>${esc(it.name)}（${esc(it.sector_group)}）</option>`
+  ).join("");
+
+  const rowsHtml = entries.map(e => {
+    const pct = clamp((Math.abs(e.r) / maxAbs) * 50, 1, 50);
+    const isNeg = e.r < 0;
+    const barStyle = isNeg
+      ? `right:50%;width:${pct.toFixed(1)}%;background:${corrCellColors(e.r, false).bg};`
+      : `left:50%;width:${pct.toFixed(1)}%;background:${corrCellColors(e.r, false).bg};`;
+    const valCls = isNeg ? "is-neg" : "is-pos";
+    const isActivePair = (e.item.code === STATE.industry.pairA && baseItem.code === STATE.industry.pairB) ||
+      (e.item.code === STATE.industry.pairB && baseItem.code === STATE.industry.pairA);
+    const tipTxt = `原始 ${e.rawR !== null ? (e.rawR >= 0 ? "+" : "") + e.rawR.toFixed(3) : "--"} / 去大盘 ${e.resR !== null ? (e.resR >= 0 ? "+" : "") + e.resR.toFixed(3) : "--"} · 点击查看双行业走势`;
+    return `<button type="button" class="ind-rank-row${isActivePair ? " is-active-pair" : ""}" data-rank-code="${esc(e.item.code)}" title="${esc(tipTxt)}">
+      <span class="ind-rank-name">${esc(e.item.name)}</span>
+      <span class="ind-rank-track"><i class="ind-rank-axis"></i><i class="ind-rank-bar" style="${barStyle}"></i></span>
+      <span class="ind-rank-val mono ${valCls}">${e.r >= 0 ? "+" : ""}${e.r.toFixed(2)}</span>
+    </button>`;
+  }).join("");
+
+  container.innerHTML = `<div class="ind-rank-view">
+    <div class="ind-rank-head">
+      <div class="ind-rank-picker">
+        <span class="ind-ctrl-label">基准行业</span>
+        <select id="ind-rank-base" class="select ind-rank-select" aria-label="选择基准行业">${optionsHtml}</select>
+      </div>
+      <div class="ind-rank-summary">
+        ${minE ? `<span class="ind-rank-badge is-neg">最对冲 ${esc(minE.item.name)} ${minE.r >= 0 ? "+" : ""}${minE.r.toFixed(2)}</span>` : ""}
+        ${maxE ? `<span class="ind-rank-badge is-pos">最同频 ${esc(maxE.item.name)} ${maxE.r >= 0 ? "+" : ""}${maxE.r.toFixed(2)}</span>` : ""}
+      </div>
+    </div>
+    <div class="ind-rank-list">${rowsHtml}</div>
+  </div>`;
+
+  const selEl = container.querySelector("#ind-rank-base");
+  if (selEl) {
+    selEl.addEventListener("change", (ev) => {
+      _rankBaseCode = ev.target.value;
+      renderCorrRankingView(container, ctx);
+    });
+  }
+  container.querySelectorAll(".ind-rank-row[data-rank-code]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      selectIndustryPair(baseItem.code, btn.dataset.rankCode, true);
+    });
+  });
+}
+
 function renderCorrMatrix(ctx) {
   const container = document.getElementById("ind-matrix-scroll");
   if (!container) return;
 
-  const { items, activeMat, ordRawMat, ordResMat, idxA, idxB } = ctx;
+  const { items, activeMat, idxA, idxB } = ctx;
   const n = items.length;
   const compact = n > 16;
+  const wrapW = container.clientWidth || document.getElementById("ind-matrix-wrap")?.clientWidth || window.innerWidth;
+  const viewMode = resolveEffectiveMatrixView(wrapW, n);
+  _lastRenderedMatrixMode = viewMode;
 
-  let html = `<table class="ind-corr-table${compact ? " is-compact" : ""}" id="ind-corr-table"><thead><tr>`;
+  document.querySelectorAll("#seg-ind-matrix-view button").forEach(b => {
+    b.classList.toggle("active", b.dataset.val === _matrixViewMode);
+  });
+
+  if (viewMode === "rank") {
+    renderCorrRankingView(container, ctx);
+    return;
+  }
+
+  const isBlocks = viewMode === "blocks";
+  let html = `<table class="ind-corr-table${compact ? " is-compact" : ""}${isBlocks ? " is-blocks" : ""}" id="ind-corr-table"><thead><tr>`;
   html += `<th class="ind-corner-cell"><span class="ind-corner-lbl">${n}×${n}</span></th>`;
   for (let j = 0; j < n; j++) {
     const ind = items[j];
@@ -708,7 +812,8 @@ function renderCorrMatrix(ctx) {
       const v = activeMat[i][j];
       const { bg, fg } = corrCellColors(v, isDiag);
       const isActivePair = (i === idxA && j === idxB) || (i === idxB && j === idxA);
-      html += `<td class="ind-cell${isDiag ? " is-diag" : ""}${isActivePair ? " is-active-pair" : ""}" data-r="${i}" data-c="${j}" style="background:${bg};color:${fg};">${fmtCorrCell(v, compact)}</td>`;
+      const cellTxt = isBlocks ? "" : fmtCorrCell(v, compact);
+      html += `<td class="ind-cell${isDiag ? " is-diag" : ""}${isActivePair ? " is-active-pair" : ""}" data-r="${i}" data-c="${j}" style="background:${bg};color:${fg};">${cellTxt}</td>`;
     }
     html += `</tr>`;
   }
@@ -1429,6 +1534,29 @@ export function bindIndustryEvents() {
       }
     });
   });
+
+  // Matrix adaptive view mode switcher (自动 / 数字 / 色块 / 排行)
+  document.querySelectorAll("#seg-ind-matrix-view button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      _matrixViewMode = btn.dataset.val || "auto";
+      if (_lastComputed) renderCorrMatrix(_lastComputed);
+    });
+  });
+
+  const matrixWrapEl = document.getElementById("ind-matrix-wrap");
+  if (matrixWrapEl && typeof ResizeObserver !== "undefined" && !_matrixResizeObserver) {
+    _matrixResizeObserver = new ResizeObserver(() => {
+      if (_matrixViewMode !== "auto" || !_lastComputed || STATE.activeTab !== "industry") return;
+      const w = document.getElementById("ind-matrix-scroll")?.clientWidth || matrixWrapEl.clientWidth;
+      const next = resolveEffectiveMatrixView(w, _lastComputed.items.length);
+      if (next !== _lastRenderedMatrixMode) {
+        requestAnimationFrame(() => {
+          if (_lastComputed) renderCorrMatrix(_lastComputed);
+        });
+      }
+    });
+    _matrixResizeObserver.observe(matrixWrapEl);
+  }
 
   // Pair selectors & quick buttons
   document.getElementById("ind-pair-a")?.addEventListener("change", (e) => {

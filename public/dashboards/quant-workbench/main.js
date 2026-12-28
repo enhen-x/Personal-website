@@ -1,5 +1,6 @@
 import { esc, fmtNum, fmtPct, fmtMoneyShort, clamp, downloadCsv } from "./utils.js";
 import { STATE, initPersistedLists, saveWatchlist, saveCompareList } from "./state.js";
+import { initShell } from "./shell.js";
 import { quantFetch, fetchFinancialsChecked, fetchSharesSafe, fetchStockBundle, unpackBundleKline, showGlobalAlert, clearGlobalAlert } from "./api.js";
 import { renderHealthAndStatus, renderOverview, runSnapshotScan, runStockProbe, exportInspectReportCsv, loadInspectData } from "./inspect.js";
 import {
@@ -9,6 +10,7 @@ import {
   clearScreenerInputs,
   setScreenerStrategyTab,
   renderScreenerTable,
+  sortScreenerLocally,
   runScreener,
   enrichScreenerSlowVars,
   enrichScreenerPrVars,
@@ -73,6 +75,14 @@ import {
   bindPortfolioEvents,
   resizePortfolioCharts
 } from "./portfolio-opt.js";
+import {
+  setHoldingsHandlers,
+  loadHoldingsData,
+  ensureHoldingsLoadedSilently,
+  renderHoldingsAll,
+  bindHoldingsEvents,
+  resizeHoldingsCharts
+} from "./holdings.js";
 
 if (window.self !== window.top) {
   document.documentElement.classList.add("is-embedded");
@@ -140,6 +150,7 @@ function parseHash() {
   }
   if (raw === "screener") return { tab: "screener" };
   if (raw === "inspect") return { tab: "inspect" };
+  if (raw === "holdings") return { tab: "holdings" };
   return { tab: "macro" };
 }
 
@@ -160,6 +171,7 @@ function setTab(tab, opts = {}) {
   document.getElementById("pane-stock")?.classList.toggle("hidden", tab !== "stock");
   document.getElementById("pane-screener")?.classList.toggle("hidden", tab !== "screener");
   document.getElementById("pane-inspect")?.classList.toggle("hidden", tab !== "inspect");
+  document.getElementById("pane-holdings")?.classList.toggle("hidden", tab !== "holdings");
 
   const noteEl = document.getElementById("tab-context-note");
   if (tab === "macro") {
@@ -228,11 +240,15 @@ function setTab(tab, opts = {}) {
       requestAnimationFrame(() => renderAllStockCharts());
     }
   } else if (tab === "screener") {
-    noteEl.textContent = "100 字段预计算快照 + 增强型市赚率 PR-v2 + 实证慢变量五件套（后端直出 · 申万行业分轨 · 双5红利 · 去壳30%）";
+    noteEl.textContent = "103 字段预计算快照 + 增强型市赚率 PR-v2 + 实证慢变量五件套（后端直出 · 申万行业分轨 · 双5红利 · 去壳30%）";
     if (!STATE.screenerLoaded) runScreener(false);
   } else if (tab === "inspect") {
     noteEl.textContent = "全库就绪度、数据新鲜度、同步任务与个股样本交叉检验";
     if (!STATE.inspectLoaded) loadInspectData();
+  } else if (tab === "holdings") {
+    noteEl.textContent = "合并持仓明细、行业分布、区间净值走势、交易记录与清仓复盘（每交易日 20:30 自动同步）";
+    if (!STATE.holdings.loaded) loadHoldingsData(false);
+    else requestAnimationFrame(() => renderHoldingsAll());
   }
 
   if (updateHash) {
@@ -290,33 +306,43 @@ function renderStockKPIs() {
     p1.textContent = fmtPct(dayPct, 2, true);
     document.getElementById("stk-kpi1-bar").style.width = `${clamp(50 + dayPct * 5, 5, 100)}%`;
     document.getElementById("stk-kpi1-bar").style.background = dayPct >= 0 ? "var(--crimson)" : "var(--emerald)";
-    document.getElementById("stk-kpi1-meta").textContent = `交易日 ${last.date} · 不复权口径 · 成交额 ${fmtMoneyShort(last.turnover)}`;
+    const m1 = document.getElementById("stk-kpi1-meta");
+    m1.textContent = `${last.date} · 成交 ${fmtMoneyShort(last.turnover)}`;
+    m1.title = `交易日 ${last.date} · 不复权口径 · 成交额 ${fmtMoneyShort(last.turnover)}`;
   } else {
     document.getElementById("stk-kpi1-val").textContent = "--";
     document.getElementById("stk-kpi1-meta").textContent = "暂无不复权行情数据";
   }
 
-  if (items.length) {
-    const last = items[items.length - 1];
-    const first = items[0];
-    const periodPct = first.close > 0 ? ((last.close / first.close - 1) * 100) : 0;
-    let hi = -Infinity;
-    let lo = Infinity;
-    for (const it of items) {
-      if (it.high != null && it.high > hi) hi = it.high;
-      if (it.low != null && it.low < lo) lo = it.low;
-    }
+  const k2v = document.getElementById("stk-kpi2-val");
+  if (k2v) {
+    if (items.length) {
+      const last = items[items.length - 1];
+      const first = items[0];
+      const periodPct = first.close > 0 ? ((last.close / first.close - 1) * 100) : 0;
+      let hi = -Infinity;
+      let lo = Infinity;
+      for (const it of items) {
+        if (it.high != null && it.high > hi) hi = it.high;
+        if (it.low != null && it.low < lo) lo = it.low;
+      }
 
-    document.getElementById("stk-kpi2-val").textContent = fmtPct(periodPct, 2, true);
-    const p2 = document.getElementById("stk-kpi2-pill");
-    p2.className = `status-pill ${periodPct >= 0 ? "pill-hot" : "pill-pass"}`;
-    p2.textContent = `${items.length} 交易日`;
-    const posInRange = hi > lo ? ((last.close - lo) / (hi - lo)) * 100 : 50;
-    document.getElementById("stk-kpi2-bar").style.width = `${clamp(posInRange, 0, 100)}%`;
-    document.getElementById("stk-kpi2-meta").textContent = `区间低 ${fmtNum(lo)} / 高 ${fmtNum(hi)} · 当前位于区间 ${posInRange.toFixed(0)}% 分位`;
-  } else {
-    document.getElementById("stk-kpi2-val").textContent = "--";
-    document.getElementById("stk-kpi2-meta").textContent = "暂无区间数据";
+      k2v.textContent = fmtPct(periodPct, 2, true);
+      const p2 = document.getElementById("stk-kpi2-pill");
+      if (p2) {
+        p2.className = `status-pill ${periodPct >= 0 ? "pill-hot" : "pill-pass"}`;
+        p2.textContent = `${items.length} 交易日`;
+      }
+      const posInRange = hi > lo ? ((last.close - lo) / (hi - lo)) * 100 : 50;
+      const b2 = document.getElementById("stk-kpi2-bar");
+      if (b2) b2.style.width = `${clamp(posInRange, 0, 100)}%`;
+      const m2 = document.getElementById("stk-kpi2-meta");
+      if (m2) m2.textContent = `区间低 ${fmtNum(lo)} / 高 ${fmtNum(hi)} · 当前位于区间 ${posInRange.toFixed(0)}% 分位`;
+    } else {
+      k2v.textContent = "--";
+      const m2 = document.getElementById("stk-kpi2-meta");
+      if (m2) m2.textContent = "暂无区间数据";
+    }
   }
 
   const inc0 = fin?.income_statements?.[0];
@@ -326,7 +352,9 @@ function renderStockKPIs() {
   if (inc0) {
     document.getElementById("stk-kpi3-val").textContent = `${inc0.fiscal_year || "--"}${inc0.fiscal_period || ""}`;
     document.getElementById("stk-kpi3-pill").textContent = inc0.report_date || "--";
-    document.getElementById("stk-kpi3-meta").textContent = `报告期末: ${inc0.period_end || "--"} · 累计加载 ${fin.income_statements.length} 期`;
+    const m3 = document.getElementById("stk-kpi3-meta");
+    m3.textContent = `期末 ${inc0.period_end || "--"} · ${fin.income_statements.length} 期`;
+    m3.title = `报告期末: ${inc0.period_end || "--"} · 累计加载 ${fin.income_statements.length} 期`;
 
     document.getElementById("stk-kpi4-val").textContent = fmtMoneyShort(inc0.q_parent_holder_net_profit);
     const qMargin = inc0.q_operating_income > 0 && inc0.q_parent_holder_net_profit !== null
@@ -336,8 +364,9 @@ function renderStockKPIs() {
     p4.className = `status-pill ${qMargin !== null && qMargin >= 15 ? "pill-pass" : "pill-mid"}`;
     p4.textContent = qMargin !== null ? `净利率 ${qMargin.toFixed(1)}%` : "单季";
     document.getElementById("stk-kpi4-bar").style.width = `${clamp((qMargin || 0) * 2, 0, 100)}%`;
-    document.getElementById("stk-kpi4-meta").textContent =
-      `单季营收 ${fmtMoneyShort(inc0.q_operating_income)} · 累计归母净利 ${fmtMoneyShort(inc0.parent_holder_net_profit)}`;
+    const m4 = document.getElementById("stk-kpi4-meta");
+    m4.textContent = `营收 ${fmtMoneyShort(inc0.q_operating_income)} · 累计 ${fmtMoneyShort(inc0.parent_holder_net_profit)}`;
+    m4.title = `单季营收 ${fmtMoneyShort(inc0.q_operating_income)} · 累计归母净利 ${fmtMoneyShort(inc0.parent_holder_net_profit)}`;
   } else {
     document.getElementById("stk-kpi3-val").textContent = "--";
     document.getElementById("stk-kpi4-val").textContent = "--";
@@ -354,8 +383,9 @@ function renderStockKPIs() {
     p5.className = `status-pill ${ratio !== null && ratio >= 0.8 ? "pill-pass" : "pill-mid"}`;
     p5.textContent = ratio !== null ? `OCF/净利 ${ratio.toFixed(2)}x` : "负债率";
     document.getElementById("stk-kpi5-bar").style.width = `${clamp(debtPct || 0, 0, 100)}%`;
-    document.getElementById("stk-kpi5-meta").textContent =
-      `单季经营现金流 ${fmtMoneyShort(qOcf)} · 资产总计 ${fmtMoneyShort(bal0?.assets_total)}`;
+    const m5 = document.getElementById("stk-kpi5-meta");
+    m5.textContent = `OCF ${fmtMoneyShort(qOcf)} · 资产 ${fmtMoneyShort(bal0?.assets_total)}`;
+    m5.title = `单季经营现金流 ${fmtMoneyShort(qOcf)} · 资产总计 ${fmtMoneyShort(bal0?.assets_total)}`;
   } else {
     document.getElementById("stk-kpi5-val").textContent = "--";
   }
@@ -668,6 +698,13 @@ async function loadStockDashboard(code) {
     // Progressive render: paint KPIs + primary K-line chart on the first frame, then valuation/audit/tables
     renderStockKPIs();
     renderStockKlineCharts();
+    if (!STATE.holdings.data) {
+      ensureHoldingsLoadedSilently(() => {
+        if (STATE.activeTab === "stock" && STATE.stock.code === clean && STATE.stock.klineData) {
+          renderStockKlineCharts();
+        }
+      });
+    }
     requestAnimationFrame(() => {
       if (STATE.stock.code !== clean) return;
       renderStockValuation();
@@ -749,6 +786,7 @@ function bindEvents() {
     else if (STATE.activeTab === "compare") loadComparePeers(true);
     else if (STATE.activeTab === "industry") loadIndustryCorrelation(true);
     else if (STATE.activeTab === "portfolio") loadPortfolioData(true);
+    else if (STATE.activeTab === "holdings") loadHoldingsData(true);
     else if (STATE.activeTab === "macro") {
       loadMacroValuationOverview(true);
       const f = document.getElementById("macro-embed-frame");
@@ -789,8 +827,15 @@ function bindEvents() {
   document.getElementById("scr-form").addEventListener("keydown", (e) => {
     if (e.key === "Enter") runScreener(true);
   });
-  document.getElementById("f-sort-by").addEventListener("change", () => runScreener(true));
-  document.getElementById("f-sort-dir").addEventListener("change", () => runScreener(true));
+  const handleSortChange = () => {
+    const sb = document.getElementById("f-sort-by").value;
+    const sd = document.getElementById("f-sort-dir").value;
+    if (!STATE.screenerLoaded || !sortScreenerLocally(sb, sd)) {
+      runScreener(true);
+    }
+  };
+  document.getElementById("f-sort-by").addEventListener("change", handleSortChange);
+  document.getElementById("f-sort-dir").addEventListener("change", handleSortChange);
   document.getElementById("f-limit").addEventListener("change", () => runScreener(true));
   ["f-ex-shell30", "f-ex-st", "f-ex-bj", "f-sw-l1", "f-per-ind", "f-pr-track", "f-pr-double5", "f-pr-util-kr", "f-pr-clean-only", "f-pr-min5y"].forEach(id => {
     document.getElementById(id)?.addEventListener("change", () => runScreener(true));
@@ -831,7 +876,7 @@ function bindEvents() {
       } else if (STATE.screener.view === "slow") {
         setScreenerStrategyTab("slow");
       }
-      if ((STATE.screener.view === "slow" || STATE.screener.view === "pr") && !STATE.screener.clientMode) {
+      if (!STATE.screenerLoaded) {
         runScreener(false);
       } else if (prevView !== STATE.screener.view) {
         renderScreenerTable();
@@ -934,6 +979,10 @@ function bindEvents() {
       STATE.stock[id.replace("chk-", "")] = e.target.checked;
       renderStockKlineCharts();
     });
+  });
+  document.getElementById("chk-trades")?.addEventListener("change", (e) => {
+    STATE.stock.showTrades = e.target.checked;
+    renderStockKlineCharts();
   });
 
   // Valuation controls
@@ -1216,8 +1265,8 @@ function bindEvents() {
     if (!rows.length) return;
     downloadCsv(
       `${STATE.stock.code}_${STATE.stock.stmtType}.csv`,
-      cols.map(c => FIELD_ZH[c] ? `${FIELD_ZH[c]}(${c})` : c),
-      rows.map(r => cols.map(c => r[c]))
+      cols.map(c => c === "__period__" ? "报告期" : (FIELD_ZH[c] ? `${FIELD_ZH[c]}(${c})` : c)),
+      rows.map(r => cols.map(c => c === "__period__" ? `${r.fiscal_year || ""}${r.fiscal_period || ""}` : r[c]))
     );
   });
 
@@ -1501,6 +1550,22 @@ function bindEvents() {
       renderCompareResults();
     });
   }
+  const cmpTblViewSeg = document.getElementById("seg-cmp-table-view");
+  if (cmpTblViewSeg) {
+    cmpTblViewSeg.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-view]");
+      if (!btn) return;
+      STATE.compare.tableView = btn.dataset.view || "core";
+      renderCompareResults();
+    });
+  }
+  const cmpTblDetBtn = document.getElementById("btn-cmp-tbl-details");
+  if (cmpTblDetBtn) {
+    cmpTblDetBtn.addEventListener("click", () => {
+      STATE.compare.tableDetails = !STATE.compare.tableDetails;
+      renderCompareResults();
+    });
+  }
   document.getElementById("btn-cmp-arrows").addEventListener("click", () => {
     STATE.compare.showGrowthArrows = !STATE.compare.showGrowthArrows;
     renderCompareResults();
@@ -1574,11 +1639,14 @@ function bindEvents() {
         resizeIndustryCharts();
       } else if (STATE.activeTab === "portfolio") {
         resizePortfolioCharts();
+      } else if (STATE.activeTab === "holdings") {
+        resizeHoldingsCharts();
       }
     }, 120);
   });
   bindIndustryEvents();
   bindPortfolioEvents();
+  bindHoldingsEvents();
   bindMacroEvents();
   initMacroIframeAutoResize();
 }
@@ -1626,6 +1694,9 @@ function initApp() {
       renderWatchlistBar();
     }
   });
+  setHoldingsHandlers({
+    onOpenStock: openStockTab
+  });
   setMacroHandlers({
     onJumpIndustryCompare: (swL1Code) => {
       if (!swL1Code) return;
@@ -1653,6 +1724,10 @@ function initApp() {
   initScreenerSortOptions();
   applyScreenerPreset("liquid");
   bindEvents();
+  initShell({
+    onSwitchTab: (tab) => setTab(tab),
+    onOpenStock: (code) => openStockTab(code, false)
+  });
   syncStockWatchButton();
   renderWatchlistBar();
 

@@ -2018,9 +2018,12 @@ export function analyzeEarningsReport(finData, shareData = null, opts = {}) {
   const sym = finData?.symbol || {};
   const shareholderFin = {
     divToFinAll: numOrNull(sym.div_to_fin_all),
+    divToFinAnn: numOrNull(sym.div_to_fin_ann),
     divToFin5y: numOrNull(sym.div_to_fin_5y),
+    netShYield5y: numOrNull(sym.net_sh_yield_5y_pct),
     cumDivAll: numOrNull(sym.cum_div_all),
-    cumEqFinAll: numOrNull(sym.cum_eq_fin_all)
+    cumEqFinAll: numOrNull(sym.cum_eq_fin_all),
+    sinceYr: numOrNull(sym.sh_fin_since_yr)
   };
 
   return {
@@ -4260,17 +4263,28 @@ export function renderEarningsAudit() {
     } else {
       const fmtRatio = (v, infLbl) => {
         if (v === null || !Number.isFinite(v)) return `<strong class="mono">--</strong>`;
-        if (v >= 99) return `<strong class="mono" style="color:var(--emerald);">${esc(infLbl)}</strong>`;
+        if (v >= 9990) return `<strong class="mono" style="color:var(--emerald);">${esc(infLbl)}</strong>`;
         const col = v >= 1.0 ? "var(--emerald)" : (v >= 0.5 ? "var(--ochre)" : "var(--crimson)");
         return `<strong class="mono" style="color:${col};">${v.toFixed(2)}x</strong>`;
       };
+      const sinceLbl = sf.sinceYr ? `${String(sf.sinceYr).slice(-2)}起` : "上市起";
+      const allTag = (sf.divToFinAll !== null && Number.isFinite(sf.divToFinAll))
+        ? ` <span style="font-size:10.5px;color:${sf.divToFinAll >= 1.0 ? "var(--emerald)" : "var(--crimson)"};">${sf.divToFinAll >= 1.0 ? "净反哺" : "净抽血"}</span>`
+        : "";
+      const y5Val = (sf.netShYield5y !== null && Number.isFinite(sf.netShYield5y)) ? sf.netShYield5y : null;
+      const y5Html = y5Val !== null
+        ? `<strong class="mono" style="color:${y5Val >= 3.0 ? "var(--emerald)" : (y5Val >= 1.0 ? "var(--ochre)" : (y5Val >= 0 ? "var(--ink)" : "var(--crimson)"))};">${y5Val > 0 ? "+" : ""}${y5Val.toFixed(2)}%/年</strong>`
+        : `<strong class="mono">--</strong>`;
+      const f5Sub = (sf.divToFin5y !== null && Number.isFinite(sf.divToFin5y))
+        ? ` <span class="mono" style="font-size:10.5px;color:var(--ink-faint);">${sf.divToFin5y >= 9990 ? "5Y无再融资" : `5Y ${sf.divToFin5y.toFixed(2)}x`}</span>`
+        : "";
       const net = (sf.cumDivAll !== null && sf.cumEqFinAll !== null) ? (sf.cumDivAll - sf.cumEqFinAll) : null;
       const netColor = net === null ? "var(--ink)" : (net >= 0 ? "var(--emerald)" : "var(--crimson)");
       shFinEl.classList.remove("hidden");
       shFinEl.innerHTML = `
-        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">全史回报/融资</span>${fmtRatio(sf.divToFinAll, "无融资(∞)")}</div>
-        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">近5年回报/再融资</span>${fmtRatio(sf.divToFin5y, "无再融资(∞)")}</div>
-        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">累计分红+回购 (05起)</span><strong class="mono">${esc(sf.cumDivAll !== null ? fmtMoneyShort(sf.cumDivAll) : "--")}</strong></div>
+        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">全史回报/融资 (${esc(sinceLbl)} · 门槛)</span><div>${fmtRatio(sf.divToFinAll, "无融资(∞)")}${allTag}</div></div>
+        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">5Y年均净回报 / 再融资</span><div>${y5Html}${f5Sub}</div></div>
+        <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">累计分红+回购 (${esc(sinceLbl)})</span><strong class="mono">${esc(sf.cumDivAll !== null ? fmtMoneyShort(sf.cumDivAll) : "--")}</strong></div>
         <div class="ea-sh-fin-item"><span class="ea-sh-fin-lbl">累计股权融资 / 净反哺</span><strong class="mono">${esc(sf.cumEqFinAll !== null ? fmtMoneyShort(sf.cumEqFinAll) : "--")} <span style="font-size:10.5px;color:${netColor};">${net !== null ? `(${net >= 0 ? "+" : ""}${fmtMoneyShort(net)})` : ""}</span></strong></div>
       `;
     }

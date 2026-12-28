@@ -55,20 +55,41 @@ export const FIELD_ZH = {
 
 export const CORE_COLS = {
   income: [
-    "fiscal_year", "fiscal_period", "period_end", "report_date",
-    "q_operating_income", "q_operating_costs", "q_operating_profit", "q_parent_holder_net_profit",
-    "operating_income", "parent_holder_net_profit", "rd_expenses"
+    "__period__",
+    "q_operating_income", "q_operating_costs", "q_operating_profit",
+    "q_parent_holder_net_profit", "rd_expenses"
   ],
   balance: [
-    "fiscal_year", "fiscal_period", "period_end", "report_date",
-    "assets_total", "total_debt", "total_liabilities", "holder_equity_total",
-    "cash", "monetary_fund", "debt_to_assets_pct"
+    "__period__",
+    "assets_total", "total_debt", "total_liabilities",
+    "holder_equity_total", "cash", "monetary_fund", "debt_to_assets_pct"
   ],
   cashflow: [
-    "fiscal_year", "fiscal_period", "period_end", "report_date",
+    "__period__",
     "q_act_cash_flow_net", "q_pay_fixed_assets_etc_cash",
     "act_cash_flow_net", "invest_cash_flow_net", "finance_cash_flow_net"
   ]
+};
+
+const FIELD_SHORT = {
+  __period__: "报告期",
+  q_operating_income: "单季营收",
+  q_operating_costs: "营业成本",
+  q_operating_profit: "营业利润",
+  q_parent_holder_net_profit: "归母净利",
+  rd_expenses: "研发(YTD)",
+  assets_total: "总资产",
+  total_debt: "总负债",
+  total_liabilities: "总负债",
+  holder_equity_total: "股东权益",
+  cash: "货币资金",
+  monetary_fund: "货币资金",
+  debt_to_assets_pct: "负债率%",
+  q_act_cash_flow_net: "经营(季)",
+  q_pay_fixed_assets_etc_cash: "资本开支(季)",
+  act_cash_flow_net: "经营(YTD)",
+  invest_cash_flow_net: "投资(YTD)",
+  finance_cash_flow_net: "筹资(YTD)"
 };
 
 export function getActiveStatementRowsAndCols() {
@@ -84,8 +105,22 @@ export function getActiveStatementRowsAndCols() {
   let cols;
   if (STATE.stock.stmtCols === "core") {
     const preferred = CORE_COLS[type] || [];
-    cols = preferred.filter(k => allKeys.includes(k));
-    if (cols.length < 4) cols = allKeys.slice(0, 12);
+    const seenLabels = new Set();
+    cols = [];
+    for (const k of preferred) {
+      if (k === "__period__") {
+        cols.push(k);
+        seenLabels.add("报告期");
+        continue;
+      }
+      if (!allKeys.includes(k)) continue;
+      // Avoid duplicate alias columns (e.g. total_debt + total_liabilities, cash + monetary_fund)
+      const shortLbl = FIELD_SHORT[k] || FIELD_ZH[k] || k;
+      if (seenLabels.has(shortLbl)) continue;
+      seenLabels.add(shortLbl);
+      cols.push(k);
+    }
+    if (cols.length < 4) cols = ["__period__", ...allKeys.filter(k => !["fiscal_year", "fiscal_period", "period_end", "report_date"].includes(k)).slice(0, 5)];
   } else {
     const metaFirst = ["fiscal_year", "fiscal_period", "period_end", "report_date"].filter(k => allKeys.includes(k));
     const rest = allKeys.filter(k => !metaFirst.includes(k));
@@ -182,12 +217,19 @@ export function renderStatementTable() {
     const qi = quarterIndex(item.fiscal_year, item.fiscal_period);
     if (qi && !rowByQi.has(qi)) rowByQi.set(qi, item);
   }
+  const isCore = STATE.stock.stmtCols === "core";
+  const tableEl = thead.closest("table");
+  if (tableEl) tableEl.classList.toggle("is-stmt-core", isCore);
+
   const isFlowStmt = type === "income" || type === "cashflow";
   const META_HIDE_MOBILE = new Set(["period_end", "report_date", "effective_report_date"]);
 
-  thead.innerHTML = `<tr>${cols.map((c, idx) =>
-    `<th class="${idx < 4 ? "left" : ""}${META_HIDE_MOBILE.has(c) ? " stmt-meta-col" : ""}" title="${esc(c)}">${esc(FIELD_ZH[c] || c)}</th>`
-  ).join("")}</tr>`;
+  thead.innerHTML = `<tr>${cols.map((c, idx) => {
+    const isLeft = c === "__period__" || (isCore ? idx === 0 : idx < 4);
+    const label = isCore ? (FIELD_SHORT[c] || FIELD_ZH[c] || c) : (FIELD_ZH[c] || c);
+    const tip = c === "__period__" ? "报告期（悬停单元格查看报告期末与披露日）" : (FIELD_ZH[c] ? `${FIELD_ZH[c]} (${c})` : c);
+    return `<th class="${isLeft ? "left" : ""}${META_HIDE_MOBILE.has(c) ? " stmt-meta-col" : ""}" title="${esc(tip)}">${esc(label)}</th>`;
+  }).join("")}</tr>`;
 
   tbody.innerHTML = rows.map(r => {
     const qi = quarterIndex(r.fiscal_year, r.fiscal_period);
@@ -197,9 +239,16 @@ export function renderStatementTable() {
     return `
     <tr>
       ${cols.map((c, idx) => {
+        if (c === "__period__") {
+          const pTxt = `${r.fiscal_year || "--"}${r.fiscal_period || ""}`;
+          const disc = r.report_date ? String(r.report_date).slice(5) : (r.period_end ? String(r.period_end).slice(5) : "");
+          const tip = `报告期末: ${r.period_end || "--"} | 披露日: ${r.report_date || "--"}`;
+          return `<td class="left mono stmt-period-cell" title="${esc(tip)}"><span class="stmt-period-main">${esc(pTxt)}</span>${disc ? `<span class="stmt-period-sub">${esc(disc)}</span>` : ""}</td>`;
+        }
         const v = r[c];
+        const isLeft = isCore ? idx === 0 : idx < 4;
         const metaCls = META_HIDE_MOBILE.has(c) ? " stmt-meta-col" : "";
-        if (v === null || v === undefined || v === "") return `<td class="${idx < 4 ? "left" : ""}${metaCls} flat">--</td>`;
+        if (v === null || v === undefined || v === "") return `<td class="${isLeft ? "left" : ""}${metaCls} flat">--</td>`;
         if (c === "fiscal_year" || c === "fiscal_period" || c === "period_end" || c === "report_date" || c === "effective_report_date") {
           return `<td class="left mono${metaCls}">${esc(v)}</td>`;
         }

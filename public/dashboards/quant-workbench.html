@@ -12,7 +12,9 @@
     u.searchParams.set('endpoint', ep);
     var merged = Object.assign({}, params || {});
     if (ep === '/api/screener' || ep === '/api/market/valuation-overview' || ep === '/api/stocks' || ep === '/api/stocks/bundles' || ep === '/api/portfolio/series' || ep === '/api/industries/indices' || ep === '/api/industries/catalog' || ep === '/api/industries/members' || /\/(financials|peers|shares|bundle)$/.test(ep)) {
-      merged.v = '11';
+      merged.v = '14';
+    } else if (ep === '/api/holdings') {
+      merged.v = '2';
     }
     Object.keys(merged).sort().forEach(function (k) {
       var v = merged[k];
@@ -38,6 +40,8 @@
   } else if (h === 'inspect') {
     kick('/health');
     kick('/api/overview');
+  } else if (h === 'holdings') {
+    kick('/api/holdings');
   } else if (h === 'screener') {
     kick('/api/screener', { limit: 50, offset: 0, sort_by: 'avg_turnover_20d', sort_dir: 'desc' });
   } else if (h === 'stock' || h.indexOf('stock/') === 0) {
@@ -49,7 +53,7 @@
 </script>
 <link
   rel="stylesheet"
-  href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;700&family=Noto+Sans+SC:wght@400;500;600&display=swap"
+  href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
   media="print"
   onload="this.media='all'"
 />
@@ -57,44 +61,94 @@
 <script src="/dashboards/vendor/uPlot.iife.min.js" defer></script>
 <link rel="stylesheet" href="/dashboards/quant-workbench/styles.css" />
 <link rel="modulepreload" href="/dashboards/quant-workbench/main.js" />
+<link rel="modulepreload" href="/dashboards/quant-workbench/shell.js" />
 <link rel="modulepreload" href="/dashboards/quant-workbench/utils.js" />
 <link rel="modulepreload" href="/dashboards/quant-workbench/state.js" />
 <link rel="modulepreload" href="/dashboards/quant-workbench/api.js" />
 </head>
 <body>
-<div class="wrap">
-  <!-- Masthead -->
-  <header class="masthead">
-    <div>
-      <div class="kicker">A-Share Research Workbench · Industry · Peers · Stock · Screen · Inspect</div>
-      <h1>A股投研与组合工作台</h1>
-      <p class="subtitle">
-        覆盖 <span id="hdr-symbols" class="mono">--</span> 只 ·
-        最新 <span id="hdr-latest-date" class="mono">--</span> ·
-        快照 <span id="hdr-snap-rows" class="mono">--</span> 行 ·
-        红涨绿跌
-      </p>
+<!-- Sticky Single-Row Workbench Topbar -->
+<header class="wb-topbar" id="wb-topbar">
+  <div class="wb-topbar-inner">
+    <div class="wb-topbar-left">
+      <a class="wb-brand" href="#macro" title="A股投研与组合工作台">
+        <span class="wb-brand-mark" aria-hidden="true">A</span>
+        <span class="wb-brand-text">A股投研台</span>
+      </a>
+      <span class="wb-nav-divider" aria-hidden="true"></span>
+      <nav class="primary-tabs" id="primary-tabs" aria-label="工作台模块">
+        <button type="button" data-tab="macro" class="active">大盘估值</button>
+        <button type="button" data-tab="industry">行业相关</button>
+        <button type="button" data-tab="portfolio">自选组合</button>
+        <button type="button" data-tab="compare">同业对比</button>
+        <button type="button" data-tab="stock">个股看板</button>
+        <button type="button" data-tab="screener">多维筛选</button>
+        <span class="wb-tab-sep" aria-hidden="true"></span>
+        <button type="button" data-tab="inspect" class="wb-tab-ops" title="数据质检与同步监控">数据质检</button>
+        <button type="button" data-tab="holdings" class="wb-tab-ops" title="持仓明细与交易记录">持仓明细</button>
+      </nav>
     </div>
-    <div class="regime-panel">
-      <div class="score-ring">
-        <div id="srv-latency" class="score-val">--</div>
-        <div class="score-lbl">API 延迟</div>
-      </div>
-      <div>
-        <div class="status-head-row">
-          <span id="srv-badge" class="regime-badge pill-mid">连接检查中</span>
-          <button id="btn-refresh-global" class="btn btn-sm" type="button">刷新状态</button>
-        </div>
-        <div class="mini-db-pills" id="mini-db-pills">
-          <span class="mini-pill">market_db</span>
-          <span class="mini-pill">financials_db</span>
-          <span class="mini-pill">screener</span>
-          <span class="mini-pill">meta_db</span>
-        </div>
-      </div>
-    </div>
-  </header>
 
+    <div class="wb-topbar-right">
+      <button type="button" id="btn-cmd-open" class="wb-cmd-trigger" aria-label="全局搜索股票或切换模块">
+        <svg class="wb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
+        </svg>
+        <span class="wb-cmd-label">搜索股票 / 功能</span>
+        <kbd class="wb-kbd" id="wb-cmd-kbd">Ctrl K</kbd>
+      </button>
+
+      <div class="wb-status-wrap">
+        <button type="button" id="btn-status-pop" class="wb-status-trigger" aria-expanded="false" aria-controls="wb-status-popover" title="查看四库就绪状态与延迟">
+          <span class="wb-status-dot" aria-hidden="true"></span>
+          <span id="srv-latency" class="wb-status-latency mono">--</span>
+        </button>
+
+        <div id="wb-status-popover" class="wb-status-popover hidden" role="dialog" aria-label="系统与数据库状态">
+          <div class="wb-pop-head">
+            <span id="srv-badge" class="regime-badge pill-mid">连接检查中</span>
+            <button id="btn-refresh-global" class="btn btn-sm" type="button">刷新状态</button>
+          </div>
+          <div class="wb-pop-meta">
+            <span>覆盖标的 <strong id="hdr-symbols" class="mono">--</strong> 只</span>
+            <span>最新交易日 <strong id="hdr-latest-date" class="mono">--</strong></span>
+            <span>选股快照 <strong id="hdr-snap-rows" class="mono">--</strong> 行</span>
+          </div>
+          <div class="wb-pop-dbs">
+            <div class="wb-pop-label">存储引擎就绪度</div>
+            <div class="mini-db-pills" id="mini-db-pills">
+              <span class="mini-pill">market_db</span>
+              <span class="mini-pill">financials_db</span>
+              <span class="mini-pill">screener</span>
+              <span class="mini-pill">meta_db</span>
+            </div>
+          </div>
+          <button type="button" id="btn-pop-open-inspect" class="wb-pop-foot-link">打开完整数据质检面板 →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- Global Command Palette (Ctrl/Cmd + K) -->
+<div id="wb-cmd-overlay" class="wb-cmd-overlay hidden" role="dialog" aria-modal="true" aria-label="快捷命令与股票搜索">
+  <div class="wb-cmd-dialog">
+    <div class="wb-cmd-input-row">
+      <svg class="wb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>
+      </svg>
+      <input id="wb-cmd-input" class="wb-cmd-input" type="text" autocomplete="off" spellcheck="false" placeholder="输入股票代码 / 中文简称，或搜索模块…" />
+      <kbd class="wb-kbd">Esc</kbd>
+    </div>
+    <div id="wb-cmd-list" class="wb-cmd-list"></div>
+    <div class="wb-cmd-footer">
+      <span><kbd class="wb-kbd">↑↓</kbd> 选择 · <kbd class="wb-kbd">Enter</kbd> 打开</span>
+      <span><kbd class="wb-kbd">/</kbd> 任意处唤起</span>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
   <!-- Global Error / Status Banner -->
   <div id="global-alert" class="alert-banner hidden">
     <div>
@@ -102,22 +156,6 @@
       <div id="global-alert-desc" class="alert-desc"></div>
     </div>
     <button id="btn-retry-active" class="btn btn-sm" type="button">立即重试</button>
-  </div>
-
-  <!-- Primary Tabs -->
-  <div class="primary-tabs-bar">
-    <div class="primary-tabs" id="primary-tabs">
-      <button type="button" data-tab="macro" class="active">1. 大盘估值</button>
-      <button type="button" data-tab="industry">2. 行业相关性</button>
-      <button type="button" data-tab="portfolio">3. 自选组合</button>
-      <button type="button" data-tab="compare">4. 同业对比</button>
-      <button type="button" data-tab="stock">5. 个股看板</button>
-      <button type="button" data-tab="screener">6. 多维筛选</button>
-      <button type="button" data-tab="inspect">7. 数据检验</button>
-    </div>
-    <div class="tab-subinfo">
-      <span id="tab-context-note">沪深300动态相对分位、股债风险溢价 ERP、实时股息率与历史回测</span>
-    </div>
   </div>
 
   <!-- ==================== TAB 1: 大盘估值与行业温度地图 ==================== -->
@@ -146,80 +184,34 @@
         </div>
       </div>
 
-      <div class="kpi-grid" id="macro-kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-head">
-            <span class="kpi-title">全A综合估值温度</span>
-            <span id="macro-kpi1-pill" class="status-pill pill-mid">--</span>
-          </div>
-          <div id="macro-kpi1-val" class="kpi-num">--</div>
-          <div class="kpi-bar-track"><div id="macro-kpi1-bar" class="kpi-bar-fill" style="width:0%;"></div></div>
-          <div id="macro-kpi1-meta" class="kpi-meta">--</div>
+      <div class="macro-top-split">
+        <div class="table-wrap">
+          <table class="macro-broad-table">
+            <thead>
+              <tr>
+                <th class="left">宽基 / 风格维度</th>
+                <th>PE</th>
+                <th>PE分位</th>
+                <th>PB</th>
+                <th>PB分位</th>
+                <th>中位股息率</th>
+                <th>中位 PR*</th>
+                <th class="center">综合温度</th>
+                <th class="center">区间定位</th>
+              </tr>
+            </thead>
+            <tbody id="macro-broad-tbody">
+              <tr><td colspan="9" class="center flat" style="padding:18px;">正在加载大盘历史分位汇总…</td></tr>
+            </tbody>
+          </table>
         </div>
-        <div class="kpi-card">
-          <div class="kpi-head">
-            <span class="kpi-title">全市场破净率 (PB&lt;1)</span>
-            <span id="macro-kpi2-pill" class="status-pill pill-mid">--</span>
-          </div>
-          <div id="macro-kpi2-val" class="kpi-num">--</div>
-          <div class="kpi-bar-track"><div id="macro-kpi2-bar" class="kpi-bar-fill" style="width:0%;"></div></div>
-          <div id="macro-kpi2-meta" class="kpi-meta">--</div>
-        </div>
-        <div class="kpi-card ind-kpi-clickable" id="macro-kpi3-card" title="点击跳转至 Tab 6 双5低PR选股池">
-          <div class="kpi-head">
-            <span class="kpi-title">PR-v2 击球密度 (≤0.50)</span>
-            <span id="macro-kpi3-pill" class="status-pill pill-mid">--</span>
-          </div>
-          <div id="macro-kpi3-val" class="kpi-num">--</div>
-          <div class="kpi-bar-track"><div id="macro-kpi3-bar" class="kpi-bar-fill" style="width:0%;"></div></div>
-          <div id="macro-kpi3-meta" class="kpi-meta">--</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-head">
-            <span class="kpi-title">全A中位股息率</span>
-            <span id="macro-kpi4-pill" class="status-pill pill-mid">--</span>
-          </div>
-          <div id="macro-kpi4-val" class="kpi-num">--</div>
-          <div class="kpi-bar-track"><div id="macro-kpi4-bar" class="kpi-bar-fill" style="width:0%;"></div></div>
-          <div id="macro-kpi4-meta" class="kpi-meta">--</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-head">
-            <span class="kpi-title">31行业冷热分布</span>
-            <span id="macro-kpi5-pill" class="status-pill pill-mid">--</span>
-          </div>
-          <div id="macro-kpi5-val" class="kpi-num">--</div>
-          <div class="kpi-bar-track"><div id="macro-kpi5-bar" class="kpi-bar-fill" style="width:0%;"></div></div>
-          <div id="macro-kpi5-meta" class="kpi-meta">--</div>
-        </div>
-      </div>
 
-      <div class="table-wrap" style="margin-bottom:12px;">
-        <table>
-          <thead>
-            <tr>
-              <th class="left">宽基 / 风格维度</th>
-              <th>PE</th>
-              <th>PE分位</th>
-              <th>PB</th>
-              <th>PB分位</th>
-              <th>中位股息率</th>
-              <th>中位 PR*</th>
-              <th class="center">综合温度</th>
-              <th class="center">区间定位</th>
-            </tr>
-          </thead>
-          <tbody id="macro-broad-tbody">
-            <tr><td colspan="9" class="center flat" style="padding:18px;">正在加载大盘历史分位汇总…</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div id="macro-hist-box" class="macro-hist-box hidden">
-        <div class="macro-hist-head">
-          <span class="macro-hist-title">全A中位 PE_TTM（左轴 · 紫实线）与 破净率%（右轴 · 绿虚线）周频历史走势</span>
+        <div id="macro-hist-box" class="macro-hist-box hidden">
+          <div class="macro-hist-head">
+            <span class="macro-hist-title">全A中位 PE_TTM（左轴 · 紫实线）与 破净率%（右轴 · 绿虚线）周频历史走势</span>
+          </div>
+          <svg id="macro-hist-svg" class="macro-hist-svg"></svg>
         </div>
-        <svg id="macro-hist-svg" class="macro-hist-svg"></svg>
       </div>
 
       <!-- Integrated Sub-Module: CSI 300 Total Return, Relative Percentile & ERP -->
@@ -519,7 +511,7 @@
     </div>
 
     <!-- Watermarks & Recent Runs -->
-    <div class="two-col">
+    <div class="inspect-stack">
       <div class="module-card">
         <div class="mod-header">
           <h2 class="mod-title">三、各任务最新水位线 (Watermarks)</h2>
@@ -600,41 +592,50 @@
       </details>
     </div>
 
-    <!-- Methodology Notes (Tab 1 only) -->
+    <!-- Methodology Notes (Tab 7 only) -->
     <div class="notes-card">
       <h3>接口口径与使用说明</h3>
       <ul>
         <li><strong>透明代理</strong>：前端请求经同源 <code>/api/quant</code> 转发至后端 FastAPI，不在浏览器暴露 <code>QUANT_API_TOKEN</code>。</li>
-        <li><strong>选股快照与行业指数</strong>：选股读取 100 字段预计算快照 <code>screener_latest_cn.parquet</code>（含 3Y/5Y/10Y/全史分位、19 个 P6-2 多年因子、4 个股东回报/融资比列与 17 个 PR-v2 / 慢变量派生评分列，TTM / YTD 口径）；行业与组合模块读取 2005 至今动态 PIT 流通市值加权、后复权全收益指数 <code>sw_l1_indices_daily.parquet</code>（配套 <code>sw_indices_precomputed/</code> 与大盘估值总览 <code>market_valuation_overview.json.gz</code>）。</li>
+        <li><strong>选股快照与行业指数</strong>：选股读取 103 字段预计算快照 <code>screener_latest_cn.parquet</code>（含 3Y/5Y/10Y/全史分位、19 个 P6-2 多年因子、7 个全史股东回报/融资比及5Y净回报率列与 17 个 PR-v2 / 慢变量派生评分列，TTM / YTD 口径）；行业与组合模块读取 2005 至今动态 PIT 流通市值加权、后复权全收益指数 <code>sw_l1_indices_daily.parquet</code>（配套 <code>sw_indices_precomputed/</code> 与大盘估值总览 <code>market_valuation_overview.json.gz</code>）。</li>
         <li><strong>行情与复权</strong>：A 股红涨绿跌；K 线默认前复权（<code>forward</code>），可切换后复权（全收益）与不复权（核对除权除息）。</li>
         <li><strong>估值与 PIT 口径</strong>：现价与倍数为不复权口径（<code>adjust=none</code>），采用权威总股本与 PIT 披露日对齐（结合送转配股还原历史股本）；绝对估值默认纯风险 CAPM，支持周期 FCF、常态均值回归及少数股东 FCF 折算。</li>
       </ul>
     </div>
   </section>
 
-  <!-- ==================== TAB 2: 多维筛选 ==================== -->
+  <!-- ==================== TAB 6: 多维筛选 ==================== -->
   <section id="pane-screener" class="hidden">
     <div class="module-card">
       <div class="presets-row">
-        <div class="preset-pills">
-          <span class="ctrl-label">常用策略预设:</span>
-          <button type="button" class="preset-btn scr-preset empirical" data-preset="empirical_slow" title="基于《A股行业内基本面因子的阶次分化与领先滞后结构》实证：去壳30% + BM/EP/DY/OCFA/ACC/AG 行业内复合打分">实证·慢变量五件套</button>
-          <button type="button" class="preset-btn scr-preset empirical" data-preset="empirical_balanced" title="慢变量五件套 + 每申万一级行业最多保留2只，便于直接构建跨行业低相关组合">实证·跨行业慢变量精选</button>
-          <button type="button" class="preset-btn scr-preset pr-preset" data-preset="pr_steady" title="增强型市赚率 PR-v2 稳健A轨道：剔除ST与科技/地产高危行业，PR*≤0.60、ROE≥10%、收现比≥0.8">市赚率·稳健低PR</button>
-          <button type="button" class="preset-btn scr-preset pr-preset" data-preset="pr_double5" title="PR-v2 双5策略（稳健A+金融B）：PR*≤0.55 且 广义股息率(含净注销回购)≥4.5%">市赚率·双5红利</button>
-          <button type="button" class="preset-btn scr-preset pr-preset" data-preset="pr_cycle" title="PR-v2 周期C独立轨道：采用第二公式 PB/(100×均ROE²)，不叠加分红系数N，叠加5年PB分位≤40%防周期顶">市赚率·周期低PR</button>
-          <button type="button" class="preset-btn scr-preset pr-preset" data-preset="cash_cow" title="真现金奶牛：全史分红回购/股权融资 ≥ 1.5x 且 近5年 ≥ 2.0x 且 股息 ≥ 3%">真现金奶牛</button>
-          <button type="button" class="preset-btn scr-preset active" data-preset="liquid">高活跃成交</button>
-          <button type="button" class="preset-btn scr-preset" data-preset="quality">高ROE低负债</button>
-          <button type="button" class="preset-btn scr-preset" data-preset="value_div">低估高息</button>
-          <button type="button" class="preset-btn scr-preset" data-preset="deep_pb">深度破净</button>
-          <button type="button" class="preset-btn scr-preset" data-preset="pb_roe">低分位PB-ROE</button>
-          <button type="button" class="preset-btn scr-preset" data-preset="growth">高成长绩优</button>
-          <button type="button" class="preset-btn scr-preset" data-preset="rd">高研发高毛利</button>
-          <button type="button" class="preset-btn scr-preset" data-preset="momentum">强势动量</button>
-          <button type="button" class="preset-btn scr-preset" data-preset="rebound">超跌高ROE</button>
+        <div class="scr-preset-groups">
+          <div class="scr-preset-row">
+            <span class="scr-preset-group-lbl">增强引擎</span>
+            <button type="button" class="preset-btn scr-preset empirical" data-preset="empirical_slow" title="基于《A股行业内基本面因子的阶次分化与领先滞后结构》实证：去壳30% + BM/EP/DY/OCFA/ACC/AG 行业内复合打分">实证·慢变量五件套</button>
+            <button type="button" class="preset-btn scr-preset empirical" data-preset="empirical_balanced" title="慢变量五件套 + 每申万一级行业最多保留2只，便于直接构建跨行业低相关组合">实证·跨行业慢变量精选</button>
+            <button type="button" class="preset-btn scr-preset pr-preset" data-preset="pr_steady" title="增强型市赚率 PR-v2 稳健A轨道：剔除ST与科技/地产高危行业，PR*≤0.60、ROE≥10%、收现比≥0.8">市赚率·稳健低PR</button>
+            <button type="button" class="preset-btn scr-preset pr-preset" data-preset="pr_double5" title="PR-v2 双5策略（稳健A+金融B）：PR*≤0.55 且 广义股息率(含净注销回购)≥4.5%">市赚率·双5红利</button>
+            <button type="button" class="preset-btn scr-preset pr-preset" data-preset="pr_cycle" title="PR-v2 周期C独立轨道：采用第二公式 PB/(100×均ROE²)，不叠加分红系数N，叠加5年PB分位≤40%防周期顶">市赚率·周期低PR</button>
+            <button type="button" class="preset-btn scr-preset pr-preset" data-preset="cash_cow" title="真现金奶牛：全史回报/融资 ≥ 1.0x（反抽血门槛）且 近5年年均净股东回报率 ≥ 3% 且 股息 ≥ 3%">真现金奶牛</button>
+          </div>
+          <div class="scr-preset-row">
+            <span class="scr-preset-group-lbl">经典风格</span>
+            <button type="button" class="preset-btn scr-preset active" data-preset="liquid">高活跃成交</button>
+            <button type="button" class="preset-btn scr-preset" data-preset="quality">高ROE低负债</button>
+            <button type="button" class="preset-btn scr-preset" data-preset="value_div">低估高息</button>
+            <button type="button" class="preset-btn scr-preset" data-preset="deep_pb">深度破净</button>
+            <button type="button" class="preset-btn scr-preset" data-preset="pb_roe">低分位PB-ROE</button>
+            <button type="button" class="preset-btn scr-preset" data-preset="growth">高成长绩优</button>
+            <button type="button" class="preset-btn scr-preset" data-preset="rd">高研发高毛利</button>
+            <button type="button" class="preset-btn scr-preset" data-preset="momentum">强势动量</button>
+            <button type="button" class="preset-btn scr-preset" data-preset="rebound">超跌高ROE</button>
+          </div>
         </div>
-        <div class="inline-group">
+        <div class="inline-group scr-presets-actions">
+          <button type="button" id="btn-scr-toggle-form" class="btn btn-sm" aria-expanded="true" aria-controls="scr-form">
+            <span id="scr-toggle-lbl">收起条件</span>
+            <span id="scr-active-count" class="scr-filter-count hidden">0</span>
+          </button>
           <button type="button" id="btn-scr-reset" class="btn btn-sm">清空条件</button>
           <button type="button" id="btn-scr-apply" class="btn btn-primary btn-sm">执行筛选</button>
         </div>
@@ -786,8 +787,12 @@
                 <input id="f-max-roe-std" class="input mono" type="number" step="0.5" placeholder="如 5.0" />
               </div>
               <div class="field">
-                <label for="f-min-div-to-fin-all">全史回报/融资下限 <span class="scr-field-hint">(05起·倍)</span></label>
+                <label for="f-min-div-to-fin-all">全史回报/融资下限 <span class="scr-field-hint">(反抽血门槛≥1)</span></label>
                 <input id="f-min-div-to-fin-all" class="input mono" type="number" step="0.2" placeholder="如 1.0 (净回馈)" />
+              </div>
+              <div class="field">
+                <label for="f-min-net-sh-yield-5y">5Y净股东回报下限 % <span class="scr-field-hint">(扣再融资/市值)</span></label>
+                <input id="f-min-net-sh-yield-5y" class="input mono" type="number" step="0.5" placeholder="如 3.0 (真回馈)" />
               </div>
               <div class="field">
                 <label for="f-min-div-to-fin-5y">近5年回报/再融资 <span class="scr-field-hint">(下限·倍)</span></label>
@@ -988,6 +993,7 @@
             <button type="button" data-view="profit">盈利与成长</button>
             <button type="button" data-view="safety">资产与安全</button>
           </div>
+          <button type="button" id="btn-scr-tbl-details" class="btn btn-sm scr-details-toggle" aria-pressed="false" title="窄屏下切换显示全部列">全部列</button>
         </div>
       </div>
     </div>
@@ -1004,7 +1010,7 @@
         <span>本页当日上涨占比: <strong id="scr-up-ratio">--</strong></span>
       </div>
       <div class="inline-group">
-        <span style="font-size:11.5px;color:var(--ink-faint);">点击表头可排序 · 点击任意行进入个股看板</span>
+        <span id="scr-sort-hint" style="font-size:11.5px;color:var(--ink-faint);">点击表头瞬时本地排序 · 点击任意行进入个股看板</span>
         <button id="btn-scr-csv" class="btn btn-sm" type="button">导出筛选 CSV</button>
       </div>
     </div>
@@ -1030,40 +1036,58 @@
     </div>
   </section>
 
-  <!-- ==================== TAB 3: 个股看板 ==================== -->
+  <!-- ==================== TAB 5: 个股看板 ==================== -->
   <section id="pane-stock" class="hidden">
     <!-- Stock Search & Selector -->
-    <div class="module-card">
-      <div class="mod-header" style="margin-bottom:10px;">
-        <div class="inline-group" style="flex:1;min-width:260px;">
-          <div class="stock-search-wrap">
-            <input id="stk-search-input" class="input" type="text" autocomplete="off" placeholder="输入股票代码或中文简称搜索（如 600519 / 贵州茅台 / 300750）" />
+    <div class="module-card stk-search-card">
+      <div class="stk-top-row">
+        <div class="stk-search-group">
+          <div class="stock-search-wrap stk-search-box">
+            <input id="stk-search-input" class="input" type="text" autocomplete="off" placeholder="搜索代码或简称（如 600519 / 茅台 / 300750）" />
             <div id="stk-search-dropdown" class="search-dropdown hidden"></div>
           </div>
-          <select id="stk-search-ex" class="select" style="width:110px;">
+          <select id="stk-search-ex" class="select" aria-label="交易所筛选">
             <option value="">全部交易所</option>
             <option value="SH">SH 上证</option>
             <option value="SZ">SZ 深证</option>
             <option value="BJ">BJ 北证</option>
           </select>
-          <button id="btn-stk-go" class="btn btn-primary btn-sm" type="button">加载标的</button>
+          <button id="btn-stk-go" class="btn btn-primary btn-sm" type="button">加载</button>
         </div>
-        <div class="inline-group">
-          <span id="stk-current-title" style="font-family:var(--font-display);font-size:18px;font-weight:700;color:var(--ink);">600519.SH 贵州茅台</span>
-          <span id="stk-current-badge" class="status-pill pill-fail">--</span>
+        <span class="stk-top-divider" aria-hidden="true"></span>
+        <div class="stk-top-actions">
+          <span id="stk-current-title" class="wb-seg-source">600519.SH 贵州茅台</span>
           <button id="btn-stk-watch" class="preset-btn" type="button" title="保存至浏览器自选观察池（最多20只）">☆ 加入自选</button>
           <button id="btn-stk-to-compare" class="btn btn-sm" type="button" title="添加到同业对比篮子并可在第4页横向比较">+ 同业对比</button>
         </div>
       </div>
 
-      <div class="preset-pills" id="stk-watchlist-bar" style="padding-top:8px;border-top:1px dashed var(--border);"></div>
+      <div class="preset-pills stk-wl-row" id="stk-watchlist-bar"></div>
     </div>
 
-    <!-- Stock 5 KPI Cards -->
-    <div class="kpi-grid">
+    <!-- Sticky Mini Stock Summary & Section Anchor Bar -->
+    <div id="stk-sticky-bar" class="stk-sticky-bar" aria-label="个股摘要与章节导航">
+      <div class="stk-sticky-left">
+        <span id="stk-mini-title" class="stk-mini-title">600519.SH 贵州茅台</span>
+        <span id="stk-current-badge" class="status-pill pill-fail">--</span>
+        <span id="stk-mini-price" class="stk-mini-price">--</span>
+        <span id="stk-mini-chg" class="status-pill pill-fail">--</span>
+      </div>
+      <nav class="stk-anchor-nav" aria-label="个股章节跳转">
+        <button type="button" class="stk-anchor-btn is-active" data-stk-target="stk-sec-kline">K线</button>
+        <button type="button" class="stk-anchor-btn" data-stk-target="stk-valuation-module">估值</button>
+        <button type="button" class="stk-anchor-btn" data-stk-target="earnings-audit-card">财报透视</button>
+        <button type="button" class="stk-anchor-btn" data-stk-target="stk-sec-profit">营收净利</button>
+        <button type="button" class="stk-anchor-btn" data-stk-target="stk-sec-cash">现金债</button>
+        <button type="button" class="stk-anchor-btn" data-stk-target="stk-sec-stmts">三表</button>
+      </nav>
+    </div>
+
+    <!-- Stock 4 KPI Cards -->
+    <div class="kpi-grid kpi-grid-4 stk-kpi-grid">
       <div class="kpi-card">
         <div class="kpi-head">
-          <span class="kpi-title">最新收盘价与日涨跌</span>
+          <span class="kpi-title">最新收盘价</span>
           <span id="stk-kpi1-pill" class="status-pill pill-fail">--</span>
         </div>
         <div id="stk-kpi1-val" class="kpi-num">--</div>
@@ -1073,17 +1097,7 @@
 
       <div class="kpi-card">
         <div class="kpi-head">
-          <span class="kpi-title">当前窗口区间表现</span>
-          <span id="stk-kpi2-pill" class="status-pill pill-fail">--</span>
-        </div>
-        <div id="stk-kpi2-val" class="kpi-num">--</div>
-        <div class="kpi-bar-track"><div id="stk-kpi2-bar" class="kpi-bar-fill" style="width:0%;background:var(--indigo);"></div></div>
-        <div id="stk-kpi2-meta" class="kpi-meta">--</div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-head">
-          <span class="kpi-title">最新报告期与披露日</span>
+          <span class="kpi-title">最新报告期</span>
           <span id="stk-kpi3-pill" class="status-pill pill-pass">--</span>
         </div>
         <div id="stk-kpi3-val" class="kpi-num">--</div>
@@ -1093,7 +1107,7 @@
 
       <div class="kpi-card">
         <div class="kpi-head">
-          <span class="kpi-title">最新单季营收 / 归母净利</span>
+          <span class="kpi-title">单季归母净利</span>
           <span id="stk-kpi4-pill" class="status-pill pill-mid">--</span>
         </div>
         <div id="stk-kpi4-val" class="kpi-num">--</div>
@@ -1103,7 +1117,7 @@
 
       <div class="kpi-card">
         <div class="kpi-head">
-          <span class="kpi-title">现金含金量与资产负债率</span>
+          <span class="kpi-title">资产负债率</span>
           <span id="stk-kpi5-pill" class="status-pill pill-mid">--</span>
         </div>
         <div id="stk-kpi5-val" class="kpi-num">--</div>
@@ -1113,7 +1127,7 @@
     </div>
 
     <!-- K-Line & Volume Module -->
-    <div class="module-card">
+    <div class="module-card" id="stk-sec-kline">
       <div class="mod-header">
         <div>
           <h2 class="mod-title">一、历史日 K 线与成交量走势</h2>
@@ -1149,6 +1163,9 @@
         </label>
         <label class="legend-item" style="cursor:pointer;font-size:12px;">
           <input type="checkbox" id="chk-ma60" checked /> <span style="color:#0F766E;font-weight:600;">MA60</span>
+        </label>
+        <label id="wrap-chk-trades" class="legend-item hidden" style="cursor:pointer;font-size:12px;margin-left:6px;padding-left:10px;border-left:1px solid var(--border);" title="显示当前持仓的买入(B)、卖出(S)成交点位与持仓成本线">
+          <input type="checkbox" id="chk-trades" checked /> <span style="color:#1E293B;font-weight:600;">持仓标注</span>
         </label>
       </div>
 
@@ -1831,7 +1848,7 @@
 
     <!-- Financial Trend Charts -->
     <div class="two-col stk-fin-two-col">
-      <div class="module-card">
+      <div class="module-card" id="stk-sec-profit">
         <div class="mod-header">
           <div>
             <h2 class="mod-title">四、营业收入与归母净利润趋势</h2>
@@ -1847,7 +1864,7 @@
         </div>
       </div>
 
-      <div class="module-card">
+      <div class="module-card" id="stk-sec-cash">
         <div class="mod-header">
           <div>
             <h2 class="mod-title">五、现金流含金量与资产负债率</h2>
@@ -1861,7 +1878,7 @@
     </div>
 
     <!-- Three Statements Table (Collapsed by Default) -->
-    <div class="module-card stmt-card">
+    <div class="module-card stmt-card" id="stk-sec-stmts">
       <details class="stmt-details" id="stmt-details">
         <summary class="stmt-summary">
           <div class="stmt-summary-left">
@@ -1885,7 +1902,7 @@
                 <button type="button" data-val="core" class="active">核心指标</button>
                 <button type="button" data-val="all">全部字段</button>
               </div>
-              <button id="btn-stmt-deltas" class="preset-btn active" type="button" aria-pressed="true">同比/环比: 开</button>
+              <button id="btn-stmt-deltas" class="preset-btn" type="button" aria-pressed="false">同比/环比: 关</button>
               <select id="sel-stmt-limit" class="select mono" style="width:94px;">
                 <option value="12">近 12 期</option>
                 <option value="20">近 20 期</option>
@@ -1911,69 +1928,84 @@
 
   <!-- ==================== TAB 4: 同业对比 ==================== -->
   <section id="pane-compare" class="hidden">
-    <!-- Basket & Valuation Alignment Controls -->
-    <div class="module-card">
-      <div class="mod-header" style="margin-bottom:10px;">
-        <div class="inline-group" style="flex:1;min-width:260px;">
-          <div class="stock-search-wrap">
-            <input id="cmp-search-input" class="input" type="text" autocomplete="off" placeholder="搜索代码或简称加入同业对比（如 601398 / 招行，最多10只）" />
-            <div id="cmp-search-dropdown" class="search-dropdown hidden"></div>
-          </div>
-          <button id="btn-cmp-add" class="btn btn-primary btn-sm" type="button">+ 添加标的</button>
-          <button id="btn-cmp-clear" class="btn btn-sm" type="button">清空</button>
-          <button id="btn-cmp-refresh" class="btn btn-sm" type="button">刷新计算</button>
+    <!-- Basket & Valuation Alignment Controls (Option 1: 2 compact rows + 口径 popover) -->
+    <div class="module-card cmp-top-card">
+      <div class="cmp-bar-row1">
+        <div class="stock-search-wrap cmp-search-box">
+          <input id="cmp-search-input" class="input cmp-search-inp" type="text" autocomplete="off" placeholder="搜索代码/简称，回车加入对比" />
+          <div id="cmp-search-dropdown" class="search-dropdown hidden"></div>
         </div>
-        <span id="cmp-status" class="mono" style="font-size:11.5px;color:var(--ink-muted);">准备就绪</span>
+        <button id="btn-cmp-add" class="hidden" type="button" aria-hidden="true">+ 添加标的</button>
+
+        <span class="cmp-bar-sep" aria-hidden="true"></span>
+
+        <div class="cmp-ind-inline">
+          <select id="cmp-ind-l1" class="select cmp-ind-select" aria-label="选择申万一级行业">
+            <option value="">申万一级…</option>
+          </select>
+          <select id="cmp-ind-l2" class="select cmp-ind-select" aria-label="选择申万二级行业" disabled>
+            <option value="">全部二级</option>
+          </select>
+          <select id="cmp-ind-l3" class="select cmp-ind-select" aria-label="选择申万三级行业" disabled>
+            <option value="">全部三级</option>
+          </select>
+          <button id="btn-cmp-ind-replace" class="btn btn-primary btn-sm" type="button" disabled title="清空当前篮子并一键填入当前行业前5只标的">填前5只</button>
+        </div>
+
+        <div class="cmp-bar-actions">
+          <div class="wb-dd" id="cmp-opts-wrap">
+            <button type="button" id="btn-cmp-opts-pop" class="wb-dd-trigger" aria-expanded="false" aria-controls="cmp-opts-popover" title="折现率、情景、对比周期与边界开关">
+              <span id="cmp-opts-dot" class="cmp-opts-dot hidden" aria-hidden="true"></span>
+              <span class="wb-dd-val">口径</span>
+              <svg class="wb-dd-caret" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg>
+            </button>
+            <div id="cmp-opts-popover" class="cmp-opts-popover hidden" role="dialog" aria-label="估值口径与参数">
+              <div class="cmp-pop-row">
+                <span class="cmp-pop-lbl">折现率 r</span>
+                <div class="seg" id="seg-cmp-r-mode">
+                  <button type="button" data-val="capm" class="active">CAPM</button>
+                  <button type="button" data-val="hist_gordon">5Y股息+g</button>
+                </div>
+              </div>
+              <div class="cmp-pop-row">
+                <span class="cmp-pop-lbl">情景</span>
+                <div class="seg" id="seg-cmp-scenario">
+                  <button type="button" data-val="conservative">保守</button>
+                  <button type="button" data-val="neutral" class="active">中性</button>
+                  <button type="button" data-val="optimistic">乐观</button>
+                </div>
+              </div>
+              <div class="cmp-pop-row">
+                <span class="cmp-pop-lbl">对比周期</span>
+                <div class="seg" id="seg-cmp-horizon" title="切换同业散点图与对比矩阵的盈利/估值周期口径（平滑单年周期波动）">
+                  <button type="button" data-val="ttm" class="active">TTM</button>
+                  <button type="button" data-val="3y">3年均值</button>
+                  <button type="button" data-val="5y">5年均值</button>
+                </div>
+              </div>
+              <div class="cmp-pop-toggles">
+                <button id="btn-cmp-netcash" class="preset-btn" type="button" aria-pressed="false" title="非金融标的计入账面净现金(货币资金-总负债)">DCF含净现金: 关</button>
+                <button id="btn-cmp-rim-below" class="preset-btn" type="button" aria-pressed="false" title="允许长期ROE低于资本成本的标的按<1xPB估算">RIM允许破净: 关</button>
+              </div>
+            </div>
+          </div>
+          <button id="btn-cmp-refresh" class="btn-icon cmp-act-icon" type="button" title="刷新计算" aria-label="刷新计算">↻</button>
+          <button id="btn-cmp-clear" class="btn btn-sm cmp-clear-btn" type="button">清空</button>
+        </div>
       </div>
 
-      <div class="val-subhead" style="margin-bottom:6px;padding-top:8px;border-top:1px dashed var(--border);">
-        <div class="inline-group">
-          <span class="ctrl-label">折现率 r 口径:</span>
-          <div class="seg" id="seg-cmp-r-mode">
-            <button type="button" data-val="capm" class="active">纯风险 CAPM</button>
-            <button type="button" data-val="hist_gordon">5年中位股息+增速</button>
-          </div>
-          <span class="ctrl-label" style="margin-left:6px;">情景:</span>
-          <div class="seg" id="seg-cmp-scenario">
-            <button type="button" data-val="conservative">保守</button>
-            <button type="button" data-val="neutral" class="active">中性</button>
-            <button type="button" data-val="optimistic">乐观</button>
-          </div>
-          <span class="ctrl-label" style="margin-left:6px;">对比周期:</span>
-          <div class="seg" id="seg-cmp-horizon" title="切换同业散点图与对比矩阵的盈利/估值周期口径（平滑单年周期波动）">
-            <button type="button" data-val="ttm" class="active">当期 TTM</button>
-            <button type="button" data-val="3y">3年均值</button>
-            <button type="button" data-val="5y">5年均值</button>
-          </div>
-        </div>
-        <div class="inline-group">
-          <button id="btn-cmp-netcash" class="preset-btn" type="button" aria-pressed="false" title="非金融标的计入账面净现金(货币资金-总负债)">DCF含净现金: 关</button>
-          <button id="btn-cmp-rim-below" class="preset-btn" type="button" aria-pressed="false" title="允许长期ROE低于资本成本的标的按<1xPB估算">RIM允许破净: 关</button>
-        </div>
+      <div class="cmp-bar-row2">
+        <div id="cmp-basket-tags" class="cmp-basket"></div>
+        <span id="cmp-status" class="cmp-status-inline mono">准备就绪</span>
       </div>
 
-      <div class="cmp-ind-selector-bar">
-        <span class="ctrl-label">申万行业直选:</span>
-        <select id="cmp-ind-l1" class="select cmp-ind-select" aria-label="选择申万一级行业">
-          <option value="">选择申万一级行业…</option>
-        </select>
-        <select id="cmp-ind-l2" class="select cmp-ind-select" aria-label="选择申万二级行业" disabled>
-          <option value="">全部二级行业</option>
-        </select>
-        <select id="cmp-ind-l3" class="select cmp-ind-select" aria-label="选择申万三级行业" disabled>
-          <option value="">全部三级行业</option>
-        </select>
-        <button id="btn-cmp-ind-replace" class="btn btn-primary btn-sm" type="button" disabled title="清空当前篮子并一键填入当前行业前5只标的">一键对比前5只</button>
-      </div>
-
-      <div id="cmp-basket-tags" class="cmp-basket"></div>
       <div id="cmp-peers-panel" class="cmp-peers-panel hidden">
         <div class="cmp-peers-head">
           <div class="cmp-peers-title-wrap">
-            <span id="cmp-peers-badge" class="status-pill pill-pass">申万同行业推荐</span>
-            <span id="cmp-peers-anchor-info" class="cmp-peers-meta">通过上方申万行业下拉或搜索添加标的，浏览并勾选可比公司</span>
+            <span id="cmp-peers-badge" class="status-pill pill-pass">同业推荐</span>
+            <span id="cmp-peers-anchor-info" class="cmp-peers-meta">选择申万行业或点击已选标的</span>
           </div>
-          <div class="inline-group">
+          <div class="inline-group cmp-peers-ctrls">
             <div class="seg" id="seg-cmp-peer-level" title="申万2021行业分类层级（不足3只同行时自动向上降级）">
               <button type="button" data-val="l3">申万三级</button>
               <button type="button" data-val="l2" class="active">申万二级</button>
@@ -2224,7 +2256,16 @@
           <h2 class="mod-title">二、同业估值与财务横向对比矩阵</h2>
           <span class="mod-desc">自动匹配行业口径（金融用净利/分红，实业用 FCF），点击表头排序</span>
         </div>
-        <button id="btn-cmp-csv" class="btn btn-sm" type="button">导出对比 CSV</button>
+        <div class="inline-group">
+          <div class="seg" id="seg-cmp-table-view">
+            <button type="button" data-view="core" class="active">模式核心</button>
+            <button type="button" data-view="valuation">估值回报</button>
+            <button type="button" data-view="quality">质量分红</button>
+            <button type="button" data-view="all">全部列</button>
+          </div>
+          <button id="btn-cmp-tbl-details" class="btn btn-sm btn-toggle" type="button" aria-pressed="false" title="显示或隐藏单元格副指标明细（默认悬停查看）">明细</button>
+          <button id="btn-cmp-csv" class="btn btn-sm" type="button">导出对比 CSV</button>
+        </div>
       </div>
       <div class="mobile-scroll-hint">← 左右滑动查看完整估值对比矩阵 →</div>
       <div class="table-wrap tall">
@@ -2240,12 +2281,12 @@
 
   <!-- ==================== TAB 2: 行业相关性 ==================== -->
   <section id="pane-industry" class="hidden">
-    <!-- Industry Controls -->
-    <div class="module-card ind-ctrl-card">
-      <div class="ind-ctrl-row">
-        <div class="ind-ctrl-group">
+    <!-- Industry Controls (Option 1: Minimal single-row toolbar + inline dropdowns) -->
+    <div class="module-card ind-ctrl-card ind-toolbar-card">
+      <div class="ind-toolbar">
+        <div class="ind-tb-left">
           <span class="ind-ctrl-label">窗口</span>
-          <div class="seg" id="seg-ind-window">
+          <div class="seg seg-ghost" id="seg-ind-window">
             <button type="button" data-val="60d">60日</button>
             <button type="button" data-val="120d">半年</button>
             <button type="button" data-val="250d">1年</button>
@@ -2255,55 +2296,62 @@
             <button type="button" data-val="all" class="active">全史</button>
           </div>
         </div>
-        <div class="ind-ctrl-group">
-          <span class="ind-ctrl-label">频率</span>
-          <div class="seg" id="seg-ind-freq">
-            <button type="button" data-val="daily">日频</button>
-            <button type="button" data-val="weekly" class="active">周频</button>
-          </div>
-        </div>
-        <div class="ind-ctrl-group">
-          <span class="ind-ctrl-label">加权</span>
-          <div class="seg" id="seg-ind-weight">
-            <button type="button" data-val="mcap" class="active" title="动态 PIT 流通市值加权，并剔除上市未满 1 年的次新股">流通市值加权</button>
-            <button type="button" data-val="equal" title="全成分等权（同样剔除上市未满 1 年次新股）">等权对比</button>
-          </div>
-        </div>
-        <div class="ind-ctrl-group">
-          <span class="ind-ctrl-label">口径</span>
-          <div class="seg" id="seg-ind-corr-mode">
-            <button type="button" data-val="raw">原始收益率</button>
-            <button type="button" data-val="residual" class="active" title="对全A流通市值加权指数回归取残差后再算相关性，剥离大盘共同Beta">去大盘(残差)</button>
+
+        <span class="ind-tb-divider" aria-hidden="true"></span>
+
+        <div class="ind-tb-menus" id="ind-tb-menus" aria-label="相关性参数"></div>
+
+        <div class="ind-tb-right">
+          <div class="wb-dd" id="ind-export-dd">
+            <button type="button" class="wb-dd-trigger" id="btn-ind-export-dd" aria-haspopup="menu" aria-expanded="false">
+              <span class="wb-dd-val">导出</span>
+              <svg class="wb-dd-caret" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg>
+            </button>
+            <div class="wb-dd-menu wb-dd-menu-right hidden" role="menu">
+              <button type="button" class="wb-dd-opt" role="menuitem" data-proxy-click="btn-ind-csv-matrix">
+                <span class="wb-dd-opt-title">矩阵 CSV</span>
+                <span class="wb-dd-opt-sub">导出当前相关性矩阵</span>
+              </button>
+              <button type="button" class="wb-dd-opt" role="menuitem" data-proxy-click="btn-ind-csv-summary">
+                <span class="wb-dd-opt-title">指数 CSV</span>
+                <span class="wb-dd-opt-sub">导出 31 行业绩效汇总</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="ind-ctrl-row ind-ctrl-row-2">
-        <div class="ind-ctrl-group">
-          <span class="ind-ctrl-label">排序</span>
-          <div class="seg" id="seg-ind-sort">
-            <button type="button" data-val="cluster" class="active">层次聚类</button>
-            <button type="button" data-val="mcap">市值降序</button>
-            <button type="button" data-val="group">板块分组</button>
-            <button type="button" data-val="avg_corr">独立优先</button>
-          </div>
+      <!-- Hidden canonical controls kept in DOM for industry-corr.js event/state compatibility -->
+      <div class="hidden" aria-hidden="true">
+        <div class="seg" id="seg-ind-freq">
+          <button type="button" data-val="daily">日频</button>
+          <button type="button" data-val="weekly" class="active">周频</button>
         </div>
-        <div class="ind-ctrl-group">
-          <span class="ind-ctrl-label">范围</span>
-          <div class="seg" id="seg-ind-scope">
-            <button type="button" data-val="all" class="active">全部31</button>
-            <button type="button" data-val="core">哑铃核心12</button>
-            <button type="button" data-val="dividend">金融能源</button>
-            <button type="button" data-val="cycle">周期资源</button>
-            <button type="button" data-val="tech_mfg">科技制造</button>
-            <button type="button" data-val="consumer">消费医药</button>
-            <button type="button" data-val="custom">自定义</button>
-          </div>
+        <div class="seg" id="seg-ind-weight">
+          <button type="button" data-val="mcap" class="active" title="动态 PIT 流通市值加权，并剔除上市未满 1 年的次新股">流通市值加权</button>
+          <button type="button" data-val="equal" title="全成分等权（同样剔除上市未满 1 年次新股）">等权对比</button>
         </div>
-        <div class="ind-ctrl-actions">
-          <button id="btn-ind-csv-matrix" class="btn btn-sm" type="button">矩阵CSV</button>
-          <button id="btn-ind-csv-summary" class="btn btn-sm" type="button">指数CSV</button>
+        <div class="seg" id="seg-ind-corr-mode">
+          <button type="button" data-val="raw">原始收益率</button>
+          <button type="button" data-val="residual" class="active" title="对全A流通市值加权指数回归取残差后再算相关性，剥离大盘共同Beta">去大盘(残差)</button>
         </div>
+        <div class="seg" id="seg-ind-sort">
+          <button type="button" data-val="cluster" class="active">层次聚类</button>
+          <button type="button" data-val="mcap">市值降序</button>
+          <button type="button" data-val="group">板块分组</button>
+          <button type="button" data-val="avg_corr">独立优先</button>
+        </div>
+        <div class="seg" id="seg-ind-scope">
+          <button type="button" data-val="all" class="active">全部31</button>
+          <button type="button" data-val="core">哑铃核心12</button>
+          <button type="button" data-val="dividend">金融能源</button>
+          <button type="button" data-val="cycle">周期资源</button>
+          <button type="button" data-val="tech_mfg">科技制造</button>
+          <button type="button" data-val="consumer">消费医药</button>
+          <button type="button" data-val="custom">自定义</button>
+        </div>
+        <button id="btn-ind-csv-matrix" type="button">矩阵CSV</button>
+        <button id="btn-ind-csv-summary" type="button">指数CSV</button>
       </div>
 
       <div id="ind-custom-picker" class="ind-custom-picker hidden"></div>
@@ -2352,12 +2400,20 @@
           <h2 id="ind-matrix-title" class="mod-title">一、申万一级行业流通市值加权相关性热力矩阵</h2>
           <span id="ind-matrix-desc" class="mod-desc">全A动态流通市值链式加权（剔除次新&lt;1年 · 后复权全收益），切入后自动加载…</span>
         </div>
-        <div class="ind-legend-bar" aria-label="相关性色阶图例">
-          <span class="ind-leg-cap mono">-0.6 对冲</span>
-          <span class="ind-leg-grad"></span>
-          <span class="ind-leg-cap mono">0.0</span>
-          <span class="ind-leg-grad-pos"></span>
-          <span class="ind-leg-cap mono">+1.0 同频</span>
+        <div class="ind-matrix-head-right">
+          <div class="seg seg-ghost" id="seg-ind-matrix-view" aria-label="矩阵视图模式">
+            <button type="button" data-val="auto" class="active" title="宽屏显示数字矩阵，中屏自动切纯色块，窄屏自动切双向排行">自动</button>
+            <button type="button" data-val="numeric">数字</button>
+            <button type="button" data-val="blocks">色块</button>
+            <button type="button" data-val="rank">排行</button>
+          </div>
+          <div class="ind-legend-bar" aria-label="相关性色阶图例">
+            <span class="ind-leg-cap mono">-0.6 对冲</span>
+            <span class="ind-leg-grad"></span>
+            <span class="ind-leg-cap mono">0.0</span>
+            <span class="ind-leg-grad-pos"></span>
+            <span class="ind-leg-cap mono">+1.0 同频</span>
+          </div>
         </div>
       </div>
       <div id="ind-matrix-wrap" class="ind-matrix-wrap">
@@ -2452,82 +2508,79 @@
 
       <!-- Part B: Low-Vol Hedge Portfolio Optimizer -->
       <div class="ind-hedge-divider">
-        <div class="ind-hedge-ctrl-row">
-          <div class="ind-ctrl-group">
-            <span class="ind-ctrl-label">组合方式</span>
-            <div class="seg" id="seg-ind-hedge-select-mode">
-              <button type="button" data-val="auto" class="active" title="自动在全市场选出固定 K 个最佳对冲行业（可锁定 1 个核心行业）">智能寻优</button>
-              <button type="button" data-val="custom" title="手动勾选任意 2~10 个固定申万一级行业，直接查看组合净值与权重分配">自选固定行业</button>
+        <div class="ind-hedge-toolbar">
+          <div class="ind-hedge-tb-params">
+            <div class="ind-ctrl-group">
+              <span class="ind-ctrl-label">组合方式</span>
+              <div class="seg" id="seg-ind-hedge-select-mode">
+                <button type="button" data-val="auto" class="active" title="自动在全市场选出固定 K 个最佳对冲行业（可锁定 1 个核心行业）">智能寻优</button>
+                <button type="button" data-val="custom" title="手动勾选任意 2~10 个固定申万一级行业，直接查看组合净值与权重分配">自选固定行业</button>
+              </div>
+            </div>
+            <div class="ind-ctrl-group">
+              <span class="ind-ctrl-label">优化策略</span>
+              <div class="seg" id="seg-ind-hedge-strat">
+                <button type="button" data-val="min_vol" title="在单行业权重上限下寻找组合方差最小的 K 个行业与最优权重">最小方差</button>
+                <button type="button" data-val="erc" class="active" title="Equal Risk Contribution：每个入选行业贡献相等的组合风险（1/K）">风险平价ERC</button>
+                <button type="button" data-val="max_div" title="最大化分散化比率 DR = 加权个体波动 / 组合实际波动，追求最纯的波动抵消">最大分散度</button>
+                <button type="button" data-val="pca_ortho" title="在 PC2~PC4 主成分正交空间内选取相距最远的 K 个代表行业">PCA正交</button>
+              </div>
+            </div>
+            <div class="ind-ctrl-group" id="wrap-ind-hedge-k">
+              <span class="ind-ctrl-label">筛选个数</span>
+              <div class="seg" id="seg-ind-hedge-k">
+                <button type="button" data-val="3">3个</button>
+                <button type="button" data-val="4">4个</button>
+                <button type="button" data-val="5" class="active">5个</button>
+                <button type="button" data-val="6">6个</button>
+                <button type="button" data-val="8">8个</button>
+              </div>
+            </div>
+            <div class="ind-ctrl-group">
+              <span class="ind-ctrl-label">单行业上限</span>
+              <div class="seg" id="seg-ind-hedge-cap">
+                <button type="button" data-val="0.25">≤25%</button>
+                <button type="button" data-val="0.35">≤35%</button>
+                <button type="button" data-val="0.50" class="active">≤50%</button>
+                <button type="button" data-val="equal">等权</button>
+              </div>
+            </div>
+            <div class="ind-ctrl-group">
+              <span class="ind-ctrl-label">调仓模式</span>
+              <div class="seg" id="seg-ind-hedge-rebal-mode">
+                <button type="button" data-val="static" class="active" title="行业固定不变，全程保持同一组目标权重按频率定期再平衡">静态定期再平衡</button>
+                <button type="button" data-val="dyn_weight" title="行业固定不变，每个调仓日仅用过去滚动窗口重新求最优权重（样本外）">动态调权</button>
+                <button type="button" data-val="dyn_rotate" title="完全样本外Walk-Forward：每个调仓日重选K个行业并重新配权（板块会随时间切换）">动态轮动换板块</button>
+              </div>
+            </div>
+            <div class="ind-ctrl-group" id="wrap-ind-hedge-rebal-freq">
+              <span class="ind-ctrl-label">再平衡频率</span>
+              <div class="seg" id="seg-ind-hedge-rebal-freq">
+                <button type="button" data-val="monthly">月度</button>
+                <button type="button" data-val="quarterly">季度</button>
+                <button type="button" data-val="semiannual" class="active">半年度</button>
+                <button type="button" data-val="annual">年度</button>
+              </div>
+            </div>
+            <div class="ind-ctrl-group hidden" id="wrap-ind-hedge-lookback">
+              <span class="ind-ctrl-label">滚动回看</span>
+              <div class="seg" id="seg-ind-hedge-lookback">
+                <button type="button" data-val="125">半年</button>
+                <button type="button" data-val="250" class="active">1年</button>
+                <button type="button" data-val="500">2年</button>
+              </div>
+            </div>
+            <div class="ind-ctrl-group" id="wrap-ind-hedge-anchor">
+              <select id="ind-hedge-anchor" class="ind-select" aria-label="锚定核心行业" title="锁定核心行业，自动为其配对另外 K−1 个固定对冲行业">
+                <option value="">自动最优</option>
+              </select>
             </div>
           </div>
-          <div class="ind-ctrl-group">
-            <span class="ind-ctrl-label">优化策略</span>
-            <div class="seg" id="seg-ind-hedge-strat">
-              <button type="button" data-val="min_vol" title="在单行业权重上限下寻找组合方差最小的 K 个行业与最优权重">最小方差</button>
-              <button type="button" data-val="erc" class="active" title="Equal Risk Contribution：每个入选行业贡献相等的组合风险（1/K）">风险平价ERC</button>
-              <button type="button" data-val="max_div" title="最大化分散化比率 DR = 加权个体波动 / 组合实际波动，追求最纯的波动抵消">最大分散度</button>
-              <button type="button" data-val="pca_ortho" title="在 PC2~PC4 主成分正交空间内选取相距最远的 K 个代表行业">PCA正交</button>
-            </div>
-          </div>
-          <div class="ind-ctrl-group" id="wrap-ind-hedge-k">
-            <span class="ind-ctrl-label">筛选个数</span>
-            <div class="seg" id="seg-ind-hedge-k">
-              <button type="button" data-val="3">3个</button>
-              <button type="button" data-val="4">4个</button>
-              <button type="button" data-val="5" class="active">5个</button>
-              <button type="button" data-val="6">6个</button>
-              <button type="button" data-val="8">8个</button>
-            </div>
-          </div>
-          <div class="ind-ctrl-group">
-            <span class="ind-ctrl-label">单行业上限</span>
-            <div class="seg" id="seg-ind-hedge-cap">
-              <button type="button" data-val="0.25">≤25%</button>
-              <button type="button" data-val="0.35">≤35%</button>
-              <button type="button" data-val="0.50" class="active">≤50%</button>
-              <button type="button" data-val="equal">等权</button>
-            </div>
-          </div>
-        </div>
-        <div class="ind-hedge-ctrl-row ind-hedge-ctrl-row-2">
-          <div class="ind-ctrl-group">
-            <span class="ind-ctrl-label">调仓模式</span>
-            <div class="seg" id="seg-ind-hedge-rebal-mode">
-              <button type="button" data-val="static" class="active" title="行业固定不变，全程保持同一组目标权重按频率定期再平衡">静态定期再平衡</button>
-              <button type="button" data-val="dyn_weight" title="行业固定不变，每个调仓日仅用过去滚动窗口重新求最优权重（样本外）">动态调权</button>
-              <button type="button" data-val="dyn_rotate" title="完全样本外Walk-Forward：每个调仓日重选K个行业并重新配权（板块会随时间切换）">动态轮动换板块</button>
-            </div>
-          </div>
-          <div class="ind-ctrl-group" id="wrap-ind-hedge-rebal-freq">
-            <span class="ind-ctrl-label">再平衡频率</span>
-            <div class="seg" id="seg-ind-hedge-rebal-freq">
-              <button type="button" data-val="monthly">月度</button>
-              <button type="button" data-val="quarterly">季度</button>
-              <button type="button" data-val="semiannual" class="active">半年度</button>
-              <button type="button" data-val="annual">年度</button>
-            </div>
-          </div>
-          <div class="ind-ctrl-group hidden" id="wrap-ind-hedge-lookback">
-            <span class="ind-ctrl-label">滚动回看</span>
-            <div class="seg" id="seg-ind-hedge-lookback">
-              <button type="button" data-val="125">半年</button>
-              <button type="button" data-val="250" class="active">1年</button>
-              <button type="button" data-val="500">2年</button>
-            </div>
-          </div>
-        </div>
-        <div class="ind-hedge-ctrl-row ind-hedge-ctrl-row-2">
-          <div class="ind-ctrl-group" id="wrap-ind-hedge-anchor">
-            <span class="ind-ctrl-label">锚定行业</span>
-            <select id="ind-hedge-anchor" class="ind-select" aria-label="锚定核心行业">
-              <option value="">自动最优（全市场寻优）</option>
-            </select>
-            <span class="ind-anchor-hint">锁定核心行业，自动为其配对另外 K−1 个固定对冲行业</span>
-          </div>
-          <div class="ind-ctrl-actions">
-            <button id="btn-ind-hedge-to-custom" class="preset-btn" type="button" title="把当前入选的这几个行业带入「自选固定行业」继续自由增删">转入自选微调</button>
-            <button id="btn-ind-hedge-focus" class="preset-btn" type="button">仅看这K个行业矩阵</button>
-            <button id="btn-ind-hedge-csv" class="btn btn-sm" type="button">导出组合 CSV</button>
+
+          <div class="ind-hedge-tb-actions">
+            <button id="btn-ind-hedge-to-custom" class="btn btn-sm" type="button" title="把当前入选的这几个行业带入「自选固定行业」继续自由增删">转入自选</button>
+            <button id="btn-ind-hedge-focus" class="btn btn-sm" type="button" title="仅在上方矩阵中查看当前入选的 K 个行业">仅看矩阵</button>
+            <button id="btn-ind-hedge-csv" class="btn btn-sm" type="button">导出 CSV</button>
           </div>
         </div>
         <div id="ind-hedge-custom-picker" class="ind-custom-picker ind-hedge-custom-picker hidden"></div>
@@ -3031,6 +3084,246 @@
         </div>
       </div>
   </section>
+
+  <!-- ==================== Tab: 持仓明细 ==================== -->
+  <section id="pane-holdings" class="hidden">
+    <div class="module-card hl-topbar-card">
+      <div class="hl-meta-left">
+        <span id="hl-sync-badge" class="status-pill pill-mid">等待加载</span>
+      </div>
+      <div class="hl-meta-actions">
+        <button id="btn-hl-refresh" class="btn btn-sm" type="button">刷新数据</button>
+      </div>
+    </div>
+
+    <div id="hl-auth-warn" class="hl-auth-warn hidden"></div>
+
+    <!-- 4 Desensitized Holdings KPI Cards -->
+    <div class="kpi-grid hl-kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-title">总仓位</span>
+          <span id="hl-kpi1-pill" class="status-pill pill-mid">--</span>
+        </div>
+        <div id="hl-kpi1-val" class="kpi-num">--</div>
+        <div class="kpi-bar-track"><div id="hl-kpi1-bar" class="kpi-bar-fill" style="width:0%;background:var(--indigo);"></div></div>
+        <div id="hl-kpi1-meta" class="kpi-meta">--</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-title">前三大集中度</span>
+          <span id="hl-kpi2-pill" class="status-pill pill-mid">--</span>
+        </div>
+        <div id="hl-kpi2-val" class="kpi-num">--</div>
+        <div class="kpi-bar-track"><div id="hl-kpi2-bar" class="kpi-bar-fill" style="width:0%;background:var(--emerald);"></div></div>
+        <div id="hl-kpi2-meta" class="kpi-meta">--</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-title">当日收益率</span>
+          <span id="hl-kpi3-pill" class="status-pill pill-mid">--</span>
+        </div>
+        <div id="hl-kpi3-val" class="kpi-num">--</div>
+        <div class="kpi-bar-track"><div id="hl-kpi3-bar" class="kpi-bar-fill" style="width:0%;background:var(--mkt-up);"></div></div>
+        <div id="hl-kpi3-meta" class="kpi-meta">--</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-title">区间收益率</span>
+          <span id="hl-kpi4-pill" class="status-pill pill-mid">近1年累计</span>
+        </div>
+        <div id="hl-kpi4-val" class="kpi-num">--</div>
+        <div class="kpi-bar-track"><div id="hl-kpi4-bar" class="kpi-bar-fill" style="width:0%;background:var(--mkt-up);"></div></div>
+        <div id="hl-kpi4-meta" class="kpi-meta">--</div>
+      </div>
+    </div>
+
+    <!-- Section 1: PnL Trend & Pie Exposure -->
+    <div class="hl-charts-grid">
+      <div class="module-card">
+        <div class="mod-header">
+          <div>
+            <h2 class="mod-title">一、组合累计收益走势 vs 市场基准</h2>
+            <div id="hl-pnl-stats" class="hl-inline-stats"></div>
+          </div>
+          <div class="hl-ctrl-row">
+            <div class="seg" id="seg-hl-pnl-win">
+              <button type="button" data-val="3m">3M</button>
+              <button type="button" data-val="6m">6M</button>
+              <button type="button" data-val="1y" class="active">1Y</button>
+            </div>
+            <div class="seg" id="seg-hl-pnl-bench">
+              <button type="button" data-val="hs300" class="active">沪深300</button>
+              <button type="button" data-val="sh_index">上证</button>
+              <button type="button" data-val="zz500">中证500</button>
+              <button type="button" data-val="chinext">创业板</button>
+            </div>
+          </div>
+        </div>
+        <div id="chart-hl-pnl" class="hl-pnl-chart">
+          <div class="chart-empty">等待数据加载…</div>
+        </div>
+      </div>
+
+      <div class="module-card">
+        <div class="mod-header">
+          <div>
+            <h2 id="hl-exp-title" class="mod-title">个股仓位分布（占持仓市值比）</h2>
+            <span class="mod-desc">悬停饼图查看占比，右侧显示仓位与累计收益率</span>
+          </div>
+          <div class="seg" id="seg-hl-exp-view">
+            <button type="button" data-val="stock" class="active">个股</button>
+            <button type="button" data-val="industry">行业</button>
+          </div>
+        </div>
+        <div id="hl-exposure-wrap" class="hl-exposure-wrap">
+          <div class="chart-empty">等待数据加载…</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 2: Current Holdings Table -->
+    <div class="module-card">
+      <div class="mod-header">
+        <div>
+          <h2 class="mod-title">二、当前持仓明细</h2>
+          <span id="hl-pos-count" class="mod-desc">点击表头排序，点击 A 股标的直达个股看板</span>
+        </div>
+        <div class="hl-ctrl-row">
+          <input id="hl-pos-search" class="hl-search-input" type="text" placeholder="搜索代码 / 简称 / 行业…" />
+          <div class="seg" id="seg-hl-pos-mkt">
+            <button type="button" data-val="all" class="active">全部</button>
+            <button type="button" data-val="CN">A股</button>
+            <button type="button" data-val="HK">港股</button>
+          </div>
+          <button id="btn-hl-export-pos" class="preset-btn" type="button">导出 CSV</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="hl-pos-table" class="hl-table">
+          <thead>
+            <tr>
+              <th data-sort="stock_name">标的</th>
+              <th data-sort="sw_l1_name">行业</th>
+              <th class="right" data-sort="position_ratio">仓位</th>
+              <th class="right" data-sort="current_price">现价 / 成本</th>
+              <th class="right" data-sort="day_rate">当日涨跌</th>
+              <th class="right" data-sort="hold_rate">持仓收益率</th>
+              <th class="right" data-sort="m3_rate">1M / 3M / 12M</th>
+              <th class="right" data-sort="hold_days">持股天数</th>
+              <th class="center">看板</th>
+            </tr>
+          </thead>
+          <tbody id="hl-pos-tbody">
+            <tr><td colspan="9" class="center flat" style="padding:22px;">等待数据加载…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Section 3: Trades & Cleared Positions -->
+    <div class="module-card">
+      <div class="mod-header">
+        <div>
+          <h2 class="mod-title">三、交易记录与清仓复盘</h2>
+          <span class="mod-desc">涵盖近一年买入、卖出、派息、缴税流水（日期、操作、价格与手数）及已清仓收益率统计</span>
+        </div>
+        <div class="seg" id="seg-hl-subtab">
+          <button type="button" data-val="trades" class="active">交易记录</button>
+          <button type="button" data-val="cleared">清仓复盘</button>
+        </div>
+      </div>
+
+      <div id="hl-sub-trades">
+        <div class="hl-trade-toolbar">
+          <div class="hl-ctrl-row">
+            <input id="hl-trade-search" class="hl-search-input" type="text" placeholder="搜索标的 / 操作…" />
+            <div class="seg" id="seg-hl-trade-op">
+              <button type="button" data-val="all" class="active">全部</button>
+              <button type="button" data-val="买入">买入</button>
+              <button type="button" data-val="卖出">卖出</button>
+              <button type="button" data-val="派息">派息</button>
+              <button type="button" data-val="缴税">缴税</button>
+            </div>
+            <div class="seg" id="seg-hl-trade-range">
+              <button type="button" data-val="30d">近1月</button>
+              <button type="button" data-val="90d" class="active">近3月</button>
+              <button type="button" data-val="180d">近6月</button>
+              <button type="button" data-val="1y">近1年</button>
+              <button type="button" data-val="all">全部</button>
+            </div>
+            <button id="btn-hl-export-trades" class="preset-btn" type="button">导出 CSV</button>
+          </div>
+          <div id="hl-trade-stats" class="hl-inline-stats"></div>
+        </div>
+        <div class="table-wrap tall">
+          <table class="hl-table hl-table-fixed">
+            <colgroup>
+              <col style="width:18%;" />
+              <col style="width:14%;" />
+              <col style="width:32%;" />
+              <col style="width:18%;" />
+              <col style="width:18%;" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th class="center">操作</th>
+                <th>标的</th>
+                <th class="right">成交价</th>
+                <th class="right">手数 / 股数</th>
+              </tr>
+            </thead>
+            <tbody id="hl-trade-tbody">
+              <tr><td colspan="5" class="center flat" style="padding:22px;">等待数据加载…</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="hl-more-wrap">
+          <button id="btn-hl-trade-more" class="preset-btn hidden" type="button">展开全部</button>
+        </div>
+      </div>
+
+      <div id="hl-sub-cleared" class="hidden">
+        <div id="hl-cleared-stats" class="hl-inline-stats" style="margin-bottom:10px;"></div>
+        <div class="table-wrap">
+          <table class="hl-table">
+            <thead>
+              <tr>
+                <th>标的</th>
+                <th>建仓日</th>
+                <th>清仓日</th>
+                <th class="right">持有天数</th>
+                <th class="right">均买价</th>
+                <th class="right">均卖价</th>
+                <th class="right">收益率</th>
+                <th class="right">超额收益</th>
+              </tr>
+            </thead>
+            <tbody id="hl-cleared-tbody">
+              <tr><td colspan="8" class="center flat" style="padding:22px;">等待数据加载…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="hl-footer-meta">
+      <span id="hl-sync-times" class="hl-sync-times mono">--</span>
+    </div>
+  </section>
+
+  <!-- Global Footer Context Bar (moved from top for cleaner above-the-fold layout) -->
+  <footer class="wb-context-bar">
+    <p id="tab-context-note" class="wb-context-note">全A多维历史分位、31个申万一级行业估值温度地图、沪深300 ERP 与历史回测</p>
+    <div class="wb-context-meta">
+      <span>红涨绿跌</span>
+      <span class="wb-dot-sep">·</span>
+      <span class="wb-shortcut-hint"><kbd class="wb-kbd">Ctrl K</kbd> 快捷跳转</span>
+    </div>
+  </footer>
 </div>
 
 <script type="module" src="/dashboards/quant-workbench/main.js"></script>

@@ -34,7 +34,9 @@ const CLIENT_ONLY_SORT_KEYS = new Set([
   "roe_5y_mean",
   "roe_5y_std",
   "ocf_ratio_disp",
+  "net_sh_yield_5y_pct",
   "div_to_fin_all",
+  "div_to_fin_ann",
   "div_to_fin_5y",
   "cum_div_all",
   "cum_eq_fin_all"
@@ -66,77 +68,90 @@ export function setScreenerHandlers(handlers = {}) {
 }
 
 export const SCREENER_FIELDS = [
-  { key: "pr_star", label: "增强 PR*", view: ["pr"], fmt: "prStar", sortable: true },
+  { key: "pr_star", label: "增强 PR*", shortLabel: "PR*", view: ["pr"], fmt: "prStar", sortable: true },
   { key: "pr_track", label: "轨道", view: ["pr"], fmt: "prTrack", sortable: false },
-  { key: "pr_base", label: "基础 PR", view: ["pr"], fmt: "prBase", sortable: true },
-  { key: "pr_n", label: "修正 N", view: ["pr"], fmt: "prN", sortable: true },
-  { key: "broad_div_yield_pct", label: "广义股息率%", view: ["pr"], fmt: "broadDiv", sortable: true },
-  { key: "roe_5y_mean", label: "5Y均ROE%", view: ["pr"], fmt: "roe5y", sortable: true },
-  { key: "roe_5y_std", label: "ROE波动σ", view: ["pr"], fmt: "roeStd", sortable: true },
+  { key: "pr_base", label: "基础 PR", shortLabel: "基础PR", view: ["pr"], fmt: "prBase", sortable: true },
+  { key: "pr_n", label: "修正 N", shortLabel: "修正N", view: ["pr"], fmt: "prN", sortable: true },
+  { key: "broad_div_yield_pct", label: "广义股息率%", shortLabel: "广义股息%", view: ["pr"], fmt: "broadDiv", sortable: true },
+  { key: "roe_5y_mean", label: "5Y均ROE%", shortLabel: "5Y ROE%", view: ["pr"], fmt: "roe5y", sortable: true },
+  { key: "roe_5y_std", label: "ROE波动σ", shortLabel: "ROEσ", view: ["pr"], fmt: "roeStd", sortable: true },
   { key: "ocf_ratio_disp", label: "收现比", view: ["pr"], fmt: "ocfRatioPr", sortable: true },
   { key: "pr_zone", label: "区间/仓位", view: ["pr"], fmt: "prZone", sortable: false },
-  { key: "div_to_fin_all", label: "回报/融资(全史)", view: ["pr", "valuation", "safety"], fmt: "divToFin", sortable: true },
-  { key: "div_to_fin_5y", label: "回报/融资(5Y)", view: ["pr", "valuation", "safety"], fmt: "divToFin5y", sortable: true },
-  { key: "cum_div_all", label: "累计分红回购", view: ["valuation", "safety"], fmt: "money", sortable: true },
-  { key: "cum_eq_fin_all", label: "累计股权融资", view: ["valuation", "safety"], fmt: "money", sortable: true },
+  { key: "net_sh_yield_5y_pct", label: "5Y净股东回报%", shortLabel: "5Y净回报%", view: ["overview", "pr", "valuation", "safety"], fmt: "netShYield5y", sortable: true },
+  { key: "div_to_fin_all", label: "回报/融资(全史)", shortLabel: "回报/融资", view: ["pr", "valuation", "safety"], fmt: "divToFin", sortable: true },
+  { key: "div_to_fin_ann", label: "年化回报/融资", shortLabel: "年化回/融", view: ["valuation", "safety"], fmt: "divToFinAnn", sortable: true },
+  { key: "div_to_fin_5y", label: "回报/融资(5Y)", shortLabel: "5Y回/融", view: ["pr", "valuation", "safety"], fmt: "divToFin5y", sortable: true },
+  { key: "cum_div_all", label: "累计分红回购", shortLabel: "累计分红", view: ["valuation", "safety"], fmt: "money", sortable: true },
+  { key: "cum_eq_fin_all", label: "累计股权融资", shortLabel: "累计融资", view: ["valuation", "safety"], fmt: "money", sortable: true },
   { key: "pr_flags_text", label: "排雷标签", view: ["pr"], fmt: "prFlags", sortable: false },
-  { key: "slow_score", label: "慢变量行业分", view: ["slow"], fmt: "slowScore", sortable: true },
-  { key: "bm", label: "BM (1/PB)", view: ["slow", "valuation"], fmt: "num2", sortable: true },
-  { key: "ep_pct", label: "EP% (1/PE)", view: ["slow", "valuation"], fmt: "pct", sortable: true },
-  { key: "div_yield_ttm", label: "股息率 DY%", view: ["overview", "slow", "valuation"], fmt: "pct", sortable: true },
-  { key: "ocfa_pct", label: "OCFA_L%", view: ["slow", "safety"], fmt: "ocfaCell", sortable: true },
-  { key: "acc_pct", label: "ACC_L应计%", view: ["slow", "safety"], fmt: "accCell", sortable: true },
-  { key: "ag_pct", label: "AG资产增速%", view: ["slow", "safety"], fmt: "agCell", sortable: true },
-  { key: "droe_pp", label: "ΔROE(1阶)", view: ["slow", "profit"], fmt: "droeCell", sortable: true },
+  { key: "slow_score", label: "慢变量行业分", shortLabel: "慢变量分", view: ["slow"], fmt: "slowScore", sortable: true },
+  { key: "bm", label: "BM (1/PB)", shortLabel: "BM", view: ["slow", "valuation"], fmt: "num2", sortable: true },
+  { key: "ep_pct", label: "EP% (1/PE)", shortLabel: "EP%", view: ["slow", "valuation"], fmt: "pct", sortable: true },
+  { key: "div_yield_ttm", label: "股息率 DY%", shortLabel: "股息率%", view: ["overview", "slow", "valuation"], fmt: "pct", sortable: true },
+  { key: "ocfa_pct", label: "OCFA_L%", shortLabel: "OCFA%", view: ["slow", "safety"], fmt: "ocfaCell", sortable: true },
+  { key: "acc_pct", label: "ACC_L应计%", shortLabel: "ACC应计%", view: ["slow", "safety"], fmt: "accCell", sortable: true },
+  { key: "ag_pct", label: "AG资产增速%", shortLabel: "AG增速%", view: ["slow", "safety"], fmt: "agCell", sortable: true },
+  { key: "droe_pp", label: "ΔROE(1阶)", shortLabel: "ΔROE", view: ["slow", "profit"], fmt: "droeCell", sortable: true },
   { key: "avg_turnover_20d", label: "20日均额", view: ["overview", "price"], fmt: "money", sortable: true },
-  { key: "close", label: "收盘价(前复权)", view: ["overview", "price"], fmt: "num2", sortable: true },
+  { key: "close", label: "收盘价(前复权)", shortLabel: "收盘价", view: ["overview", "price"], fmt: "num2", sortable: true },
   { key: "unadj_close", label: "不复权价", view: ["valuation", "price"], fmt: "num2", sortable: true },
   { key: "total_market_cap", label: "总市值", view: ["overview", "slow", "pr", "valuation"], fmt: "money", sortable: true },
-  { key: "pe_ttm", label: "PE_TTM", view: ["overview", "slow", "pr", "valuation"], fmt: "num2", sortable: true },
+  { key: "pe_ttm", label: "PE_TTM", shortLabel: "PE", view: ["overview", "slow", "pr", "valuation"], fmt: "num2", sortable: true },
   { key: "pb", label: "PB", view: ["overview", "slow", "pr", "valuation"], fmt: "num2", sortable: true },
-  { key: "ps_ttm", label: "PS_TTM", view: ["valuation"], fmt: "num2", sortable: true },
-  { key: "pcf_ttm", label: "PCF_TTM", view: ["valuation"], fmt: "num2", sortable: true },
-  { key: "dps_ttm", label: "每股分红(TTM)", view: ["valuation"], fmt: "num3", sortable: true },
-  { key: "pe_pct_3y", label: "3年PE分位%", view: ["valuation"], fmt: "pct1", sortable: true },
-  { key: "pb_pct_3y", label: "3年PB分位%", view: ["valuation"], fmt: "pct1", sortable: true },
-  { key: "pe_pct_5y", label: "5年PE分位%", view: ["valuation"], fmt: "pct1", sortable: true },
-  { key: "pb_pct_5y", label: "5年PB分位%", view: ["pr", "valuation"], fmt: "pct1", sortable: true },
-  { key: "pe_pct_10y", label: "10年PE分位%", view: ["valuation"], fmt: "pct1", sortable: true },
-  { key: "pb_pct_10y", label: "10年PB分位%", view: ["valuation"], fmt: "pct1", sortable: true },
-  { key: "pe_pct_all", label: "全史PE分位%", view: ["valuation"], fmt: "pct1", sortable: true },
-  { key: "pb_pct_all", label: "全史PB分位%", view: ["valuation"], fmt: "pct1", sortable: true },
+  { key: "ps_ttm", label: "PS_TTM", shortLabel: "PS", view: ["valuation"], fmt: "num2", sortable: true },
+  { key: "pcf_ttm", label: "PCF_TTM", shortLabel: "PCF", view: ["valuation"], fmt: "num2", sortable: true },
+  { key: "dps_ttm", label: "每股分红(TTM)", shortLabel: "DPS", view: ["valuation"], fmt: "num3", sortable: true },
+  { key: "pe_pct_3y", label: "3年PE分位%", shortLabel: "3Y PE位", view: ["valuation"], fmt: "pct1", sortable: true },
+  { key: "pb_pct_3y", label: "3年PB分位%", shortLabel: "3Y PB位", view: ["valuation"], fmt: "pct1", sortable: true },
+  { key: "pe_pct_5y", label: "5年PE分位%", shortLabel: "5Y PE位", view: ["valuation"], fmt: "pct1", sortable: true },
+  { key: "pb_pct_5y", label: "5年PB分位%", shortLabel: "5Y PB位", view: ["pr", "valuation"], fmt: "pct1", sortable: true },
+  { key: "pe_pct_10y", label: "10年PE分位%", shortLabel: "10Y PE位", view: ["valuation"], fmt: "pct1", sortable: true },
+  { key: "pb_pct_10y", label: "10年PB分位%", shortLabel: "10Y PB位", view: ["valuation"], fmt: "pct1", sortable: true },
+  { key: "pe_pct_all", label: "全史PE分位%", shortLabel: "全史PE位", view: ["valuation"], fmt: "pct1", sortable: true },
+  { key: "pb_pct_all", label: "全史PB分位%", shortLabel: "全史PB位", view: ["valuation"], fmt: "pct1", sortable: true },
   { key: "total_shares", label: "总股本", view: ["valuation", "safety"], fmt: "vol", sortable: true },
-  { key: "pct_chg_1d", label: "1日涨跌%", view: ["overview", "price"], fmt: "pctColor", sortable: true },
-  { key: "pct_chg_5d", label: "5日涨跌%", view: ["price"], fmt: "pctColor", sortable: true },
-  { key: "pct_chg_20d", label: "20日涨跌%", view: ["overview", "price"], fmt: "pctColor", sortable: true },
-  { key: "pct_chg_60d", label: "60日涨跌%", view: ["price"], fmt: "pctColor", sortable: true },
-  { key: "pct_chg_250d", label: "250日涨跌%", view: ["price"], fmt: "pctColor", sortable: true },
+  { key: "pct_chg_1d", label: "1日涨跌%", shortLabel: "1日%", view: ["overview", "price"], fmt: "pctColor", sortable: true },
+  { key: "pct_chg_5d", label: "5日涨跌%", shortLabel: "5日%", view: ["price"], fmt: "pctColor", sortable: true },
+  { key: "pct_chg_20d", label: "20日涨跌%", shortLabel: "20日%", view: ["overview", "price"], fmt: "pctColor", sortable: true },
+  { key: "pct_chg_60d", label: "60日涨跌%", shortLabel: "60日%", view: ["price"], fmt: "pctColor", sortable: true },
+  { key: "pct_chg_250d", label: "250日涨跌%", shortLabel: "250日%", view: ["price"], fmt: "pctColor", sortable: true },
   { key: "volume", label: "成交量", view: ["price"], fmt: "vol", sortable: true },
-  { key: "turnover", label: "当日成交额", view: ["price"], fmt: "money", sortable: true },
+  { key: "turnover", label: "当日成交额", shortLabel: "成交额", view: ["price"], fmt: "money", sortable: true },
   { key: "trade_date", label: "行情日", view: ["price"], fmt: "text", sortable: true },
-  { key: "roe_ttm_pct", label: "TTM ROE%", view: ["overview", "slow", "pr", "profit"], fmt: "pct", sortable: true },
-  { key: "q_rev_yoy_pct", label: "单季营收YoY%", view: ["overview", "profit"], fmt: "pctColor", sortable: true },
-  { key: "q_np_yoy_pct", label: "单季净利YoY%", view: ["overview", "profit"], fmt: "pctColor", sortable: true },
+  { key: "roe_ttm_pct", label: "TTM ROE%", shortLabel: "ROE%", view: ["overview", "slow", "pr", "profit"], fmt: "pct", sortable: true },
+  { key: "q_rev_yoy_pct", label: "单季营收YoY%", shortLabel: "营收YoY%", view: ["overview", "profit"], fmt: "pctColor", sortable: true },
+  { key: "q_np_yoy_pct", label: "单季净利YoY%", shortLabel: "净利YoY%", view: ["overview", "profit"], fmt: "pctColor", sortable: true },
   { key: "gross_margin_pct", label: "毛利率%", view: ["overview", "profit"], fmt: "pct", sortable: true },
   { key: "net_margin_pct", label: "净利率%", view: ["profit"], fmt: "pct", sortable: true },
-  { key: "rd_ratio_pct", label: "研发费用率%", view: ["profit"], fmt: "pct", sortable: true },
+  { key: "rd_ratio_pct", label: "研发费用率%", shortLabel: "研发率%", view: ["profit"], fmt: "pct", sortable: true },
   { key: "q_operating_income", label: "单季营收", view: ["profit"], fmt: "money", sortable: true },
-  { key: "q_parent_holder_net_profit", label: "单季归母净利", view: ["profit"], fmt: "money", sortable: true },
+  { key: "q_parent_holder_net_profit", label: "单季归母净利", shortLabel: "单季净利", view: ["profit"], fmt: "money", sortable: true },
   { key: "ttm_operating_income", label: "TTM营收", view: ["profit"], fmt: "money", sortable: true },
-  { key: "ttm_parent_holder_net_profit", label: "TTM归母净利", view: ["profit"], fmt: "money", sortable: true },
-  { key: "debt_to_assets_pct", label: "资产负债率%", view: ["overview", "safety"], fmt: "pct", sortable: true },
-  { key: "ocf_to_np_ratio", label: "OCF/净利润", view: ["overview", "safety"], fmt: "num2", sortable: true },
-  { key: "cash_to_debt_ratio", label: "现金/总负债", view: ["safety"], fmt: "num2", sortable: true },
-  { key: "ttm_ocf", label: "TTM经营现金流", view: ["safety"], fmt: "money", sortable: true },
+  { key: "ttm_parent_holder_net_profit", label: "TTM归母净利", shortLabel: "TTM净利", view: ["profit"], fmt: "money", sortable: true },
+  { key: "debt_to_assets_pct", label: "资产负债率%", shortLabel: "负债率%", view: ["overview", "safety"], fmt: "pct", sortable: true },
+  { key: "ocf_to_np_ratio", label: "OCF/净利润", shortLabel: "OCF/净利", view: ["overview", "safety"], fmt: "num2", sortable: true },
+  { key: "cash_to_debt_ratio", label: "现金/总负债", shortLabel: "现金/负债", view: ["safety"], fmt: "num2", sortable: true },
+  { key: "ttm_ocf", label: "TTM经营现金流", shortLabel: "TTM OCF", view: ["safety"], fmt: "money", sortable: true },
   { key: "assets_total", label: "资产总计", view: ["safety"], fmt: "money", sortable: true },
   { key: "holder_equity_total", label: "股东权益", view: ["safety"], fmt: "money", sortable: true },
   { key: "cash", label: "货币资金", view: ["safety"], fmt: "money", sortable: true },
   { key: "total_debt", label: "负债合计", view: ["safety"], fmt: "money", sortable: true },
-  { key: "fiscal_period_full", label: "最新财报期", view: ["overview", "safety"], fmt: "fiscal", sortable: false },
+  { key: "fiscal_period_full", label: "最新财报期", shortLabel: "财报期", view: ["overview", "safety"], fmt: "fiscal", sortable: false },
   { key: "report_date", label: "披露日", view: ["safety"], fmt: "text", sortable: true },
   { key: "period_end", label: "报告期末", view: ["safety"], fmt: "text", sortable: true },
   { key: "currency", label: "币种", view: ["safety"], fmt: "text", sortable: false }
 ];
+
+const SCR_OVERVIEW_CORE_KEYS = new Set([
+  "net_sh_yield_5y_pct",
+  "div_yield_ttm",
+  "close",
+  "total_market_cap",
+  "pe_ttm",
+  "pb",
+  "pct_chg_1d",
+  "roe_ttm_pct"
+]);
 
 export const SCREENER_PRESETS = {
   empirical_slow: {
@@ -217,12 +232,12 @@ export const SCREENER_PRESETS = {
     pr_track: "steady_fin",
     ex_st: true,
     ex_bj: true,
-    min_div_to_fin_all: 1.5,
-    min_div_to_fin_5y: 2.0,
+    min_div_to_fin_all: 1.0,
+    min_net_sh_yield_5y: 3.0,
     min_div_yield: 3.0,
     min_roe: 10,
     min_turnover_20d_yi: 0.5,
-    sort_by: "div_to_fin_all",
+    sort_by: "net_sh_yield_5y_pct",
     sort_dir: "desc",
     view: "pr"
   },
@@ -938,6 +953,7 @@ export function applyScreenerPreset(presetName) {
   setVal("f-min-roe-5y", p.min_roe_5y);
   setVal("f-max-roe-std", p.max_roe_std);
   setVal("f-min-div-to-fin-all", p.min_div_to_fin_all);
+  setVal("f-min-net-sh-yield-5y", p.min_net_sh_yield_5y);
   setVal("f-min-div-to-fin-5y", p.min_div_to_fin_5y);
 
   setChk("f-ex-shell30", p.ex_shell30);
@@ -1023,6 +1039,7 @@ export function readScreenerParams() {
     min_roe_5y: numVal("f-min-roe-5y"),
     max_roe_std: numVal("f-max-roe-std"),
     min_div_to_fin_all: numVal("f-min-div-to-fin-all"),
+    min_net_sh_yield_5y: numVal("f-min-net-sh-yield-5y"),
     min_div_to_fin_5y: numVal("f-min-div-to-fin-5y"),
     min_close: numVal("f-min-close"),
     max_close: numVal("f-max-close"),
@@ -1067,6 +1084,53 @@ function needsClientEngine(p) {
   // Drop to client engine only when backend lacks v2 columns or user ran manual Stage-2 bundle enrichment.
   if (!BACKEND_PRECOMPUTED_V2) return true;
   if (ENRICH_CACHE.size > 0 || PR_ENRICH_CACHE.size > 0) return true;
+  return false;
+}
+
+function sortRowsByKey(rows, sortKey, sortDir) {
+  const key = sortKey || "slow_score";
+  const asc = sortDir === "asc";
+  rows.sort((a, b) => {
+    const va = a?.[key];
+    const vb = b?.[key];
+    const ha = va !== null && va !== undefined && va !== "" && !(typeof va === "number" && !Number.isFinite(va));
+    const hb = vb !== null && vb !== undefined && vb !== "" && !(typeof vb === "number" && !Number.isFinite(vb));
+    if (!ha && !hb) return String(a?.thscode || "").localeCompare(String(b?.thscode || ""));
+    if (!ha) return 1;
+    if (!hb) return -1;
+    if (typeof va === "number" && typeof vb === "number") {
+      if (va !== vb) return asc ? va - vb : vb - va;
+    } else {
+      const cmp = String(va).localeCompare(String(vb), "zh-CN");
+      if (cmp !== 0) return asc ? cmp : -cmp;
+    }
+    return String(a?.thscode || "").localeCompare(String(b?.thscode || ""));
+  });
+  return rows;
+}
+
+export function sortScreenerLocally(sortBy, sortDir) {
+  const key = sortBy || STATE.screener.sort_by || "avg_turnover_20d";
+  const dir = sortDir || STATE.screener.sort_dir || "desc";
+  STATE.screener.sort_by = key;
+  STATE.screener.sort_dir = dir;
+  const sortByEl = document.getElementById("f-sort-by");
+  const sortDirEl = document.getElementById("f-sort-dir");
+  if (sortByEl) sortByEl.value = key;
+  if (sortDirEl) sortDirEl.value = dir;
+
+  if (STATE.screener.clientMode && Array.isArray(STATE.screener.filteredAll) && STATE.screener.filteredAll.length) {
+    sortRowsByKey(STATE.screener.filteredAll, key, dir);
+    STATE.screener.offset = 0;
+    STATE.screener.items = STATE.screener.filteredAll.slice(0, STATE.screener.limit || 50);
+    renderScreenerTable();
+    return true;
+  }
+  if (Array.isArray(STATE.screener.items) && STATE.screener.items.length) {
+    sortRowsByKey(STATE.screener.items, key, dir);
+    renderScreenerTable();
+    return true;
+  }
   return false;
 }
 
@@ -1186,6 +1250,9 @@ function applyClientFiltersAndSort(universe, p) {
     if (p.min_div_to_fin_all !== undefined) {
       if (!isFiniteNum(r.div_to_fin_all) || Number(r.div_to_fin_all) < p.min_div_to_fin_all) continue;
     }
+    if (p.min_net_sh_yield_5y !== undefined) {
+      if (!isFiniteNum(r.net_sh_yield_5y_pct) || Number(r.net_sh_yield_5y_pct) < p.min_net_sh_yield_5y) continue;
+    }
     if (p.min_div_to_fin_5y !== undefined) {
       if (!isFiniteNum(r.div_to_fin_5y) || Number(r.div_to_fin_5y) < p.min_div_to_fin_5y) continue;
     }
@@ -1208,24 +1275,7 @@ function applyClientFiltersAndSort(universe, p) {
   }
 
   // Sort (nulls last)
-  const sortKey = p.sort_by || "slow_score";
-  const asc = p.sort_dir === "asc";
-  matched.sort((a, b) => {
-    const va = a[sortKey];
-    const vb = b[sortKey];
-    const ha = va !== null && va !== undefined && va !== "";
-    const hb = vb !== null && vb !== undefined && vb !== "";
-    if (!ha && !hb) return String(a.thscode || "").localeCompare(String(b.thscode || ""));
-    if (!ha) return 1;
-    if (!hb) return -1;
-    if (typeof va === "number" && typeof vb === "number") {
-      if (va !== vb) return asc ? va - vb : vb - va;
-    } else {
-      const cmp = String(va).localeCompare(String(vb), "zh-CN");
-      if (cmp !== 0) return asc ? cmp : -cmp;
-    }
-    return String(a.thscode || "").localeCompare(String(b.thscode || ""));
-  });
+  sortRowsByKey(matched, p.sort_by || "slow_score", p.sort_dir || "desc");
 
   // Optional per-industry balanced cap (keeps top K per SW-L1 industry in sorted order)
   if (p.per_ind > 0) {
@@ -1320,13 +1370,29 @@ export function formatScreenerCell(row, col) {
     const tip = row._prEnriched ? `3年累计收现比（K_CF=${row._prKCF ?? 1}）` : `TTM收现比初算（K_CF=${row._prKCF ?? 1}）`;
     return `<span class="${cls}" title="${esc(tip)}">${num.toFixed(2)}</span>`;
   }
-  if (col.fmt === "divToFin" || col.fmt === "divToFin5y") {
-    const v = col.fmt === "divToFin5y" ? row.div_to_fin_5y : row.div_to_fin_all;
+  if (col.fmt === "netShYield5y") {
+    const v = row.net_sh_yield_5y_pct;
     if (!isFiniteNum(v)) return `<span class="flat">--</span>`;
     const num = Number(v);
-    const tip = `全史(05起)累计分红+回购 ${fmtMoneyShort(row.cum_div_all)} / 累计股权融资 ${fmtMoneyShort(row.cum_eq_fin_all)}`;
-    if (num >= 99) {
-      return `<span class="mono" style="color:var(--emerald);font-weight:700;" title="${esc(tip)}">无融资(∞)</span>`;
+    const color = num >= 3.0 ? "var(--emerald)" : (num >= 1.0 ? "var(--ochre)" : (num >= 0 ? "var(--ink)" : "var(--crimson)"));
+    const fw = num >= 3.0 || num < 0 ? "700" : "500";
+    const tip = "近5年年均净股东回报率 = (5Y分红+回购 − 5Y股权再融资) / 统计年数 / 当前总市值（以当前市值为分母，消除低发行价与上市年限失真）";
+    return `<span class="mono" style="color:${color};font-weight:${fw};" title="${esc(tip)}">${num > 0 ? "+" : ""}${num.toFixed(2)}%</span>`;
+  }
+  if (col.fmt === "divToFin" || col.fmt === "divToFin5y" || col.fmt === "divToFinAnn") {
+    const v = col.fmt === "divToFin5y" ? row.div_to_fin_5y : (col.fmt === "divToFinAnn" ? row.div_to_fin_ann : row.div_to_fin_all);
+    if (!isFiniteNum(v)) return `<span class="flat">--</span>`;
+    const num = Number(v);
+    const sinceTag = row.sh_fin_since_yr ? `${row.sh_fin_since_yr}起` : "上市起";
+    const annTxt = isFiniteNum(row.div_to_fin_ann) && Number(row.div_to_fin_ann) < 9990 ? ` · 年化 ${Number(row.div_to_fin_ann).toFixed(2)}x/年` : "";
+    const tip = `反抽血门槛（≥1x 表示全史净反哺股东，横向排序请优先看 5Y净股东回报%）· 全史(${sinceTag})累计分红+回购 ${fmtMoneyShort(row.cum_div_all)} / 累计股权融资 ${fmtMoneyShort(row.cum_eq_fin_all)}${annTxt}`;
+    if (num >= 9990) {
+      return `<span class="mono" style="color:var(--emerald);font-weight:700;" title="${esc(tip)}">${col.fmt === "divToFin5y" ? "无再融资(∞)" : "无融资(∞)"}</span>`;
+    }
+    if (col.fmt === "divToFinAnn") {
+      const color = num >= 0.25 ? "var(--emerald)" : (num >= 0.10 ? "var(--ochre)" : "var(--crimson)");
+      const fw = num >= 0.25 ? "700" : "500";
+      return `<span class="mono" style="color:${color};font-weight:${fw};" title="${esc(tip)}">${num.toFixed(2)}x/年</span>`;
     }
     const color = num >= 1.0 ? "var(--emerald)" : (num >= 0.5 ? "var(--ochre)" : "var(--crimson)");
     const fw = num >= 1.0 ? "700" : "500";
@@ -1443,16 +1509,18 @@ export function renderScreenerTable() {
   const thead = document.getElementById("scr-thead");
   const tbody = document.getElementById("scr-tbody");
 
+  const isExtCol = (c) => view === "overview" && !SCR_OVERVIEW_CORE_KEYS.has(c.key);
   thead.innerHTML = `
     <tr>
       <th class="left">代码</th>
       <th class="left">简称</th>
-      <th class="left">申万一级</th>
+      <th class="left scr-col-sw">申万一级</th>
       ${cols.map(c => {
         const isActive = STATE.screener.sort_by === c.key;
         const arrow = isActive ? (STATE.screener.sort_dir === "asc" ? " ▲" : " ▼") : "";
-        const cls = [c.sortable ? "sortable" : "", isActive ? "sort-active" : ""].filter(Boolean).join(" ");
-        return `<th class="${cls}" data-sort="${c.sortable ? esc(c.key) : ""}">${esc(c.label)}${arrow}</th>`;
+        const cls = [c.sortable ? "sortable" : "", isActive ? "sort-active" : "", isExtCol(c) ? "scr-col-ext" : ""].filter(Boolean).join(" ");
+        const disp = c.shortLabel || c.label;
+        return `<th class="${cls}" data-sort="${c.sortable ? esc(c.key) : ""}" title="${esc(c.label)}">${esc(disp)}${arrow}</th>`;
       }).join("")}
       <th class="center">操作</th>
     </tr>
@@ -1462,16 +1530,16 @@ export function renderScreenerTable() {
     const key = th.dataset.sort;
     if (!key) return;
     th.addEventListener("click", () => {
+      let nextDir;
       if (STATE.screener.sort_by === key) {
-        STATE.screener.sort_dir = STATE.screener.sort_dir === "desc" ? "asc" : "desc";
+        nextDir = STATE.screener.sort_dir === "desc" ? "asc" : "desc";
       } else {
-        STATE.screener.sort_by = key;
-        STATE.screener.sort_dir = (key === "acc_pct" || key === "ag_pct" || key === "pe_ttm" || key === "pb" || key === "pr_star" || key === "pr_base" || key === "pr_n" || /^p[eb]_pct_/.test(key) || key === "roe_5y_std") ? "asc" : "desc";
+        nextDir = (key === "acc_pct" || key === "ag_pct" || key === "pe_ttm" || key === "pb" || key === "pr_star" || key === "pr_base" || key === "pr_n" || /^p[eb]_pct_/.test(key) || key === "roe_5y_std") ? "asc" : "desc";
       }
-      document.getElementById("f-sort-by").value = STATE.screener.sort_by;
-      document.getElementById("f-sort-dir").value = STATE.screener.sort_dir;
-      STATE.screener.offset = 0;
-      runScreener(false);
+      if (!sortScreenerLocally(key, nextDir)) {
+        STATE.screener.offset = 0;
+        runScreener(false);
+      }
     });
   });
 
@@ -1485,8 +1553,8 @@ export function renderScreenerTable() {
       <tr class="clickable" data-code="${esc(row.thscode)}">
         <td class="left mono"><strong>${esc(row.thscode)}</strong></td>
         <td class="left">${esc(row.name || row.ticker || "--")}</td>
-        <td class="left"><span class="mini-pill">${esc(row.sw_l1_name || row.exchange || "--")}</span></td>
-        ${cols.map(c => `<td>${formatScreenerCell(row, c)}</td>`).join("")}
+        <td class="left scr-col-sw"><span class="mini-pill">${esc(row.sw_l1_name || row.exchange || "--")}</span></td>
+        ${cols.map(c => `<td${isExtCol(c) ? ' class="scr-col-ext"' : ""}>${formatScreenerCell(row, c)}</td>`).join("")}
         <td class="center">
           <div class="scr-act-group">
             <button type="button" class="btn-mini btn-scr-wl ${inWl ? "wl-added" : ""}" data-wl-code="${esc(row.thscode)}" data-wl-name="${esc(row.name || row.ticker || "")}" title="加入/移出自选池（可用于第3页自选组合优化）">${inWl ? "★自选" : "+自选"}</button>
@@ -1542,6 +1610,12 @@ export function renderScreenerTable() {
   document.getElementById("scr-page-num").textContent = `${curPage} / ${maxPage}`;
   document.getElementById("btn-scr-prev").disabled = offset <= 0;
   document.getElementById("btn-scr-next").disabled = offset + limit >= total;
+  const sortHintEl = document.getElementById("scr-sort-hint");
+  if (sortHintEl) {
+    sortHintEl.textContent = (!STATE.screener.clientMode && items.length > 0 && total > items.length)
+      ? `点击表头对当前 ${fmtInt(items.length)} 条本地排序（点「执行筛选」可全库重排）· 点击任意行进入个股看板`
+      : "点击表头瞬时本地排序 · 点击任意行进入个股看板";
+  }
 }
 
 /**
@@ -2130,6 +2204,7 @@ export async function runScreener(resetOffset = true) {
         (params.pr_track && params.pr_track !== "all") || params.pr_double5 || params.pr_util_kr ||
         params.pr_clean_only || params.pr_min5y || params.max_pr_star !== undefined ||
         params.max_pr_base !== undefined || params.min_broad_div !== undefined || params.max_pr_n !== undefined ||
+        params.min_net_sh_yield_5y !== undefined || params.min_div_to_fin_ann !== undefined ||
         CLIENT_ONLY_SORT_KEYS.has(params.sort_by)
       );
       if (!hasV2 && needsV2) {

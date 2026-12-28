@@ -773,36 +773,38 @@ export function renderIndustryPeersPanel() {
     : (cmp.peerData?.target?.thscode === anchorCode ? cmp.peerData : null);
 
   if (badgeEl) {
-    badgeEl.textContent = isIndustryMode ? "申万行业成分股" : "申万同行业推荐";
+    badgeEl.textContent = isIndustryMode ? "行业成分" : "同业推荐";
   }
 
   if (anchorEl) {
     if (isIndustryMode) {
       if (cmp.peerLoading && !data) {
-        anchorEl.innerHTML = `正在加载所选申万行业成分股…`;
+        anchorEl.innerHTML = `加载成分股…`;
       } else if (data) {
-        const pathText = Array.isArray(data.path) && data.path.length ? data.path.join(" › ") : (data.industry_name || sel.code);
-        anchorEl.innerHTML = `当前选择 <strong>${esc(pathText)}</strong>（${esc(swLevelLabel(data.level || sel.level))} · 共 ${data.total_in_industry ?? data.items?.length ?? 0} 只）`;
+        const cnt = data.total_in_industry ?? data.items?.length ?? 0;
+        const shortPath = data.industry_name || (Array.isArray(data.path) ? data.path[data.path.length - 1] : sel.code);
+        const fullPath = Array.isArray(data.path) && data.path.length ? data.path.join(" › ") : shortPath;
+        anchorEl.innerHTML = `<strong title="${esc(fullPath)}">${esc(shortPath)}</strong> <span class="flat">(${cnt}只)</span>`;
       } else {
-        anchorEl.innerHTML = `请选择申万行业查看成分股`;
+        anchorEl.innerHTML = `选择行业查看成分股`;
       }
     } else {
       const target = data?.target;
       const anchorName = target?.name || cmp.names[anchorCode] || "";
       if (cmp.peerLoading && !data) {
-        anchorEl.innerHTML = `正在查询 <strong>${esc(anchorCode)}${anchorName ? " " + esc(anchorName) : ""}</strong> 的申万2021同行…`;
+        anchorEl.innerHTML = `查询 <strong>${esc(anchorName || anchorCode)}</strong> 同行…`;
       } else if (data) {
         const pathParts = [target?.sw_l1_name, target?.sw_l2_name, target?.sw_l3_name].filter(Boolean);
         const pathText = pathParts.length ? pathParts.join(" › ") : (data.industry_name || "未分类");
         const effLv = data.effective_level || cmp.peerLevel || "l2";
         const reqLv = data.requested_level || cmp.peerLevel || "l2";
         const fallbackBadge = effLv !== reqLv
-          ? `<span class="cmp-peers-fallback-pill">${esc(swLevelLabel(reqLv))}同行不足3只，已自动扩展至${esc(swLevelLabel(effLv))}</span>`
+          ? `<span class="cmp-peers-fallback-pill" title="${esc(swLevelLabel(reqLv))}同行不足3只，已自动扩展至${esc(swLevelLabel(effLv))}">已扩至${esc(swLevelLabel(effLv))}</span>`
           : "";
-        const cntTxt = data.total_in_industry != null ? ` · 当前${esc(swLevelLabel(effLv))}「${esc(data.industry_name || "--")}」共 ${data.total_in_industry} 只` : "";
-        anchorEl.innerHTML = `锚定 <strong>${esc(anchorCode)} ${esc(anchorName)}</strong> · ${esc(pathText)}${cntTxt}${fallbackBadge}`;
+        const cntTxt = data.total_in_industry != null ? ` <span class="flat">(${data.total_in_industry}只)</span>` : "";
+        anchorEl.innerHTML = `<strong title="${esc(anchorCode + " · " + pathText)}">${esc(anchorName || anchorCode)}</strong> · ${esc(data.industry_name || "--")}${cntTxt}${fallbackBadge}`;
       } else {
-        anchorEl.innerHTML = `锚定 <strong>${esc(anchorCode)}${anchorName ? " " + esc(anchorName) : ""}</strong> · 点击篮子标签可切换锚点`;
+        anchorEl.innerHTML = `<strong>${esc(anchorName || anchorCode)}</strong> · 点击已选切换`;
       }
     }
   }
@@ -844,39 +846,42 @@ export function renderIndustryPeersPanel() {
     const nm = it.name || c;
     const inBasket = cmp.codes.includes(c);
     const subInd = it.sw_l3_name || it.sw_l2_name || data?.industry_name || "--";
+    const mcNum = Number(it.total_market_cap);
+    const mcapStr = Number.isFinite(mcNum) && mcNum >= 1e8
+      ? `${Math.round(mcNum / 1e8)}亿`
+      : fmtMoneyShort(it.total_market_cap).replace("元", "");
     const peStr = it.pe_ttm != null ? `${fmtNum(it.pe_ttm, 1)}x` : "--";
     const pbStr = it.pb != null ? `${fmtNum(it.pb, 2)}x` : "--";
     const roeStr = it.roe_ttm_pct != null ? `${Number(it.roe_ttm_pct).toFixed(1)}%` : "--";
     const divStr = it.div_yield_ttm != null ? `${Number(it.div_yield_ttm).toFixed(2)}%` : "--";
+    const tip = `${nm} (${c})\n${subInd} · 市值 ${fmtMoneyShort(it.total_market_cap)}\nPE ${peStr} · PB ${pbStr} · ROE ${roeStr} · 股息 ${divStr}`;
     return `
-      <div class="peer-card${inBasket ? " in-basket" : ""}">
+      <div class="peer-card${inBasket ? " in-basket" : ""}" data-peer-card="${esc(c)}" data-peer-name="${esc(nm)}" title="${esc(tip)}">
         <div class="peer-card-top">
-          <div style="min-width:0;">
-            <div class="peer-card-name">${esc(nm)}</div>
-            <div class="peer-card-code">${esc(c)}</div>
-          </div>
-          <button type="button" class="btn-mini btn-peer-toggle ${inBasket ? "added" : ""}" data-peer-code="${esc(c)}" data-peer-name="${esc(nm)}">${inBasket ? "✓ 已在" : "+ 加入"}</button>
+          <div class="peer-card-name">${esc(nm)}</div>
+          <button type="button" class="btn-peer-toggle ${inBasket ? "added" : ""}" data-peer-code="${esc(c)}" data-peer-name="${esc(nm)}" aria-label="${inBasket ? "移除" : "加入"} ${esc(nm)}">${inBasket ? "✓" : "+"}</button>
         </div>
-        <div class="peer-card-sub" title="${esc(subInd)}">${esc(subInd)} · 市值 ${esc(fmtMoneyShort(it.total_market_cap))}</div>
-        <div class="peer-card-metrics">
-          <span>PE <strong>${esc(peStr)}</strong></span>
-          <span>PB <strong>${esc(pbStr)}</strong></span>
-          <span>ROE <strong>${esc(roeStr)}</strong></span>
-          <span>股息 <strong>${esc(divStr)}</strong></span>
-        </div>
+        <div class="peer-card-metrics">${esc(mcapStr)} · PE <strong>${esc(it.pe_ttm != null ? fmtNum(it.pe_ttm, 1) : "--")}</strong> · 息${esc(it.div_yield_ttm != null ? Number(it.div_yield_ttm).toFixed(1) + "%" : "--")}</div>
       </div>
     `;
   }).join("");
 
+  const togglePeer = (c, nm) => {
+    if (STATE.compare.codes.includes(c)) {
+      removeCompareStock(c, true);
+    } else {
+      addCompareStock(c, nm, true, { updatePeerAnchor: false });
+    }
+  };
+  listEl.querySelectorAll(".peer-card[data-peer-card]").forEach(card => {
+    card.addEventListener("click", (e) => {
+      if (e.target.closest(".btn-peer-toggle")) return;
+      togglePeer(card.dataset.peerCard, card.dataset.peerName || "");
+    });
+  });
   listEl.querySelectorAll(".btn-peer-toggle").forEach(btn => {
     btn.addEventListener("click", () => {
-      const c = btn.dataset.peerCode;
-      const nm = btn.dataset.peerName || "";
-      if (STATE.compare.codes.includes(c)) {
-        removeCompareStock(c, true);
-      } else {
-        addCompareStock(c, nm, true, { updatePeerAnchor: false });
-      }
+      togglePeer(btn.dataset.peerCode, btn.dataset.peerName || "");
     });
   });
 }
@@ -1077,14 +1082,15 @@ export function renderCompareBasketTags() {
     return;
   }
   const anchorCode = (STATE.compare.peerAnchorCode || "").trim().toUpperCase();
-  box.innerHTML = `<span class="ctrl-label">对比标的 (${STATE.compare.codes.length}/10，点击切换同业推荐):</span>` + STATE.compare.codes.map(c => {
+  box.innerHTML = `<span class="ctrl-label cmp-basket-lbl">已选</span>` + STATE.compare.codes.map(c => {
     const cached = STATE.compare.cache[c];
     const nm = cached?.snap?.name || STATE.compare.names[c] || "";
     const err = STATE.compare.errors[c];
-    const lbl = nm ? `${c} ${nm}` : c;
-    const errMark = err ? ` <span class="up" title="${esc(err)}">(失败)</span>` : "";
+    const lbl = nm || c;
+    const tip = `${c}${nm ? " " + nm : ""} · 点击切换同业推荐`;
+    const errMark = err ? ` <span class="up" title="${esc(err)}">!</span>` : "";
     const isAnchor = c === anchorCode ? " is-anchor" : "";
-    return `<span class="cmp-tag${isAnchor}" data-cmp-tag="${esc(c)}" title="点击以该标的为锚点推荐申万同行业公司"><span>${esc(lbl)}${errMark}</span><span class="x-del" data-cmp-del="${esc(c)}" title="移除">×</span></span>`;
+    return `<span class="cmp-tag${isAnchor}" data-cmp-tag="${esc(c)}" title="${esc(tip)}"><span>${esc(lbl)}${errMark}</span><span class="x-del" data-cmp-del="${esc(c)}" title="移除">×</span></span>`;
   }).join("");
 
   box.querySelectorAll(".cmp-tag[data-cmp-tag]").forEach(tag => {
@@ -2877,49 +2883,75 @@ export function renderCompareTable(rows) {
     ? (hz === "5y" ? "5Y PEGY (PE/总回报)" : "3Y PEGY (PE/总回报)")
     : (hz === "5y" ? "PB/5Y复利回报" : "PB/3Y复利回报");
 
+  const showDetails = Boolean(STATE.compare.tableDetails);
+  const tblEl = thead.closest("table");
+  if (tblEl) tblEl.classList.toggle("is-compact", !showDetails);
+  const detBtn = document.getElementById("btn-cmp-tbl-details");
+  if (detBtn) {
+    detBtn.classList.toggle("is-active", showDetails);
+    detBtn.setAttribute("aria-pressed", showDetails ? "true" : "false");
+  }
+
   const colMap = {
-    code: { key: "code", label: "代码", align: "left", sortable: true },
-    name: { key: "name", label: "简称", align: "left", sortable: false },
-    mktCap: { key: "mktCap", label: "总市值", align: "", sortable: true },
-    unadjPrice: { key: "unadjPrice", label: "不复权价", align: "", sortable: true },
-    pe: { key: peKey, label: peLbl, align: "", sortable: true },
-    evEbit: { key: evEbitKey, label: evEbitLbl, align: "", sortable: true },
-    cycEdge: { key: cycEdgeKey, label: cycEdgeLbl, align: "", sortable: true },
-    cycMoat: { key: cycMoatKey, label: cycMoatLbl, align: "", sortable: true },
-    cycElast: { key: cycElastKey, label: cycElastLbl, align: "", sortable: true },
-    pb: { key: "pb", label: pbLbl, align: "", sortable: true },
-    rpb: { key: rpbKey, label: rpbLbl, align: "", sortable: true },
-    sh: { key: "shareholderYieldPct", label: "股东回报 (股息/净回购)", align: "", sortable: true },
-    dtf: { key: "divToFinAll", label: "回报/融资 (全史/5Y)", align: "", sortable: true },
-    dst: { key: "divStabilityScore", label: "分红稳定性", align: "", sortable: true },
-    cov: { key: covKey, label: covLbl, align: "", sortable: true },
-    el: { key: elKey, label: elLbl, align: "", sortable: true },
-    fcf: { key: fcfKey, label: fcfLbl, align: "", sortable: true },
-    roic: { key: roicKey, label: roicLbl, align: "", sortable: true },
-    roiic: { key: roiicKey, label: roiicLbl, align: "", sortable: true },
-    pbBogle: { key: pbBogleKey, label: pbBogleLbl, align: "", sortable: true },
-    qual: { key: "accrualRatio", label: "应计 / 应收比", align: "", sortable: true },
-    g1Base: { key: "g1Base", label: "5Y→1Y净利增速", align: "", sortable: true },
-    dcf: { key: "dcfUpsidePct", label: "绝对估值 (口径/空间)", align: "", sortable: true },
-    rim: { key: "rimUpsidePct", label: "RIM估值 (空间)", align: "", sortable: true },
-    irr: { key: "impliedIrr", label: "隐含回报 IRR", align: "", sortable: true },
-    debt: { key: "debtRatioPct", label: "负债 / 净现金比", align: "", sortable: true },
-    vol: { key: "vol3y", label: "3Y波动 / 回撤", align: "", sortable: true },
-    actions: { key: "actions", label: "操作", align: "center", sortable: false }
+    symbol: { key: "code", label: "标的", shortLabel: "标的", align: "left", sortable: true },
+    code: { key: "code", label: "代码", shortLabel: "代码", align: "left", sortable: true },
+    name: { key: "name", label: "简称", shortLabel: "简称", align: "left", sortable: false },
+    mktCap: { key: "mktCap", label: "总市值", shortLabel: "市值", align: "", sortable: true },
+    unadjPrice: { key: "unadjPrice", label: "不复权价", shortLabel: "现价", align: "", sortable: true },
+    pe: { key: peKey, label: peLbl, shortLabel: hz === "5y" ? "5Y PE" : (hz === "3y" ? "3Y PE" : "PE"), align: "", sortable: true },
+    evEbit: { key: evEbitKey, label: evEbitLbl, shortLabel: "EV/EBIT", align: "", sortable: true },
+    cycEdge: { key: cycEdgeKey, label: cycEdgeLbl, shortLabel: cycInflect === "gm_yoy" ? "Δ毛利同比" : (cycInflect === "gm_qoq" ? "Δ毛利环比" : "周期分位"), align: "", sortable: true },
+    cycMoat: { key: cycMoatKey, label: cycMoatLbl, shortLabel: "健康分", align: "", sortable: true },
+    cycElast: { key: cycElastKey, label: cycElastLbl, shortLabel: cycElastTbl === "gm_elast" ? "毛利弹性" : "峰值收益", align: "", sortable: true },
+    pb: { key: "pb", label: pbLbl, shortLabel: "PB", align: "", sortable: true },
+    rpb: { key: rpbKey, label: rpbLbl, shortLabel: isCycleMode ? "5Y均ROE/PB" : "ROE/PB", align: "", sortable: true },
+    sh: { key: "shareholderYieldPct", label: "股东回报 (股息/净回购)", shortLabel: "股东回报", align: "", sortable: true },
+    dtf: { key: "netShYield5y", label: "5Y净股东回报 / 融资比", shortLabel: "5Y净回报", align: "", sortable: true },
+    dst: { key: "divStabilityScore", label: "分红稳定性", shortLabel: "分红稳定", align: "", sortable: true },
+    cov: { key: covKey, label: covLbl, shortLabel: allFinTbl ? "盈利覆盖" : "FCF覆盖", align: "", sortable: true },
+    el: { key: elKey, label: elLbl, shortLabel: elMode === "forward_pot" ? "提息潜能" : "DPS增速", align: "", sortable: true },
+    fcf: { key: fcfKey, label: fcfLbl, shortLabel: "FCF收益", align: "", sortable: true },
+    roic: { key: roicKey, label: roicLbl, shortLabel: hz === "3y" ? "3Y ROIC" : "5Y ROIC", align: "", sortable: true },
+    roiic: { key: roiicKey, label: roiicLbl, shortLabel: "ROIIC", align: "", sortable: true },
+    pbBogle: { key: pbBogleKey, label: pbBogleLbl, shortLabel: qCompY === "pe_norm" ? "PEGY" : "PB/回报", align: "", sortable: true },
+    qual: { key: "accrualRatio", label: "应计 / 应收比", shortLabel: "应计比", align: "", sortable: true },
+    g1Base: { key: "g1Base", label: "5Y→1Y净利增速", shortLabel: "净利增速", align: "", sortable: true },
+    dcf: { key: "dcfUpsidePct", label: "绝对估值 (口径/空间)", shortLabel: "DCF估值", align: "", sortable: true },
+    rim: { key: "rimUpsidePct", label: "RIM估值 (空间)", shortLabel: "RIM估值", align: "", sortable: true },
+    irr: { key: "impliedIrr", label: "隐含回报 IRR", shortLabel: "IRR", align: "", sortable: true },
+    debt: { key: "debtRatioPct", label: "负债 / 净现金比", shortLabel: "负债率", align: "", sortable: true },
+    vol: { key: "vol3y", label: "3Y波动 / 回撤", shortLabel: "3Y波动", align: "", sortable: true },
+    actions: { key: "actions", label: "操作", shortLabel: "操作", align: "center", sortable: false }
   };
 
-  const order = isDivMode
-    ? ["code", "name", "mktCap", "unadjPrice", "sh", "dtf", "dst", "cov", "el", "vol", "pe", "pb", "rpb", "fcf", "roic", "roiic", "pbBogle", "qual", "evEbit", "cycEdge", "g1Base", "dcf", "rim", "irr", "debt", "actions"]
-    : (isQualMode
-      ? ["code", "name", "mktCap", "unadjPrice", "roic", "roiic", "pbBogle", "irr", "rpb", "fcf", "qual", "pe", "pb", "evEbit", "cycEdge", "g1Base", "dcf", "rim", "debt", "sh", "dtf", "vol", "dst", "cov", "el", "actions"]
-      : ["code", "name", "mktCap", "unadjPrice", "cycMoat", "rpb", "pb", "cycElast", "evEbit", "cycEdge", "debt", "pe", "roic", "roiic", "pbBogle", "fcf", "qual", "g1Base", "dcf", "rim", "irr", "vol", "sh", "dtf", "dst", "cov", "el", "actions"]);
-  const cols = order.map(k => colMap[k]);
+  const tblView = STATE.compare.tableView || "core";
+  const viewOrders = {
+    core: isDivMode
+      ? ["symbol", "mktCap", "sh", "dtf", "dst", "cov", "el", "pe", "pb", "rpb", "actions"]
+      : (isQualMode
+        ? ["symbol", "mktCap", "roic", "roiic", "pbBogle", "irr", "rpb", "fcf", "qual", "pe", "actions"]
+        : ["symbol", "mktCap", "cycMoat", "rpb", "pb", "cycElast", "evEbit", "cycEdge", "debt", "pe", "actions"]),
+    valuation: ["symbol", "mktCap", "unadjPrice", "pe", "pb", "evEbit", "fcf", "g1Base", "dcf", "rim", "irr", "actions"],
+    quality: ["symbol", "mktCap", "rpb", "roic", "roiic", "qual", "debt", "vol", "sh", "dtf", "dst", "cov", "el", "actions"],
+    all: isDivMode
+      ? ["symbol", "mktCap", "unadjPrice", "sh", "dtf", "dst", "cov", "el", "vol", "pe", "pb", "rpb", "fcf", "roic", "roiic", "pbBogle", "qual", "evEbit", "cycEdge", "g1Base", "dcf", "rim", "irr", "debt", "actions"]
+      : (isQualMode
+        ? ["symbol", "mktCap", "unadjPrice", "roic", "roiic", "pbBogle", "irr", "rpb", "fcf", "qual", "pe", "pb", "evEbit", "cycEdge", "g1Base", "dcf", "rim", "debt", "sh", "dtf", "vol", "dst", "cov", "el", "actions"]
+        : ["symbol", "mktCap", "unadjPrice", "cycMoat", "rpb", "pb", "cycElast", "evEbit", "cycEdge", "debt", "pe", "roic", "roiic", "pbBogle", "fcf", "qual", "g1Base", "dcf", "rim", "irr", "vol", "sh", "dtf", "dst", "cov", "el", "actions"])
+  };
+  const order = viewOrders[tblView] || viewOrders.core;
+  const cols = order.map(k => ({ ...colMap[k], id: k }));
+  document.querySelectorAll("#seg-cmp-table-view button").forEach(btn => {
+    btn.classList.toggle("active", (btn.dataset.view || "core") === tblView);
+  });
 
   thead.innerHTML = `<tr>${cols.map(c => {
     const active = STATE.compare.sortBy === c.key;
     const arrow = active ? (STATE.compare.sortDir === "asc" ? " ▲" : " ▼") : "";
     const cls = [c.align, c.sortable ? "sortable" : "", active ? "sort-active" : ""].filter(Boolean).join(" ");
-    return `<th class="${cls}" ${c.sortable ? `data-cmp-sort="${esc(c.key)}"` : ""}>${esc(c.label)}${arrow}</th>`;
+    const dispLbl = showDetails ? c.label : (c.shortLabel || c.label);
+    const thTitle = dispLbl !== c.label ? ` title="${esc(c.label)}"` : "";
+    return `<th class="${cls}"${thTitle} ${c.sortable ? `data-cmp-sort="${esc(c.key)}"` : ""}>${esc(dispLbl)}${arrow}</th>`;
   }).join("")}</tr>`;
 
   thead.querySelectorAll("th[data-cmp-sort]").forEach(th => {
@@ -2958,6 +2990,50 @@ export function renderCompareTable(rows) {
     const color = up == null ? "var(--ink-faint)" : (up >= 15 ? "var(--emerald)" : (up <= -10 ? "var(--crimson)" : "var(--ink-muted)"));
     const sub = `${subPrefix ? subPrefix + " · " : ""}${up != null ? fmtPct(up, 1, true) : "--"}`;
     return `<strong>¥${fmtNum(val)}</strong><br><small class="${cls}" style="color:${color};font-size:10.5px;">${esc(sub)}</small>`;
+  };
+
+  // Compute column best values for subtle visual winner highlights (Option B)
+  const bestMap = {};
+  if (sorted.length >= 2) {
+    const bestDefs = [
+      { key: "shareholderYieldPct", mode: "max" },
+      { key: "netShYield5y", mode: "max" },
+      { key: "divStabilityScore", mode: "max", minPos: true },
+      { key: covKey, mode: "max", minPos: true },
+      { key: elKey, mode: "max" },
+      { key: rpbKey, mode: "max", minPos: true },
+      { key: roicKey, mode: "max", minPos: true },
+      { key: roiicKey, mode: "max" },
+      { key: fcfKey, mode: "max", minPos: true },
+      { key: "impliedIrr", mode: "max" },
+      { key: "dcfUpsidePct", mode: "max" },
+      { key: "rimUpsidePct", mode: "max" },
+      { key: cycMoatKey, mode: "max", minPos: true },
+      { key: cycElastKey, mode: "max", minPos: true },
+      { key: peKey, mode: "min", minPos: true },
+      { key: "pb", mode: "min", minPos: true },
+      { key: evEbitKey, mode: "min", minPos: true },
+      { key: pbBogleKey, mode: "min", minPos: true },
+      { key: "vol3y", mode: "min", minPos: true },
+      { key: "debtRatioPct", mode: "min", minPos: true }
+    ];
+    for (const def of bestDefs) {
+      const vals = sorted
+        .map(r => r[def.key])
+        .filter(v => v != null && Number.isFinite(Number(v)) && (!def.minPos || Number(v) > 0))
+        .map(Number);
+      if (vals.length >= 2) {
+        bestMap[def.key] = def.mode === "max" ? Math.max(...vals) : Math.min(...vals);
+      }
+    }
+  }
+  const bestCls = (k, v) => {
+    if (bestMap[k] == null || v == null || !Number.isFinite(Number(v))) return "";
+    return Math.abs(Number(v) - bestMap[k]) < 1e-6 ? " cmp-cell-best" : "";
+  };
+  const scoreBar = (score, colorVar) => {
+    const pct = Math.max(0, Math.min(100, Number(score) || 0));
+    return `<span class="cmp-mini-bar" aria-hidden="true"><i style="width:${pct.toFixed(0)}%;background:${colorVar};"></i></span>`;
   };
 
   tbody.innerHTML = sorted.map(r => {
@@ -3115,48 +3191,50 @@ export function renderCompareTable(rows) {
     const cycElastTitle = `毛利+1pp盈利弹性 = TTM营收 ÷ 总市值 × 1%（等价 1/PS）；5Y峰值盈利收益率 = 近5年最高年度净利 ÷ 总市值`;
 
     const cellHtml = {
+      symbol: `<td class="left cmp-sym-cell"><div class="cmp-sym-wrap"><span class="cmp-sym-name">${esc(r.name)}</span><span class="cmp-sym-code mono">${esc(r.code)}</span></div></td>`,
       code: `<td class="left mono"><strong>${esc(r.code)}</strong></td>`,
       name: `<td class="left">${esc(r.name)}</td>`,
       mktCap: `<td class="mono">${esc(fmtMoneyShort(r.mktCap))}</td>`,
       unadjPrice: `<td class="mono">¥${fmtNum(r.unadjPrice)}</td>`,
-      [peKey]: `<td>${peMainVal != null ? `<strong>${fmtNum(peMainVal, 1)}x</strong><br><small class="flat" style="font-size:10.5px;">${peSub}</small>` : `<span class="flat">亏损/无</span>`}</td>`,
-      [evEbitKey]: `<td title="${esc(evEbitTitle)}">${evEbitVal != null ? `<strong>${fmtNum(evEbitVal, 1)}x</strong><br><small class="flat" style="font-size:10.5px;">${esc(evEbitSub)}</small>` : `<span class="flat">${r.isFinancial ? "金融免算" : "亏损/无"}</span>`}</td>`,
-      [cycEdgeKey]: `<td class="mono"><strong style="color:${cycEdgeColor};">${cycEdgeMain != null ? (cycEdgeIsPctPos ? cycEdgeMain.toFixed(0) + "%" : fmtPct(cycEdgeMain, 1, true).replace("%", "pp")) : "--"}</strong><br><small class="flat" style="font-size:10.5px;">${esc(cycEdgeAlt + cycCapexTxt)}</small></td>`,
-      [cycMoatKey]: `<td class="mono" title="${esc(cycMoatTitle)}">${r.isFinancial ? `<span class="flat">金融免算</span>` : `<strong style="color:${cycMoatColor};">${cycMoatMain != null ? cycMoatMain.toFixed(0) + "分" : "--"}</strong><br><small class="flat" style="font-size:10.5px;">${esc(cycMoatSub)}</small>`}</td>`,
-      [cycElastKey]: `<td class="mono" title="${esc(cycElastTitle)}">${r.isFinancial && cycElastTbl === "gm_elast" ? `<span class="flat">金融免算</span>` : `<strong>${cycElastMain != null ? cycElastMain.toFixed(cycElastTbl === "gm_elast" ? 2 : 0) + "%" : "--"}</strong><br><small class="flat" style="font-size:10.5px;">${esc(cycElastSub)}</small>`}</td>`,
-      pb: `<td>${r.pb != null ? `<strong>${fmtNum(r.pb, 2)}x</strong><br><small class="flat" style="font-size:10.5px;">${pbSub}</small>` : `--`}</td>`,
-      [rpbKey]: `<td>${rpbMain != null ? `<strong style="color:${rpbColor};">${rpbMain.toFixed(1)}%</strong><br><small class="flat" style="font-size:10.5px;">${esc(rpbSub)}</small>` : `<span class="flat">--</span><br><small class="flat" style="font-size:10.5px;">${esc(rpbSub)}</small>`}</td>`,
-      shareholderYieldPct: `<td${shTitleAttr}>${r.shareholderYieldPct != null ? `<strong style="${shColor}">${r.shareholderYieldPct.toFixed(2)}%</strong><br><small class="flat" style="font-size:10.5px;">${esc(divTxt)}${bbHtml}</small>` : `--`}</td>`,
-      divToFinAll: (() => {
+      [peKey]: `<td class="${bestCls(peKey, peMainVal)}" title="${esc(peSub)}">${peMainVal != null ? `<strong>${fmtNum(peMainVal, 1)}x</strong><br><small class="flat" style="font-size:10.5px;">${peSub}</small>` : `<span class="flat">亏损/无</span>`}</td>`,
+      [evEbitKey]: `<td class="${bestCls(evEbitKey, evEbitVal)}" title="${esc(`${evEbitSub}\n${evEbitTitle}`)}">${evEbitVal != null ? `<strong>${fmtNum(evEbitVal, 1)}x</strong><br><small class="flat" style="font-size:10.5px;">${esc(evEbitSub)}</small>` : `<span class="flat">${r.isFinancial ? "金融免算" : "亏损/无"}</span>`}</td>`,
+      [cycEdgeKey]: `<td class="mono" title="${esc(cycEdgeAlt + cycCapexTxt)}"><strong style="color:${cycEdgeColor};">${cycEdgeMain != null ? (cycEdgeIsPctPos ? cycEdgeMain.toFixed(0) + "%" : fmtPct(cycEdgeMain, 1, true).replace("%", "pp")) : "--"}</strong><br><small class="flat" style="font-size:10.5px;">${esc(cycEdgeAlt + cycCapexTxt)}</small></td>`,
+      [cycMoatKey]: `<td class="mono${bestCls(cycMoatKey, cycMoatMain)}" title="${esc(cycMoatTitle)}">${r.isFinancial ? `<span class="flat">金融免算</span>` : `<span class="cmp-score-cell"><strong style="color:${cycMoatColor};">${cycMoatMain != null ? cycMoatMain.toFixed(0) + "分" : "--"}</strong>${!showDetails && cycMoatMain != null ? scoreBar(cycMoatMain, cycMoatColor) : ""}</span><br><small class="flat" style="font-size:10.5px;">${esc(cycMoatSub)}</small>`}</td>`,
+      [cycElastKey]: `<td class="mono${bestCls(cycElastKey, cycElastMain)}" title="${esc(`${cycElastSub}\n${cycElastTitle}`)}">${r.isFinancial && cycElastTbl === "gm_elast" ? `<span class="flat">金融免算</span>` : `<strong>${cycElastMain != null ? cycElastMain.toFixed(cycElastTbl === "gm_elast" ? 2 : 0) + "%" : "--"}</strong><br><small class="flat" style="font-size:10.5px;">${esc(cycElastSub)}</small>`}</td>`,
+      pb: `<td class="${bestCls("pb", r.pb)}" title="${esc(pbSub)}">${r.pb != null ? `<strong>${fmtNum(r.pb, 2)}x</strong><br><small class="flat" style="font-size:10.5px;">${pbSub}</small>` : `--`}</td>`,
+      [rpbKey]: `<td class="${bestCls(rpbKey, rpbMain)}" title="${esc(rpbSub)}">${rpbMain != null ? `<strong style="color:${rpbColor};">${rpbMain.toFixed(1)}%</strong><br><small class="flat" style="font-size:10.5px;">${esc(rpbSub)}</small>` : `<span class="flat">--</span><br><small class="flat" style="font-size:10.5px;">${esc(rpbSub)}</small>`}</td>`,
+      shareholderYieldPct: `<td class="${bestCls("shareholderYieldPct", r.shareholderYieldPct)}" title="${esc(`${divTxt}${bbVal >= 0.05 ? ` +回购${bbVal.toFixed(2)}%` : (bbVal <= -0.05 ? ` · 股本+${Math.abs(bbVal).toFixed(1)}%` : (r.payoutPct != null ? ` · 派息${r.payoutPct.toFixed(0)}%` : ""))}${shTitleParts.length ? "\n" + shTitleParts.join("\n") : ""}`)}">${r.shareholderYieldPct != null ? `<strong style="${shColor}">${r.shareholderYieldPct.toFixed(2)}%</strong><br><small class="flat" style="font-size:10.5px;">${esc(divTxt)}${bbHtml}</small>` : `--`}</td>`,
+      netShYield5y: (() => {
+        const y5 = r.netShYield5y;
         const va = r.divToFinAll;
         const v5 = r.divToFin5y;
+        const sinceTag = r.shFinSinceYr ? `${r.shFinSinceYr}起` : "上市起";
         const net = (r.cumDivAll != null && r.cumEqFinAll != null) ? (r.cumDivAll - r.cumEqFinAll) : null;
-        const tip = `全史(05起)累计分红+回购 ${fmtMoneyShort(r.cumDivAll)} / 累计股权融资 ${fmtMoneyShort(r.cumEqFinAll)}${net != null ? ` · 净反哺 ${net >= 0 ? "+" : ""}${fmtMoneyShort(net)}` : ""}`;
-        const mainHtml = va == null
+        const allSub = va == null ? "全史--" : (va >= 9990 ? "全史无融资" : `全史${va.toFixed(1)}x`);
+        const f5Sub = v5 == null ? "5Y--" : (v5 >= 9990 ? "5Y无再融资" : `5Y${v5.toFixed(1)}x`);
+        const tip = `${allSub} · ${f5Sub}\n近5年年均净股东回报率(扣再融资/当前市值) · 全史(${sinceTag})累计分红+回购 ${fmtMoneyShort(r.cumDivAll)} / 累计股权融资 ${fmtMoneyShort(r.cumEqFinAll)}${net != null ? ` · 净反哺 ${net >= 0 ? "+" : ""}${fmtMoneyShort(net)}` : ""}`;
+        const mainHtml = y5 == null
           ? `<span class="flat">--</span>`
-          : (va >= 99
-            ? `<strong style="color:var(--emerald);">无融资(∞)</strong>`
-            : `<strong style="color:${va >= 1 ? "var(--emerald)" : (va >= 0.5 ? "var(--ochre)" : "var(--crimson)")};">${va.toFixed(2)}x</strong>`);
-        const subTxt = v5 == null ? "5Y --" : (v5 >= 99 ? "5Y 无再融资" : `5Y ${v5.toFixed(1)}x`);
-        return `<td class="mono" title="${esc(tip)}">${mainHtml}<br><small class="flat" style="font-size:10.5px;">${esc(subTxt)}</small></td>`;
+          : `<strong style="color:${y5 >= 3 ? "var(--emerald)" : (y5 >= 1 ? "var(--ochre)" : (y5 >= 0 ? "var(--ink)" : "var(--crimson)"))};">${y5 > 0 ? "+" : ""}${y5.toFixed(2)}%</strong>`;
+        return `<td class="mono${bestCls("netShYield5y", y5)}" title="${esc(tip)}">${mainHtml}<br><small class="flat" style="font-size:10.5px;">${esc(`${allSub} · ${f5Sub}`)}</small></td>`;
       })(),
-      divStabilityScore: `<td>${dstTrap}<strong style="color:${dstColor};">${r.divStabilityScore ?? 0}分 ${esc(r.divStabilityGrade || "无分红")}</strong><br><small class="flat" style="font-size:10.5px;">${esc(dstSub)}</small></td>`,
-      [covKey]: `<td${covTitleAttr}>${covVal != null ? `<strong style="color:${covColor};">${covVal.toFixed(2)}x</strong><br><small class="flat" style="font-size:10.5px;">${esc(covSub)}</small>` : `<span class="flat">--</span><br><small class="flat" style="font-size:10.5px;">${esc(covSub)}</small>`}</td>`,
-      [elKey]: `<td class="mono ${clsSign(elMain)}"><strong>${elMain != null ? fmtPct(elMain, 1, true) : "--"}</strong><br><small class="flat" style="font-size:10.5px;">${esc(elAlt)}</small></td>`,
-      [fcfKey]: `<td>${fcfMain != null ? `<strong>${fcfMain.toFixed(1)}%</strong><br><small class="flat" style="font-size:10.5px;">${esc(fcfSub)}</small>` : `<span class="flat">--</span><br><small class="flat" style="font-size:10.5px;">${esc(fcfSub)}</small>`}</td>`,
-      [roicKey]: `<td${roicTitleAttr}>${roicMain != null ? `<strong>${roicMain.toFixed(1)}%</strong><br><small class="flat" style="font-size:10.5px;">${esc(roicSub)}</small>` : `--`}</td>`,
-      [roiicKey]: `<td${roiicTitleAttr} class="mono">${roiicMain != null ? `<strong style="color:${roiicColor};">${fmtPct(roiicMain, 1, true)}</strong><br><small class="flat" style="font-size:10.5px;">${esc(roiicSub)}</small>` : `--`}</td>`,
-      [pbBogleKey]: `<td${pbBogleTitleAttr} class="mono">${pbBogleVal != null ? `<strong style="color:${pbBogleColor};">${pbBogleVal.toFixed(2)}x</strong>` : `<span class="flat">--</span>`}<br><small class="flat" style="font-size:10.5px;">${esc(pbBogleSub)}</small></td>`,
-      accrualRatio: `<td>${r.accrualRatio != null ? `<strong style="color:${r.accrualRatio > 8 ? "var(--crimson)" : (r.accrualRatio <= 2 ? "var(--emerald)" : "var(--ink)")};">${fmtPct(r.accrualRatio, 1, true)}</strong>` : `<span class="flat">--</span>`}<br><small class="flat" style="font-size:10.5px;">${r.arToRevPct != null ? `应收 ${r.arToRevPct.toFixed(1)}%` : (r.isFinancial ? "金融免算" : "应收 --")}</small></td>`,
-      g1Base: `<td class="mono ${clsSign(r.g1Base)}"><strong>${r.g1Base != null ? fmtPct(r.g1Base, 1, true) : "--"}</strong><br><small class="flat" style="font-size:10.5px;">${esc(g1Sub)}</small></td>`,
-      dcfUpsidePct: `<td>${fmtUpsideCell(r.dcfMid, r.dcfUpsidePct, r.dcfBaseLabel)}</td>`,
-      rimUpsidePct: `<td>${fmtUpsideCell(r.rimMid, r.rimUpsidePct)}</td>`,
-      impliedIrr: `<td class="mono" style="font-weight:700;color:${irrColor};">${r.impliedIrr != null ? r.impliedIrr.toFixed(2) + "%" : "--"}<br><small class="flat" style="font-weight:400;font-size:10px;">r=${r.rUsed != null ? r.rUsed.toFixed(2) + "%" : "--"}</small></td>`,
-      debtRatioPct: `<td class="mono"${debtTitleAttr}>${esc(debtTxt)}<br><small class="flat" style="font-size:10.5px;">${esc(ncSub)}</small></td>`,
-      vol3y: `<td class="mono">${riskMark}${esc(volTxt)}<br><small class="flat" style="font-size:10.5px;">${esc(ddSub)}</small></td>`,
-      actions: `<td class="center"><button type="button" class="btn-mini" data-cmp-open="${esc(r.code)}">看板→</button><button type="button" class="btn-mini" data-cmp-rm="${esc(r.code)}" style="margin-left:3px;">移除</button></td>`
+      divStabilityScore: `<td class="${bestCls("divStabilityScore", r.divStabilityScore)}" title="${esc(`${r.divStabilityGrade || "无分红"} · ${dstSub}`)}"><span class="cmp-score-cell">${dstTrap}<strong style="color:${dstColor};">${r.divStabilityScore ?? 0}分</strong>${!showDetails ? scoreBar(r.divStabilityScore, dstColor) : `<span class="cmp-dst-grade" style="color:${dstColor};"> ${esc(r.divStabilityGrade || "无分红")}</span>`}</span><br><small class="flat" style="font-size:10.5px;">${esc(dstSub)}</small></td>`,
+      [covKey]: `<td class="${bestCls(covKey, covVal)}" title="${esc(`${covSub}\n${covTitleTxt}`)}">${covVal != null ? `<strong style="color:${covColor};">${covVal.toFixed(2)}x</strong><br><small class="flat" style="font-size:10.5px;">${esc(covSub)}</small>` : `<span class="flat">--</span><br><small class="flat" style="font-size:10.5px;">${esc(covSub)}</small>`}</td>`,
+      [elKey]: `<td class="mono ${clsSign(elMain)}${bestCls(elKey, elMain)}" title="${esc(elAlt)}"><strong>${elMain != null ? fmtPct(elMain, 1, true) : "--"}</strong><br><small class="flat" style="font-size:10.5px;">${esc(elAlt)}</small></td>`,
+      [fcfKey]: `<td class="${bestCls(fcfKey, fcfMain)}" title="${esc(fcfSub)}">${fcfMain != null ? `<strong>${fcfMain.toFixed(1)}%</strong><br><small class="flat" style="font-size:10.5px;">${esc(fcfSub)}</small>` : `<span class="flat">--</span><br><small class="flat" style="font-size:10.5px;">${esc(fcfSub)}</small>`}</td>`,
+      [roicKey]: `<td class="${bestCls(roicKey, roicMain)}" title="${esc(`${roicSub}\nROIC 投入资本口径: ${r.roicDebtBasis || "--"}；权益口径: ${r.equityBasis || "--"}`)}">${roicMain != null ? `<strong>${roicMain.toFixed(1)}%</strong><br><small class="flat" style="font-size:10.5px;">${esc(roicSub)}</small>` : `--`}</td>`,
+      [roiicKey]: `<td class="mono${bestCls(roiicKey, roiicMain)}" title="${esc(`${roiicSub}\n留存再投资增量回报 ROIIC = Δ归母净利 ÷ 累计留存净利；长期复利总回报 = ${bogleValShow != null ? fmtPct(bogleValShow, 1, true) : "--"}`)}">${roiicMain != null ? `<strong style="color:${roiicColor};">${fmtPct(roiicMain, 1, true)}</strong><br><small class="flat" style="font-size:10.5px;">${esc(roiicSub)}</small>` : `--`}</td>`,
+      [pbBogleKey]: `<td class="mono${bestCls(pbBogleKey, pbBogleVal)}" title="${esc(`${pbBogleSub}\n数值越低代表同等复利速度下估值越便宜`)}">${pbBogleVal != null ? `<strong style="color:${pbBogleColor};">${pbBogleVal.toFixed(2)}x</strong>` : `<span class="flat">--</span>`}<br><small class="flat" style="font-size:10.5px;">${esc(pbBogleSub)}</small></td>`,
+      accrualRatio: `<td title="${esc(r.arToRevPct != null ? `应收占营收 ${r.arToRevPct.toFixed(1)}%` : (r.isFinancial ? "金融免算" : "应收 --"))}">${r.accrualRatio != null ? `<strong style="color:${r.accrualRatio > 8 ? "var(--crimson)" : (r.accrualRatio <= 2 ? "var(--emerald)" : "var(--ink)")};">${fmtPct(r.accrualRatio, 1, true)}</strong>` : `<span class="flat">--</span>`}<br><small class="flat" style="font-size:10.5px;">${r.arToRevPct != null ? `应收 ${r.arToRevPct.toFixed(1)}%` : (r.isFinancial ? "金融免算" : "应收 --")}</small></td>`,
+      g1Base: `<td class="mono ${clsSign(r.g1Base)}" title="${esc(g1Sub)}"><strong>${r.g1Base != null ? fmtPct(r.g1Base, 1, true) : "--"}</strong><br><small class="flat" style="font-size:10.5px;">${esc(g1Sub)}</small></td>`,
+      dcfUpsidePct: `<td class="${bestCls("dcfUpsidePct", r.dcfUpsidePct)}" title="${esc(`${r.dcfBaseLabel || "DCF"} · 空间 ${r.dcfUpsidePct != null ? fmtPct(r.dcfUpsidePct, 1, true) : "--"}`)}">${fmtUpsideCell(r.dcfMid, r.dcfUpsidePct, r.dcfBaseLabel)}</td>`,
+      rimUpsidePct: `<td class="${bestCls("rimUpsidePct", r.rimUpsidePct)}" title="${esc(`RIM 空间 ${r.rimUpsidePct != null ? fmtPct(r.rimUpsidePct, 1, true) : "--"}`)}">${fmtUpsideCell(r.rimMid, r.rimUpsidePct)}</td>`,
+      impliedIrr: `<td class="mono${bestCls("impliedIrr", r.impliedIrr)}" style="font-weight:700;color:${irrColor};" title="${esc(`折现率 r = ${r.rUsed != null ? r.rUsed.toFixed(2) + "%" : "--"}`)}">${r.impliedIrr != null ? r.impliedIrr.toFixed(2) + "%" : "--"}<br><small class="flat" style="font-weight:400;font-size:10px;">r=${r.rUsed != null ? r.rUsed.toFixed(2) + "%" : "--"}</small></td>`,
+      debtRatioPct: `<td class="mono${bestCls("debtRatioPct", r.debtRatioPct)}" title="${esc(`${ncSub}${!r.isFinancial ? `\n估算有息负债率 ${r.estIbDebtRatioPct != null ? r.estIbDebtRatioPct.toFixed(1) + "%" : "--"}` : ""}`)}">${esc(debtTxt)}<br><small class="flat" style="font-size:10.5px;">${esc(ncSub)}</small></td>`,
+      vol3y: `<td class="mono${bestCls("vol3y", r.vol3y)}" title="${esc(ddSub)}">${riskMark}${esc(volTxt)}<br><small class="flat" style="font-size:10.5px;">${esc(ddSub)}</small></td>`,
+      actions: `<td class="center cmp-act-cell"><button type="button" class="btn-icon" data-cmp-open="${esc(r.code)}" title="打开个股看板" aria-label="打开 ${esc(r.name)} 个股看板">↗</button><button type="button" class="btn-icon btn-icon-danger" data-cmp-rm="${esc(r.code)}" title="移除对比" aria-label="移除 ${esc(r.name)}">×</button></td>`
     };
-    return `<tr data-cmp-row="${esc(r.code)}">${cols.map(c => cellHtml[c.key] || "<td>--</td>").join("")}</tr>`;
+    return `<tr data-cmp-row="${esc(r.code)}">${cols.map(c => cellHtml[c.id] || cellHtml[c.key] || "<td>--</td>").join("")}</tr>`;
   }).join("");
 
   tbody.querySelectorAll("tr[data-cmp-row]").forEach(tr => {

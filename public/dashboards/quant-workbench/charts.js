@@ -1,4 +1,4 @@
-import { esc, fmtNum, fmtPct, fmtMoneyShort, fmtVol } from "./utils.js";
+import { esc, fmtNum, fmtPct, fmtMoneyShort, fmtVol, clamp } from "./utils.js";
 import { STATE, CHARTS, destroyChart } from "./state.js";
 
 export function createChartShell(containerId, legendItems, hintText = "拖拽放大 · 双击重置") {
@@ -15,6 +15,10 @@ export function createChartShell(containerId, legendItems, hintText = "拖拽放
     el.className = "legend-item";
     if (item.kind === "swatch") {
       el.innerHTML = `<span class="legend-swatch" style="background:${item.color};"></span><span>${esc(item.label)}</span>`;
+    } else if (item.kind === "dashed") {
+      el.innerHTML = `<span class="legend-line" style="border-top:2px dashed ${item.color};height:0;background:none;"></span><span>${esc(item.label)}</span>`;
+    } else if (item.kind === "badge") {
+      el.innerHTML = `<span style="display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;border-radius:50%;background:${item.color};color:#fff;font-family:var(--font-mono);font-size:8.5px;font-weight:700;line-height:1;">${esc(item.badge || "")}</span><span>${esc(item.label)}</span>`;
     } else {
       const h = item.thick ? 2.5 : 1.6;
       el.innerHTML = `<span class="legend-line" style="background:${item.color};height:${h}px;opacity:${item.opacity ?? 1};"></span><span>${esc(item.label)}</span>`;
@@ -149,12 +153,109 @@ export function renderStockKlineCharts() {
   const showMa20 = STATE.stock.ma20;
   const showMa60 = STATE.stock.ma60;
 
+  // Match holding & trade markers for the current stock (buy B, sell S, cost basis line)
+  const curCode = String(STATE.stock.code || "").trim().toUpperCase();
+  const hlData = STATE.holdings?.data || null;
+  const codeMatch = (r) => {
+    const tc = String(r?.thscode || "").trim().toUpperCase();
+    if (tc && tc === curCode) return true;
+    const sc = String(r?.stock_code || "").trim().toUpperCase();
+    return Boolean(sc && curCode && (curCode === sc || curCode.startsWith(`${sc}.`)));
+  };
+  const holdingRow = hlData?.holdings?.find(codeMatch) || null;
+  const stockTrades = (hlData?.trades || []).filter(r => {
+    if (!codeMatch(r)) return false;
+    const op = String(r.op_name || "");
+    return (op.includes("买") || op.includes("卖")) && Number(r.price) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(String(r.date || ""));
+  });
+  const hasHoldingsOverlay = Boolean(holdingRow || stockTrades.length);
+  const wrapTradesChk = document.getElementById("wrap-chk-trades");
+  if (wrapTradesChk) wrapTradesChk.classList.toggle("hidden", !hasHoldingsOverlay);
+  const showTrades = hasHoldingsOverlay && STATE.stock.showTrades !== false;
+
+  // Map each trade date onto a K-line bar index (exact or nearest trading day within 5 calendar days)
+  const dateToIdx = new Map();
+  for (let i = 0; i < n; i++) dateToIdx.set(dates[i], i);
+  const findTradeBarIdx = (dateStr) => {
+    if (dateToIdx.has(dateStr)) return dateToIdx.get(dateStr);
+    if (dateStr < dates[0] || dateStr > dates[n - 1]) return -1;
+    const targetMs = Date.parse(`${dateStr}T00:00:00Z`);
+    let loI = 0, hiI = n - 1;
+    while (loI < hiI) {
+      const mid = (loI + hiI) >> 1;
+      if (dates[mid] < dateStr) loI = mid + 1;
+      else hiI = mid;
+    }
+    const barMs = Date.parse(`${dates[loI]}T00:00:00Z`);
+    return Math.abs(barMs - targetMs) <= 5 * 86400000 ? loI : -1;
+  };
+
+  // Group trades by bar index & side ("buy" | "sell") and convert raw execution price using bar's adj factor
+  const tradesByIdx = new Map();
+  const tradeMarkers = [];
+  if (showTrades && stockTrades.length) {
+    const grouped = new Map();
+    for (const tr of stockTrades) {
+      const idx = findTradeBarIdx(String(tr.date));
+      if (idx < 0) continue;
+      const side = String(tr.op_name || "").includes("买") ? "buy" : "sell";
+      const gKey = `${idx}:${side}`;
+      let g = grouped.get(gKey);
+      if (!g) {
+        g = { idx, side, trades: [], qtySum: 0, wPriceSum: 0, simpleSum: 0 };
+        grouped.set(gKey, g);
+      }
+      const rawP = Number(tr.price);
+      const qty = Number(tr.quantity) > 0 ? Number(tr.quantity) : 0;
+      g.trades.push(tr);
+      g.simpleSum += rawP;
+      if (qty > 0) {
+        g.qtySum += qty;
+        g.wPriceSum += rawP * qty;
+      }
+    }
+    for (const g of grouped.values()) {
+      const avgRaw = g.qtySum > 0 ? (g.wPriceSum / g.qtySum) : (g.simpleSum / g.trades.length);
+      const barFactor = Number.isFinite(factors[g.idx]) ? factors[g.idx] : 1.0;
+      const plotPrice = avgRaw * barFactor;
+      const marker = {
+        idx: g.idx,
+        side: g.side,
+        avgRaw,
+        plotPrice,
+        barFactor,
+        trades: g.trades,
+        lotsSum: g.trades.reduce((s, t) => s + (Number(t.lots) > 0 ? Number(t.lots) : 0), 0),
+        qtySum: g.qtySum
+      };
+      tradeMarkers.push(marker);
+      let arr = tradesByIdx.get(g.idx);
+      if (!arr) { arr = []; tradesByIdx.set(g.idx, arr); }
+      arr.push(marker);
+    }
+  }
+
+  const rawCost = holdingRow && holdingRow.cost_price != null ? Number(holdingRow.cost_price) : null;
+  const isNegCost = rawCost !== null && Number.isFinite(rawCost) && rawCost <= 0;
+  const latestFactor = Number.isFinite(factors[n - 1]) ? factors[n - 1] : 1.0;
+  const costPlotPrice = (showTrades && rawCost !== null && Number.isFinite(rawCost) && rawCost > 0)
+    ? rawCost * latestFactor
+    : null;
+
   const priceLegend = isCandle
     ? [{ kind: "swatch", color: "#B91C1C", label: "阳线 (涨)" }, { kind: "swatch", color: "#0F766E", label: "阴线 (跌)" }]
     : [{ color: "#111827", label: "收盘价", thick: true }];
   if (showMa5) priceLegend.push({ color: "#B45309", label: "MA5" });
   if (showMa20) priceLegend.push({ color: "#3730A3", label: "MA20" });
   if (showMa60) priceLegend.push({ color: "#0F766E", label: "MA60" });
+  if (showTrades) {
+    const buyCnt = tradeMarkers.filter(m => m.side === "buy").reduce((s, m) => s + m.trades.length, 0);
+    const sellCnt = tradeMarkers.filter(m => m.side === "sell").reduce((s, m) => s + m.trades.length, 0);
+    if (buyCnt) priceLegend.push({ kind: "badge", badge: "B", color: "#B91C1C", label: `买入 (${buyCnt})` });
+    if (sellCnt) priceLegend.push({ kind: "badge", badge: "S", color: "#0F766E", label: `卖出 (${sellCnt})` });
+    if (costPlotPrice !== null) priceLegend.push({ kind: "dashed", color: "#1E293B", label: `成本 ${fmtNum(rawCost, rawCost >= 100 ? 2 : 3)}` });
+    else if (isNegCost) priceLegend.push({ kind: "swatch", color: "#B91C1C", label: "成本: 负成本" });
+  }
 
   const pShell = createChartShell("chart-stk-price", priceLegend, "拖拽水平放大 · 双击复位");
   const vShell = createChartShell("chart-stk-vol", [
@@ -194,6 +295,31 @@ export function renderStockKlineCharts() {
     if (showMa5 && ma5[idx] !== null) rows.push({ name: "MA5", color: "#B45309", val: fmtNum(ma5[idx]) });
     if (showMa20 && ma20[idx] !== null) rows.push({ name: "MA20", color: "#3730A3", val: fmtNum(ma20[idx]) });
     if (showMa60 && ma60[idx] !== null) rows.push({ name: "MA60", color: "#0F766E", val: fmtNum(ma60[idx]) });
+    if (costPlotPrice !== null) {
+      const distPct = closes[idx] != null ? ((closes[idx] / costPlotPrice - 1) * 100) : null;
+      const distTxt = distPct !== null ? ` (${fmtPct(distPct, 1, true)})` : "";
+      rows.push({ name: "持仓成本", color: "#1E293B", val: `${fmtNum(rawCost, rawCost >= 100 ? 2 : 3)}${distTxt}` });
+    }
+    const dayMarks = tradesByIdx.get(idx);
+    if (dayMarks && dayMarks.length) {
+      for (const m of dayMarks) {
+        const isBuy = m.side === "buy";
+        const mColor = isBuy ? "#B91C1C" : "#0F766E";
+        const qtyTxt = m.lotsSum > 0
+          ? `${Math.abs(m.lotsSum - Math.round(m.lotsSum)) < 1e-4 ? Math.round(m.lotsSum) : m.lotsSum.toFixed(1)}手`
+          : (m.qtySum > 0 ? `${Math.round(m.qtySum)}股` : "");
+        const adjNote = STATE.stock.adjust !== "none" && Math.abs(m.barFactor - 1) > 0.001
+          ? ` (复权${fmtNum(m.plotPrice, 2)})`
+          : "";
+        const prefix = m.trades.length > 1 ? `${isBuy ? "买入" : "卖出"}×${m.trades.length}` : (isBuy ? "买入" : "卖出");
+        rows.push({
+          name: prefix,
+          color: mColor,
+          val: `${fmtNum(m.avgRaw, m.avgRaw >= 100 ? 2 : 3)}${qtyTxt ? ` · ${qtyTxt}` : ""}${adjNote}`,
+          valStyle: `color:${mColor};font-weight:600`
+        });
+      }
+    }
     return { rows };
   });
 
@@ -208,10 +334,13 @@ export function renderStockKlineCharts() {
     };
   });
 
+  // Reserve right-side margin only when cost-basis pill is shown; mirror on volume chart so X-axes stay aligned
+  const rightPad = costPlotPrice !== null ? 78 : 12;
+
   const priceOpts = {
     width: pShell.width,
     height: pShell.height,
-    padding: [8, 12, 0, 0],
+    padding: [8, rightPad, 0, 0],
     legend: { show: false },
     cursor: {
       drag: { x: true, y: false },
@@ -243,7 +372,14 @@ export function renderStockKlineCharts() {
             if (showMa60 && ma60[i] !== null) { lo = Math.min(lo, ma60[i]); hi = Math.max(hi, ma60[i]); }
           }
           if (!Number.isFinite(lo) || !Number.isFinite(hi)) return [0, 10];
-          const pad = (hi - lo) * 0.08 || hi * 0.05 || 1;
+          // Include cost basis line when reasonably close to visible window so it is directly seen
+          if (costPlotPrice !== null && costPlotPrice >= lo * 0.65 && costPlotPrice <= hi * 1.35) {
+            lo = Math.min(lo, costPlotPrice);
+            hi = Math.max(hi, costPlotPrice);
+          }
+          // Slightly expand padding when trade markers are present so B/S badges never clip
+          const padRatio = tradeMarkers.length ? 0.13 : 0.08;
+          const pad = (hi - lo) * padRatio || hi * 0.05 || 1;
           return [Math.max(0, lo - pad), hi + pad];
         }
       }
@@ -275,7 +411,7 @@ export function renderStockKlineCharts() {
     hooks: {
       setCursor: [onPriceCursor],
       draw: [(u) => {
-        if (!isCandle || !u.bbox || u.bbox.width <= 0 || u.bbox.height <= 0) return;
+        if (!u.bbox || u.bbox.width <= 0 || u.bbox.height <= 0) return;
         const ctx = u.ctx;
         const dpr = window.devicePixelRatio || 1;
         const xMin = Number.isFinite(u.scales.x.min) ? u.scales.x.min : 0;
@@ -291,32 +427,174 @@ export function renderStockKlineCharts() {
         ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
         ctx.clip();
 
-        for (let i = i0; i <= i1; i++) {
-          const o = opens[i];
-          const h = highs[i];
-          const l = lows[i];
-          const c = closes[i];
-          if (o == null || h == null || l == null || c == null) continue;
-          const x = u.valToPos(i, "x", true);
-          const yO = u.valToPos(o, "y", true);
-          const yC = u.valToPos(c, "y", true);
-          const yH = u.valToPos(h, "y", true);
-          const yL = u.valToPos(l, "y", true);
-          const color = c >= o ? "#B91C1C" : "#0F766E";
+        if (isCandle) {
+          for (let i = i0; i <= i1; i++) {
+            const o = opens[i];
+            const h = highs[i];
+            const l = lows[i];
+            const c = closes[i];
+            if (o == null || h == null || l == null || c == null) continue;
+            const x = u.valToPos(i, "x", true);
+            const yO = u.valToPos(o, "y", true);
+            const yC = u.valToPos(c, "y", true);
+            const yH = u.valToPos(h, "y", true);
+            const yL = u.valToPos(l, "y", true);
+            const color = c >= o ? "#B91C1C" : "#0F766E";
 
-          ctx.strokeStyle = color;
-          ctx.fillStyle = color;
-          ctx.lineWidth = Math.max(1, 1.1 * dpr);
+            ctx.strokeStyle = color;
+            ctx.fillStyle = color;
+            ctx.lineWidth = Math.max(1, 1.1 * dpr);
 
-          ctx.beginPath();
-          ctx.moveTo(x, yH);
-          ctx.lineTo(x, yL);
-          ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(x, yH);
+            ctx.lineTo(x, yL);
+            ctx.stroke();
 
-          const top = Math.min(yO, yC);
-          const boxH = Math.max(1.2 * dpr, Math.abs(yC - yO));
-          ctx.fillRect(x - bodyW / 2, top, bodyW, boxH);
+            const top = Math.min(yO, yC);
+            const boxH = Math.max(1.2 * dpr, Math.abs(yC - yO));
+            ctx.fillRect(x - bodyW / 2, top, bodyW, boxH);
+          }
         }
+
+        // Draw holding cost basis dashed line + right-gutter TradingView-style tag pill (zero overlap with candles/badges)
+        if (costPlotPrice !== null) {
+          const yMinScale = u.scales.y.min;
+          const yMaxScale = u.scales.y.max;
+          const costLbl = `成本 ${fmtNum(rawCost, rawCost >= 100 ? 2 : 3)}`;
+          ctx.font = `600 ${Math.round(9.5 * dpr)}px "JetBrains Mono", "Noto Sans SC", monospace`;
+          const pillH = 16 * dpr;
+          const gutterX = u.bbox.left + u.bbox.width + 4 * dpr;
+          const maxPillW = Math.max(46 * dpr, (rightPad - 6) * dpr);
+
+          // Render pill outside the clipped chart bbox so it sits cleanly in the right price gutter
+          ctx.restore();
+          ctx.save();
+
+          if (costPlotPrice >= yMinScale && costPlotPrice <= yMaxScale) {
+            const yCost = u.valToPos(costPlotPrice, "y", true);
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
+            ctx.clip();
+            ctx.strokeStyle = "#1E293B";
+            ctx.lineWidth = Math.max(1, 1.25 * dpr);
+            ctx.setLineDash([5 * dpr, 4 * dpr]);
+            ctx.beginPath();
+            ctx.moveTo(u.bbox.left, yCost);
+            ctx.lineTo(u.bbox.left + u.bbox.width, yCost);
+            ctx.stroke();
+            ctx.restore();
+
+            const tw = ctx.measureText(costLbl).width;
+            const pillW = Math.min(maxPillW, tw + 10 * dpr);
+            const pillY = clamp(yCost - pillH / 2, u.bbox.top, u.bbox.top + u.bbox.height - pillH);
+            ctx.fillStyle = "#1E293B";
+            ctx.beginPath();
+            ctx.roundRect(gutterX, pillY, pillW, pillH, 3 * dpr);
+            ctx.fill();
+            // Tiny left pointer tick connecting tag to dashed line
+            ctx.beginPath();
+            ctx.moveTo(gutterX - 3 * dpr, yCost);
+            ctx.lineTo(gutterX, pillY + pillH / 2 - 3 * dpr);
+            ctx.lineTo(gutterX, pillY + pillH / 2 + 3 * dpr);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = "#FFFFFF";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(costLbl, gutterX + 5 * dpr, pillY + pillH / 2 + 0.5 * dpr);
+          } else {
+            const isBelow = costPlotPrice < yMinScale;
+            const edgeLbl = `${costLbl}${isBelow ? "↓" : "↑"}`;
+            const tw = ctx.measureText(edgeLbl).width;
+            const pillW = Math.min(maxPillW, tw + 8 * dpr);
+            const ey = isBelow ? u.bbox.top + u.bbox.height - pillH : u.bbox.top;
+            ctx.fillStyle = "rgba(30, 41, 59, 0.88)";
+            ctx.beginPath();
+            ctx.roundRect(gutterX, ey, pillW, pillH, 3 * dpr);
+            ctx.fill();
+            ctx.fillStyle = "#FFFFFF";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(edgeLbl, gutterX + 4 * dpr, ey + pillH / 2 + 0.5 * dpr);
+          }
+
+          // Re-clip to chart bbox for trade markers
+          ctx.restore();
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
+          ctx.clip();
+        }
+
+        // Draw Buy (B) & Sell (S) execution markers with exact fill price ticks & simple stagger anti-overlap
+        if (tradeMarkers.length) {
+          const rBadge = 6.8 * dpr;
+          const fontPx = Math.round(8.5 * dpr);
+          const placed = [];
+          const sorted = tradeMarkers.slice().filter(m => m.idx >= i0 && m.idx <= i1).sort((a, b) => a.idx - b.idx);
+          for (const m of sorted) {
+            const x = u.valToPos(m.idx, "x", true);
+            const isBuy = m.side === "buy";
+            const color = isBuy ? "#B91C1C" : "#0F766E";
+            const yExec = u.valToPos(m.plotPrice, "y", true);
+            const yLow = lows[m.idx] != null ? u.valToPos(lows[m.idx], "y", true) : yExec;
+            const yHigh = highs[m.idx] != null ? u.valToPos(highs[m.idx], "y", true) : yExec;
+            const anchorY = isBuy ? Math.max(yLow, yExec) : Math.min(yHigh, yExec);
+            let cy = clamp(
+              isBuy ? anchorY + 18 * dpr : anchorY - 18 * dpr,
+              u.bbox.top + rBadge + 2 * dpr,
+              u.bbox.top + u.bbox.height - rBadge - 2 * dpr
+            );
+            // Stagger vertically if overlapping a nearby already-placed badge on the same side
+            for (let attempt = 0; attempt < 3; attempt++) {
+              const hit = placed.some(p => Math.abs(p.x - x) < 15.5 * dpr && Math.abs(p.cy - cy) < 15.5 * dpr);
+              if (!hit) break;
+              cy = clamp(
+                isBuy ? cy + 16 * dpr : cy - 16 * dpr,
+                u.bbox.top + rBadge + 2 * dpr,
+                u.bbox.top + u.bbox.height - rBadge - 2 * dpr
+              );
+            }
+            placed.push({ x, cy });
+
+            // Subtle hairline stem from fill price tick to B/S badge
+            ctx.strokeStyle = isBuy ? "rgba(185, 28, 28, 0.55)" : "rgba(15, 118, 110, 0.55)";
+            ctx.lineWidth = Math.max(1, 1.0 * dpr);
+            ctx.beginPath();
+            ctx.moveTo(x, clamp(yExec, u.bbox.top + 2 * dpr, u.bbox.top + u.bbox.height - 2 * dpr));
+            ctx.lineTo(x, cy);
+            ctx.stroke();
+
+            // Exact fill-price dot ring
+            if (yExec >= u.bbox.top && yExec <= u.bbox.top + u.bbox.height) {
+              ctx.fillStyle = "#FFFFFF";
+              ctx.strokeStyle = color;
+              ctx.lineWidth = Math.max(1.2, 1.4 * dpr);
+              ctx.beginPath();
+              ctx.arc(x, yExec, 2.7 * dpr, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+
+            // Crisp B / S marker badge with white halo for contrast over candles
+            ctx.fillStyle = color;
+            ctx.strokeStyle = "#FFFFFF";
+            ctx.lineWidth = Math.max(1.2, 1.4 * dpr);
+            ctx.beginPath();
+            ctx.arc(x, cy, rBadge, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = "#FFFFFF";
+            ctx.font = `700 ${fontPx}px "JetBrains Mono", "Noto Sans SC", sans-serif`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(isBuy ? "B" : "S", x, cy + 0.5 * dpr);
+          }
+        }
+
         ctx.restore();
       }]
     }
@@ -325,7 +603,7 @@ export function renderStockKlineCharts() {
   const volOpts = {
     width: vShell.width,
     height: vShell.height,
-    padding: [4, 12, 0, 0],
+    padding: [4, rightPad, 0, 0],
     legend: { show: false },
     cursor: {
       drag: { x: true, y: false },

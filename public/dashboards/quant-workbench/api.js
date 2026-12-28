@@ -1,6 +1,6 @@
 export const API_CACHE = new Map();
 export const INFLIGHT = new Map();
-export const API_SCHEMA_VER = "11";
+export const API_SCHEMA_VER = "14";
 
 export function getClientCacheTtlMs(endpoint) {
   if (endpoint === "/health") return 20000;
@@ -10,6 +10,7 @@ export function getClientCacheTtlMs(endpoint) {
   if (endpoint === "/api/industries/indices") return 300000;
   if (endpoint === "/api/industries/catalog" || endpoint === "/api/industries/members") return 600000;
   if (endpoint === "/api/stocks") return 300000;
+  if (endpoint === "/api/holdings") return 120000;
   if (endpoint === "/api/stocks/bundles" || endpoint === "/api/portfolio/series") return 180000;
   if (/\/kline$/.test(endpoint)) return 180000;
   if (/\/bundle$/.test(endpoint)) return 180000;
@@ -33,6 +34,8 @@ export function buildQuantUrl(endpoint, params = {}, fresh = false) {
     /\/(financials|peers|shares|bundle)$/.test(endpoint)
   ) {
     merged.v = API_SCHEMA_VER;
+  } else if (endpoint === "/api/holdings") {
+    merged.v = "2";
   }
   const keys = Object.keys(merged).sort();
   for (const k of keys) {

@@ -10,6 +10,7 @@ export async function getStaticPaths() {
 
 const { post, no } = Astro.props;
 const isEmbed = Boolean(post.data.embedUrl);
+const isWorkbench = Boolean(post.data.embedUrl?.includes('quant-workbench'));
 const rendered = !isEmbed ? await post.render() : null;
 const Content = rendered?.Content;
 ---
@@ -218,8 +219,11 @@ const Content = rendered?.Content;
   </style>
 
   {isEmbed ? (
-    <div class="bg-white">
-      <div class="max-w-6xl mx-auto px-8 pt-10 pb-2 flex flex-wrap items-center justify-between gap-3">
+    <div class={isWorkbench ? 'bg-[#F5F6F8]' : 'bg-white'}>
+      <div class={isWorkbench
+        ? 'max-w-[1600px] mx-auto px-4 sm:px-6 pt-3 pb-2 flex flex-wrap items-center justify-between gap-2'
+        : 'max-w-6xl mx-auto px-8 pt-10 pb-2 flex flex-wrap items-center justify-between gap-3'}
+      >
         <div class="flex items-center gap-4 text-xs">
           <a href="/economics" class="tracking-[0.18em] text-gray-400 transition-colors hover:text-gray-700">
             ← 经济探索
@@ -239,7 +243,7 @@ const Content = rendered?.Content;
         id="economics-embed-frame"
         src={post.data.embedUrl}
         title={post.data.title}
-        class="block w-full border-0 bg-white"
+        class={isWorkbench ? 'block w-full border-0 bg-[#F5F6F8]' : 'block w-full border-0 bg-white'}
         style="height: 2200px;"
       />
       <script is:inline>
@@ -255,8 +259,10 @@ const Content = rendered?.Content;
               if (!doc) return;
               const root = doc.querySelector('.wrap') || doc.body;
               if (!root) return;
-              const rectHeight = root.getBoundingClientRect().height;
-              const scrollHeight = root.scrollHeight || 0;
+              const topbar = doc.querySelector('.wb-topbar');
+              const topbarH = topbar ? topbar.getBoundingClientRect().height : 0;
+              const rectHeight = root.getBoundingClientRect().height + topbarH;
+              const scrollHeight = doc.body.scrollHeight || root.scrollHeight || 0;
               const targetHeight = Math.ceil(Math.max(rectHeight, scrollHeight)) + 16;
               if (targetHeight > 200) {
                 frame.style.height = `${targetHeight}px`;
@@ -277,7 +283,7 @@ const Content = rendered?.Content;
                 resizeObserver = null;
               }
 
-              const target = doc.querySelector('.wrap') || doc.body;
+              const target = doc.body || doc.querySelector('.wrap');
               if (target && typeof ResizeObserver !== 'undefined') {
                 resizeObserver = new ResizeObserver(() => {
                   requestAnimationFrame(() => updateHeight());

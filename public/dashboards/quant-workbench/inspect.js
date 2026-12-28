@@ -18,7 +18,7 @@ export const P62_MULTIYEAR_COLS = [
   "loss_in_5y", "listed_years", "fin_years_5y",
   "roa_ttm_pct", "int_cov", "ag_pct",
   "ocfa_avg_pct", "acc_avg_pct", "droe_pp", "rev_declining_2y",
-  "div_to_fin_all", "div_to_fin_5y", "cum_div_all", "cum_eq_fin_all"
+  "div_to_fin_all", "div_to_fin_ann", "div_to_fin_5y", "net_sh_yield_5y_pct", "cum_div_all", "cum_eq_fin_all", "sh_fin_since_yr"
 ];
 
 function checkP62Bounds(r) {
@@ -47,11 +47,17 @@ function checkP62Bounds(r) {
   if (isPresent(r.listed_years) && Number(r.listed_years) < 0) {
     return `上市年限:${r.listed_years}`;
   }
-  if (isPresent(r.div_to_fin_all) && (Number(r.div_to_fin_all) < 0 || Number(r.div_to_fin_all) > 99.91)) {
+  if (isPresent(r.div_to_fin_all) && (Number(r.div_to_fin_all) < 0 || Number(r.div_to_fin_all) > 9999.1)) {
     return `全史回报/融资:${r.div_to_fin_all}`;
   }
-  if (isPresent(r.div_to_fin_5y) && (Number(r.div_to_fin_5y) < 0 || Number(r.div_to_fin_5y) > 99.91)) {
+  if (isPresent(r.div_to_fin_ann) && (Number(r.div_to_fin_ann) < 0 || Number(r.div_to_fin_ann) > 9999.1)) {
+    return `年化回报/融资:${r.div_to_fin_ann}`;
+  }
+  if (isPresent(r.div_to_fin_5y) && (Number(r.div_to_fin_5y) < 0 || Number(r.div_to_fin_5y) > 9999.1)) {
     return `5Y回报/融资:${r.div_to_fin_5y}`;
+  }
+  if (isPresent(r.net_sh_yield_5y_pct) && (Number(r.net_sh_yield_5y_pct) < -100 || Number(r.net_sh_yield_5y_pct) > 100)) {
+    return `5Y净股东回报:${r.net_sh_yield_5y_pct}%`;
   }
   if (isPresent(r.cum_div_all) && Number(r.cum_div_all) < 0) {
     return `累计分红回购:${r.cum_div_all}`;
@@ -548,10 +554,13 @@ export const SNAP_FIELD_GROUPS = [
       { key: "acc_avg_pct", note: "应计项 / 平均总资产 (%)" },
       { key: "droe_pp", note: "1阶 ΔROE 同比变化 (pp)" },
       { key: "rev_declining_2y", note: "营收连续2年降幅超10%标记 (0/1)" },
-      { key: "div_to_fin_all", note: "全史(05起)分红回购 / 股权融资 (倍, 99.9=无融资)" },
-      { key: "div_to_fin_5y", note: "近5年分红回购 / 股权再融资 (倍, 99.9=无再融资)" },
-      { key: "cum_div_all", note: "全史(05起)累计现金分红+注销回购 (元)" },
-      { key: "cum_eq_fin_all", note: "全史(05起)累计股权融资估算 (元)" }
+      { key: "div_to_fin_all", note: "全史(上市起)分红回购 / 股权融资 (倍, 9999=无融资)" },
+      { key: "div_to_fin_ann", note: "年化回报/融资 (倍/年, 消除上市年限偏差)" },
+      { key: "div_to_fin_5y", note: "近5年分红回购 / 实质股权再融资 (倍, 剔除微额激励噪音, 9999=无再融资)" },
+      { key: "net_sh_yield_5y_pct", note: "近5年年均净股东回报率 = (5Y分红+回购-5Y再融资)/年数/总市值 (%)" },
+      { key: "cum_div_all", note: "全史(上市起)累计现金分红+严格回购 (元)" },
+      { key: "cum_eq_fin_all", note: "全史(上市起)累计股权融资 (Clean-Surplus/配股价口径, 元)" },
+      { key: "sh_fin_since_yr", note: "回报/融资统计实际起算年份 (如 2001/2022)" }
     ]
   }
 ];

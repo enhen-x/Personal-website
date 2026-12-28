@@ -46,10 +46,11 @@ export const STATE = {
     ma5: true,
     ma20: true,
     ma60: true,
+    showTrades: true,
     finMode: "quarter",
     stmtType: "income",
     stmtCols: "core",
-    stmtShowDeltas: true,
+    stmtShowDeltas: false,
     stmtLimit: 40,
     klineData: null,
     bundleRaw: null,
@@ -129,6 +130,8 @@ export const STATE = {
     rimAllowBelowBook: false,
     sortBy: "impliedIrr",
     sortDir: "desc",
+    tableView: "core",
+    tableDetails: false,
     peerAnchorCode: "",
     peerMode: "industry",
     peerLevel: "l2",
@@ -198,6 +201,23 @@ export const STATE = {
     customWeights: {},
     cache: {},
     benchData: null
+  },
+  holdings: {
+    loaded: false,
+    loading: false,
+    data: null,
+    pnlWindow: "1y",
+    pnlBench: "hs300",
+    expView: "stock",
+    posQuery: "",
+    posMarket: "all",
+    posSortBy: "position_ratio",
+    posSortDir: "desc",
+    subTab: "trades",
+    tradeQuery: "",
+    tradeOp: "all",
+    tradeRange: "90d",
+    tradeLimit: 100
   }
 };
 
