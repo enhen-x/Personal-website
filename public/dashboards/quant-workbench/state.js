@@ -40,6 +40,7 @@ export const STATE = {
   stock: {
     code: "600519.SH",
     loadedCode: "",
+    userPicked: false,
     adjust: "forward",
     klineLimit: 250,
     chartMode: "candle",

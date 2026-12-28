@@ -20,35 +20,44 @@ export function syncStockWatchButton() {
   btn.textContent = inWl ? "★ 已在自选" : "☆ 加入自选";
 }
 
-export function renderWatchlistBar() {
+export function getSortedDashboardHoldings() {
+  const list = Array.isArray(STATE.holdings?.data?.holdings) ? STATE.holdings.data.holdings : [];
+  return list
+    .filter(r => r && r.has_dashboard !== false && r.thscode)
+    .slice()
+    .sort((a, b) => (Number(b.position_ratio) || 0) - (Number(a.position_ratio) || 0));
+}
+
+export function renderWatchlistBar(opts = {}) {
   const bar = document.getElementById("stk-watchlist-bar");
   if (!bar) return;
   const curCode = (STATE.stock.code || "").trim().toUpperCase();
-  if (!STATE.watchlist.length) {
-    bar.innerHTML = `<span class="ctrl-label">我的自选池:</span><span class="flat" style="font-size:11.5px;">暂无自选标的，点击上方「☆ 加入自选」添加（最多 20 只）</span>`;
+  const holdings = getSortedDashboardHoldings();
+
+  if (!STATE.holdings?.data && !STATE.holdings?.loaded && !opts.failed) {
+    bar.innerHTML = `<span class="ctrl-label">我的持仓:</span><span class="flat" style="font-size:11.5px;">载入持仓中…</span>`;
     return;
   }
-  bar.innerHTML = `<span class="ctrl-label">我的自选池 (${STATE.watchlist.length}):</span>` + STATE.watchlist.map(it => {
-    const active = it.code === curCode ? " active" : "";
-    const label = it.name ? `${it.code} ${it.name}` : it.code;
-    return `<span class="watch-pill${active}" data-wl-code="${esc(it.code)}">${esc(label)}<span class="x-del" data-wl-del="${esc(it.code)}" title="移出自选">×</span></span>`;
+  if (!holdings.length) {
+    bar.innerHTML = `<span class="ctrl-label">我的持仓:</span><span class="flat" style="font-size:11.5px;">${opts.failed ? "持仓数据暂不可用" : "暂无可展示持仓"}</span>`;
+    return;
+  }
+
+  bar.innerHTML = `<span class="ctrl-label">我的持仓 (${holdings.length}):</span>` + holdings.map(r => {
+    const code = String(r.thscode).trim().toUpperCase();
+    const active = code === curCode ? " active" : "";
+    const name = r.stock_name || r.stock_code || code;
+    const pctVal = r.position_ratio != null && Number.isFinite(Number(r.position_ratio))
+      ? `${Number(r.position_ratio).toFixed(1)}%`
+      : "";
+    const title = `${code} ${name}${pctVal ? ` · 仓位 ${pctVal}` : ""}`;
+    return `<span class="watch-pill hl-hold-pill${active}" data-hold-code="${esc(code)}" title="${esc(title)}">${esc(name)}${pctVal ? `<span class="hl-hold-pct">${esc(pctVal)}</span>` : ""}</span>`;
   }).join("");
 
-  bar.querySelectorAll(".watch-pill[data-wl-code]").forEach(pill => {
-    pill.addEventListener("click", (e) => {
-      if (e.target.closest("[data-wl-del]")) return;
-      const c = pill.dataset.wlCode;
-      compareHandlers.onOpenStock?.(c, true);
-    });
-  });
-  bar.querySelectorAll("[data-wl-del]").forEach(del => {
-    del.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const c = del.dataset.wlDel;
-      STATE.watchlist = STATE.watchlist.filter(it => it.code !== c);
-      saveWatchlist();
-      syncStockWatchButton();
-      renderWatchlistBar();
+  bar.querySelectorAll(".watch-pill[data-hold-code]").forEach(pill => {
+    pill.addEventListener("click", () => {
+      const c = pill.dataset.holdCode;
+      if (c) compareHandlers.onOpenStock?.(c, true);
     });
   });
 }

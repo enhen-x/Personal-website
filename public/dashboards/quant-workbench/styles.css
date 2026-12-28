@@ -1686,6 +1686,20 @@ select::-ms-expand {
   padding-top: 7px;
   border-top: 1px solid var(--border-subtle);
 }
+.hl-hold-pill {
+  padding: 2.5px 8px;
+  font-size: 11px;
+  gap: 4px;
+}
+.hl-hold-pct {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--ink-faint);
+}
+.watch-pill.active .hl-hold-pct {
+  color: rgba(255, 255, 255, 0.78);
+}
 @media (max-width: 640px) {
   .stk-top-row {
     flex-wrap: wrap;

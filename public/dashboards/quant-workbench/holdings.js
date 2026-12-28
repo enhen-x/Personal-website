@@ -10,7 +10,8 @@ const PALETTE = [
 ];
 
 let _handlers = {
-  onOpenStock: null
+  onOpenStock: null,
+  onDataLoaded: null
 };
 
 export function setHoldingsHandlers(handlers = {}) {
@@ -124,6 +125,7 @@ export async function loadHoldingsData(fresh = false) {
     STATE.holdings.data = data;
     STATE.holdings.loaded = true;
     renderHoldingsAll();
+    _handlers.onDataLoaded?.(data);
   } catch (err) {
     if (statusEl) {
       statusEl.className = "status-pill pill-hot";

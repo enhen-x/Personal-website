@@ -36,6 +36,7 @@ import {
   COMPARE_RESEARCH_MODES,
   setCompareHandlers,
   syncStockWatchButton,
+  getSortedDashboardHoldings,
   renderWatchlistBar,
   toggleCurrentStockWatchlist,
   addCompareStock,
@@ -143,10 +144,10 @@ function parseHash() {
   if (raw === "industry") return { tab: "industry" };
   if (raw === "portfolio") return { tab: "portfolio" };
   if (raw === "compare") return { tab: "compare" };
-  if (raw === "stock") return { tab: "stock", code: STATE.stock.code };
+  if (raw === "stock") return { tab: "stock", code: null };
   if (raw.startsWith("stock/")) {
     const code = decodeURIComponent(raw.slice(6)).trim().toUpperCase();
-    return { tab: "stock", code: code || STATE.stock.code };
+    return { tab: "stock", code: code || null };
   }
   if (raw === "screener") return { tab: "screener" };
   if (raw === "inspect") return { tab: "inspect" };
@@ -158,6 +159,7 @@ function setTab(tab, opts = {}) {
   const { updateHash = true, stockCode = null } = opts;
   if (stockCode) {
     STATE.stock.code = stockCode.trim().toUpperCase();
+    STATE.stock.userPicked = true;
   }
   STATE.activeTab = tab;
 
@@ -232,12 +234,42 @@ function setTab(tab, opts = {}) {
     }
   } else if (tab === "stock") {
     noteEl.textContent = "个股复权行情、历史分位带、多维绝对估值、财报排雷与三表";
-    syncStockWatchButton();
-    renderWatchlistBar();
-    if (STATE.stock.loadedCode !== STATE.stock.code || !STATE.stock.klineData) {
-      loadStockDashboard(STATE.stock.code);
+    const syncAndLoadStock = () => {
+      syncStockWatchButton();
+      renderWatchlistBar();
+      if (STATE.stock.loadedCode !== STATE.stock.code || !STATE.stock.klineData) {
+        loadStockDashboard(STATE.stock.code);
+      } else {
+        requestAnimationFrame(() => renderAllStockCharts());
+      }
+      if (STATE.activeTab === "stock") {
+        const targetHash = `#stock/${encodeURIComponent(STATE.stock.code)}`;
+        if (window.location.hash !== targetHash) history.replaceState(null, "", targetHash);
+      }
+    };
+
+    if (!stockCode && !STATE.stock.userPicked) {
+      const topNow = getSortedDashboardHoldings()[0];
+      if (topNow?.thscode) {
+        STATE.stock.code = String(topNow.thscode).trim().toUpperCase();
+        syncAndLoadStock();
+      } else if (!STATE.holdings.data && !STATE.holdings.loaded) {
+        renderWatchlistBar();
+        ensureHoldingsLoadedSilently().then((data) => {
+          if (!STATE.stock.userPicked) {
+            const top = getSortedDashboardHoldings()[0];
+            if (top?.thscode) STATE.stock.code = String(top.thscode).trim().toUpperCase();
+          }
+          if (STATE.activeTab === "stock") {
+            syncAndLoadStock();
+            if (!data) renderWatchlistBar({ failed: true });
+          }
+        });
+      } else {
+        syncAndLoadStock();
+      }
     } else {
-      requestAnimationFrame(() => renderAllStockCharts());
+      syncAndLoadStock();
     }
   } else if (tab === "screener") {
     noteEl.textContent = "103 字段预计算快照 + 增强型市赚率 PR-v2 + 实证慢变量五件套（后端直出 · 申万行业分轨 · 双5红利 · 去壳30%）";
@@ -587,6 +619,8 @@ async function loadStockDashboard(code) {
   const clean = (code || STATE.stock.code || "600519.SH").trim().toUpperCase();
   STATE.stock.code = clean;
   STATE.stock.loadedCode = clean;
+  syncStockWatchButton();
+  renderWatchlistBar();
   STATE.stock.dcfAutoFittedCode = "";
   STATE.stock.valAllLoadedCode = "";
   STATE.stock.eaFullFinLoadedCode = "";
@@ -699,8 +733,9 @@ async function loadStockDashboard(code) {
     renderStockKPIs();
     renderStockKlineCharts();
     if (!STATE.holdings.data) {
-      ensureHoldingsLoadedSilently(() => {
-        if (STATE.activeTab === "stock" && STATE.stock.code === clean && STATE.stock.klineData) {
+      ensureHoldingsLoadedSilently().then((data) => {
+        renderWatchlistBar({ failed: !data });
+        if (data && STATE.activeTab === "stock" && STATE.stock.code === clean && STATE.stock.klineData) {
           renderStockKlineCharts();
         }
       });
@@ -1695,7 +1730,10 @@ function initApp() {
     }
   });
   setHoldingsHandlers({
-    onOpenStock: openStockTab
+    onOpenStock: openStockTab,
+    onDataLoaded: () => {
+      renderWatchlistBar();
+    }
   });
   setMacroHandlers({
     onJumpIndustryCompare: (swL1Code) => {
