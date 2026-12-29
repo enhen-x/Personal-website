@@ -1966,11 +1966,13 @@ function renderPfCurveSvg(svgId, tipId, wrapId, ctx, isDd) {
   const yOf = (v) => pad.top + ((maxV - v) / Math.max(maxV - minV, 1e-6)) * plotH;
   const buildPath = (arr) => arr.map((v, i) => (i ? "L" : "M") + xOf(i).toFixed(1) + "," + yOf(v).toFixed(1)).join("");
 
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  const gridColor = isDark ? "#253247" : "#e5e7eb";
   let html = "";
   for (let k = 0; k <= 4; k++) {
     const val = minV + ((maxV - minV) * k) / 4;
     const y = yOf(val);
-    html += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="#e5e7eb" stroke-dasharray="2,3" />`;
+    html += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="${gridColor}" stroke-dasharray="2,3" />`;
     html += `<text x="${pad.left - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#6b7280">${isDd ? val.toFixed(0) + "%" : val.toFixed(0)}</text>`;
   }
   if (!isDd && 100 >= minV && 100 <= maxV) {
@@ -2103,6 +2105,7 @@ function renderDynamicWeightsChart(ctx) {
   const xOf = (k) => pad.left + (m > 1 ? (k / (m - 1)) * plotW : plotW / 2);
   const yOf = (pct) => pad.top + ((100 - clamp(pct, 0, 100)) / 100) * plotH;
 
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
   // Build cumulative percentage bands [0..100]
   const cumLower = new Float64Array(m);
   const cumUpper = new Float64Array(m);
@@ -2120,15 +2123,15 @@ function renderDynamicWeightsChart(ctx) {
       d += "L" + xOf(k).toFixed(1) + "," + yOf(cumLower[k]).toFixed(1);
     }
     d += "Z";
-    areasHtml += `<path d="${d}" fill="${colorByIdx[stockIdx]}" fill-opacity="0.80" stroke="#ffffff" stroke-width="0.7" />`;
+    areasHtml += `<path d="${d}" fill="${colorByIdx[stockIdx]}" fill-opacity="0.80" stroke="${isDark ? "#111827" : "#ffffff"}" stroke-width="0.7" />`;
     for (let k = 0; k < m; k++) cumLower[k] = cumUpper[k];
   }
 
   let gridHtml = "";
   for (const pct of [0, 25, 50, 75, 100]) {
     const y = yOf(pct);
-    gridHtml += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="rgba(15,23,42,0.14)" stroke-dasharray="2,3" />`;
-    gridHtml += `<text x="${pad.left - 5}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#6b7280">${pct}%</text>`;
+    gridHtml += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="${isDark ? "rgba(226,232,240,0.14)" : "rgba(15,23,42,0.14)"}" stroke-dasharray="2,3" />`;
+    gridHtml += `<text x="${pad.left - 5}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="${isDark ? "#94a3b8" : "#6b7280"}">${pct}%</text>`;
   }
 
   const tickIdxs = m <= 2 ? [0, m - 1] : [0, Math.floor((m - 1) * 0.33), Math.floor((m - 1) * 0.66), m - 1];
@@ -2137,14 +2140,14 @@ function renderDynamicWeightsChart(ctx) {
     if (seenTicks.has(ti)) continue;
     seenTicks.add(ti);
     const anchor = ti === 0 ? "start" : (ti === m - 1 ? "end" : "middle");
-    gridHtml += `<text x="${xOf(ti).toFixed(1)}" y="${H - 8}" text-anchor="${anchor}" font-size="10" fill="#6b7280">${esc((hist[ti]?.date || "").slice(0, 7))}</text>`;
+    gridHtml += `<text x="${xOf(ti).toFixed(1)}" y="${H - 8}" text-anchor="${anchor}" font-size="10" fill="${isDark ? "#94a3b8" : "#6b7280"}">${esc((hist[ti]?.date || "").slice(0, 7))}</text>`;
   }
 
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.innerHTML = `
     ${areasHtml}
     ${gridHtml}
-    <line class="pf-dyn-xhair" x1="0" y1="${pad.top}" x2="0" y2="${H - pad.bottom}" stroke="#0f172a" stroke-width="1.2" stroke-dasharray="3,2" visibility="hidden" />
+    <line class="pf-dyn-xhair" x1="0" y1="${pad.top}" x2="0" y2="${H - pad.bottom}" stroke="${isDark ? "#cbd5e1" : "#0f172a"}" stroke-width="1.2" stroke-dasharray="3,2" visibility="hidden" />
     <rect class="pf-dyn-hit" x="${pad.left}" y="${pad.top}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair;" />
   `;
 
@@ -2410,15 +2413,30 @@ function renderWeightsAndIndustryExposure(ctx) {
 }
 
 function pfCorrColor(r, isDiag) {
-  if (isDiag) return { bg: "#f1f5f9", fg: "#64748b" };
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  if (isDiag) return isDark ? { bg: "#172033", fg: "#64748b" } : { bg: "#f1f5f9", fg: "#64748b" };
   if (r < 0) {
     const t = clamp(-r / 0.65, 0, 1);
+    if (isDark) {
+      return {
+        bg: `rgb(${Math.round(23 - t * 10)},${Math.round(32 + t * 116)},${Math.round(51 + t * 85)})`,
+        fg: "#f1f5f9"
+      };
+    }
     return {
       bg: `rgb(${Math.round(248 - t * 233)},${Math.round(252 - t * 134)},${Math.round(251 - t * 141)})`,
       fg: t >= 0.55 ? "#ffffff" : "#0f4c45"
     };
   }
   const t = clamp(r / 0.95, 0, 1);
+  if (isDark) {
+    if (t < 0.45) {
+      const u = t / 0.45;
+      return { bg: `rgb(${Math.round(23 + u * 97)},${Math.round(32 + u * 36)},${Math.round(51 - u * 13)})`, fg: "#f1f5f9" };
+    }
+    const u = (t - 0.45) / 0.55;
+    return { bg: `rgb(${Math.round(120 + u * 65)},${Math.round(68 - u * 16)},${Math.round(38 + u * 14)})`, fg: "#f8fafc" };
+  }
   if (t < 0.45) {
     const u = t / 0.45;
     return { bg: `rgb(${Math.round(252 + u * 2)},${Math.round(251 - u * 16)},${Math.round(248 - u * 53)})`, fg: "#3f1d14" };

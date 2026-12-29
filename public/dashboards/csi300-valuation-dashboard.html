@@ -3,6 +3,18 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<script>
+  (function () {
+    try {
+      var mode = localStorage.getItem("quant-wb-theme") || "system";
+      var eff = mode === "light" || mode === "dark"
+        ? mode
+        : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", eff);
+      document.documentElement.style.colorScheme = eff;
+    } catch (_) {}
+  })();
+</script>
 <title>沪深300动态相对分位与绝对估值观测台</title>
 <link
   rel="stylesheet"
@@ -665,6 +677,91 @@
     font-family: var(--font-mono);
     font-size: 11.5px;
     color: #111827;
+  }
+
+  /* Dark Mode */
+  html[data-theme="dark"] {
+    --bg: #0B1120;
+    --surface: #111827;
+    --surface-alt: #172033;
+    --border: #253247;
+    --border-strong: #384A66;
+    --ink: #F1F5F9;
+    --ink-muted: #94A3B8;
+    --ink-faint: #788CA6;
+    --emerald: #2DD4BF;
+    --emerald-soft: rgba(45, 212, 191, 0.14);
+    --ochre: #FBBF24;
+    --ochre-soft: rgba(251, 191, 36, 0.14);
+    --crimson: #F87171;
+    --crimson-soft: rgba(248, 113, 113, 0.14);
+    --indigo: #818CF8;
+    --indigo-soft: rgba(129, 140, 248, 0.16);
+    color-scheme: dark;
+  }
+  html[data-theme="dark"] .regime-panel {
+    background: var(--surface-alt);
+  }
+  html[data-theme="dark"] .pill-fail {
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--ink-muted);
+  }
+  html[data-theme="dark"] .kpi-bar-track,
+  html[data-theme="dark"] .seg {
+    background: #1E293B;
+  }
+  html[data-theme="dark"] .seg button.active {
+    background: #27354D;
+    color: #E0E7FF;
+    box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.35);
+  }
+  html[data-theme="dark"] .seg button:hover:not(.active) {
+    background: rgba(148, 163, 184, 0.12);
+    color: var(--ink);
+  }
+  html[data-theme="dark"] .preset-btn {
+    background: var(--surface-alt);
+    border-color: var(--border);
+    color: var(--ink-muted);
+  }
+  html[data-theme="dark"] .preset-btn:hover {
+    background: #1E293B;
+    border-color: var(--border-strong);
+    color: var(--ink);
+  }
+  html[data-theme="dark"] .preset-btn.active {
+    background: #27354D;
+    border-color: var(--indigo);
+    color: #E0E7FF;
+  }
+  html[data-theme="dark"] .legend-tri {
+    border-bottom-color: var(--emerald);
+  }
+  html[data-theme="dark"] .chart-tooltip {
+    background: rgba(15, 23, 42, 0.96);
+    border-color: var(--border-strong);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  html[data-theme="dark"] thead th {
+    background: #172033;
+    color: var(--ink);
+    border-bottom-color: var(--border-strong);
+  }
+  html[data-theme="dark"] tbody tr:nth-child(even) {
+    background: rgba(23, 32, 51, 0.55);
+  }
+  html[data-theme="dark"] tbody tr:hover {
+    background: rgba(45, 212, 191, 0.10);
+  }
+  html[data-theme="dark"] .notes-card {
+    background: var(--surface-alt);
+    border-color: var(--border);
+    border-left-color: var(--border-strong);
+  }
+  html[data-theme="dark"] .notes-card code {
+    background: #0F172A;
+    border-color: var(--border);
+    color: var(--ink);
   }
 </style>
 </head>
@@ -1339,6 +1436,59 @@ function buildSignalSpans(mask) {
 
 const CHARTS = {};
 
+function isCsiDark() {
+  return document.documentElement.getAttribute("data-theme") === "dark";
+}
+
+function getCsiTheme() {
+  if (isCsiDark()) {
+    return {
+      ink: "#E2E8F0",
+      muted: "#94A3B8",
+      faint: "#64748B",
+      grid: "#1E293B",
+      tick: "#334155",
+      emerald: "#2DD4BF",
+      emeraldSoft: "rgba(45, 212, 191, 0.48)",
+      indigo: "#818CF8",
+      indigoSoft: "rgba(129, 140, 248, 0.48)",
+      ochre: "#FBBF24",
+      ochreSoft: "rgba(251, 191, 36, 0.48)",
+      crimson: "#F87171",
+      crimsonSoft: "rgba(248, 113, 113, 0.65)",
+      spanFill: "rgba(45, 212, 191, 0.16)",
+      lowFill: "rgba(45, 212, 191, 0.12)",
+      highFill: "rgba(248, 113, 113, 0.12)",
+      bandCorridor: "rgba(148, 163, 184, 0.14)",
+      bandEy: "rgba(129, 140, 248, 0.16)",
+      bandDy: "rgba(45, 212, 191, 0.24)",
+      triStroke: "#0F172A"
+    };
+  }
+  return {
+    ink: "#111827",
+    muted: "#6B7280",
+    faint: "#8C939E",
+    grid: "#F3F4F6",
+    tick: "#E5E7EB",
+    emerald: "#0F766E",
+    emeraldSoft: "rgba(15, 118, 110, 0.45)",
+    indigo: "#3730A3",
+    indigoSoft: "rgba(55, 48, 163, 0.45)",
+    ochre: "#B45309",
+    ochreSoft: "rgba(180, 83, 9, 0.45)",
+    crimson: "#B91C1C",
+    crimsonSoft: "rgba(185, 28, 28, 0.55)",
+    spanFill: "rgba(15, 118, 110, 0.14)",
+    lowFill: "rgba(15, 118, 110, 0.10)",
+    highFill: "rgba(185, 28, 28, 0.07)",
+    bandCorridor: "rgba(229, 231, 235, 0.48)",
+    bandEy: "rgba(55, 48, 163, 0.10)",
+    bandDy: "rgba(15, 118, 110, 0.24)",
+    triStroke: "#FFFFFF"
+  };
+}
+
 function utcTzDate(ts) {
   const d = new Date(ts * 1000);
   return new Date(
@@ -1366,19 +1516,21 @@ function formatXAxisTicks(u, splits) {
 }
 
 function makeBaseXAxis() {
+  const th = getCsiTheme();
   return {
-    stroke: "#6B7280",
+    stroke: th.muted,
     font: '11px "Noto Sans SC", sans-serif',
-    grid: { show: true, stroke: "#F3F4F6", width: 1 },
-    ticks: { show: true, stroke: "#E5E7EB", width: 1, size: 4 },
+    grid: { show: true, stroke: th.grid, width: 1 },
+    ticks: { show: true, stroke: th.tick, width: 1, size: 4 },
     space: 70,
     values: formatXAxisTicks
   };
 }
 
 function makeBaseYAxis(label, extra = {}) {
+  const th = getCsiTheme();
   return {
-    stroke: "#6B7280",
+    stroke: th.muted,
     font: '11px "Noto Sans SC", sans-serif',
     label,
     labelSize: 18,
@@ -1386,7 +1538,7 @@ function makeBaseYAxis(label, extra = {}) {
     labelFont: '500 11px "Noto Sans SC", sans-serif',
     size: 52,
     gap: 6,
-    grid: { show: true, stroke: "#F3F4F6", width: 1 },
+    grid: { show: true, stroke: th.grid, width: 1 },
     ticks: { show: false },
     ...extra
   };
@@ -1511,6 +1663,7 @@ function mountChart(key, containerId, legendItems, buildOpts, data, rowsBuilder,
 }
 
 function renderCharts(evalRes) {
+  const th = getCsiTheme();
   const pctArr = getActivePctArray();
   const b = STATE.bench;
   const benchSeries = getActiveBenchSeries();
@@ -1526,8 +1679,8 @@ function renderCharts(evalRes) {
     "hero",
     "chart-hero",
     [
-      { label: "沪深300全收益 (H00300)", color: "#111827", thick: true },
-      { label: benchLegendLabel, color: "#B45309", thick: false },
+      { label: "沪深300全收益 (H00300)", color: th.ink, thick: true },
+      { label: benchLegendLabel, color: th.ochre, thick: false },
       { label: `复合触发买点 (n=${epCount})`, kind: "triangle" }
     ],
     (width, height, onCursor) => ({
@@ -1566,13 +1719,13 @@ function renderCharts(evalRes) {
         {},
         {
           label: "H00300",
-          stroke: "#111827",
+          stroke: th.ink,
           width: 1.8,
           points: { show: false }
         },
         {
           label: benchLegendLabel,
-          stroke: "#B45309",
+          stroke: th.ochre,
           width: 1.6,
           points: { show: false }
         }
@@ -1587,7 +1740,7 @@ function renderCharts(evalRes) {
             ctx.beginPath();
             ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
             ctx.clip();
-            ctx.fillStyle = "rgba(15, 118, 110, 0.14)";
+            ctx.fillStyle = th.spanFill;
             for (const [sIdx, eIdx] of spans) {
               const x0 = u.valToPos(D.ts[sIdx], "x", true);
               const x1 = u.valToPos(D.ts[eIdx], "x", true);
@@ -1607,8 +1760,8 @@ function renderCharts(evalRes) {
             ctx.beginPath();
             ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
             ctx.clip();
-            ctx.fillStyle = "#0F766E";
-            ctx.strokeStyle = "#FFFFFF";
+            ctx.fillStyle = th.emerald;
+            ctx.strokeStyle = th.triStroke;
             ctx.lineWidth = 1.2 * dpr;
             for (const idx of evalRes.episodes) {
               const cx = u.valToPos(D.ts[idx], "x", true);
@@ -1631,12 +1784,12 @@ function renderCharts(evalRes) {
       const hVal = D.h300[idx];
       const bVal = benchSeries[idx];
       const rows = [
-        { name: "H00300", color: "#111827", val: hVal.toFixed(1) }
+        { name: "H00300", color: th.ink, val: hVal.toFixed(1) }
       ];
       if (bVal !== null && bVal !== undefined) {
-        rows.push({ name: benchShortLabel, color: "#B45309", val: bVal.toFixed(1) });
+        rows.push({ name: benchShortLabel, color: th.ochre, val: bVal.toFixed(1) });
         const ratio = hVal / bVal;
-        rows.push({ name: "比值 H00300/债基", color: "#6B7280", val: `${ratio.toFixed(3)}x` });
+        rows.push({ name: "比值 H00300/债基", color: th.muted, val: `${ratio.toFixed(3)}x` });
       }
       let extraHtml = "";
       if (epSet.has(idx)) {
@@ -1657,9 +1810,9 @@ function renderCharts(evalRes) {
     "pct",
     "chart-pct",
     [
-      { label: "3年滚动分位", color: "#0F766E", thick: STATE.win === "3y", opacity: STATE.win === "3y" ? 1 : 0.45 },
-      { label: "5年滚动分位", color: "#3730A3", thick: STATE.win === "5y", opacity: STATE.win === "5y" ? 1 : 0.45 },
-      { label: "全历史扩展分位", color: "#B45309", thick: STATE.win === "exp", opacity: STATE.win === "exp" ? 1 : 0.45 }
+      { label: "3年滚动分位", color: th.emerald, thick: STATE.win === "3y", opacity: STATE.win === "3y" ? 1 : 0.45 },
+      { label: "5年滚动分位", color: th.indigo, thick: STATE.win === "5y", opacity: STATE.win === "5y" ? 1 : 0.45 },
+      { label: "全历史扩展分位", color: th.ochre, thick: STATE.win === "exp", opacity: STATE.win === "exp" ? 1 : 0.45 }
     ],
     (width, height, onCursor) => ({
       width,
@@ -1684,19 +1837,19 @@ function renderCharts(evalRes) {
         {},
         {
           label: "3年滚动分位",
-          stroke: STATE.win === "3y" ? "#0F766E" : "rgba(15, 118, 110, 0.45)",
+          stroke: STATE.win === "3y" ? th.emerald : th.emeraldSoft,
           width: STATE.win === "3y" ? 2.3 : 1.1,
           points: { show: false }
         },
         {
           label: "5年滚动分位",
-          stroke: STATE.win === "5y" ? "#3730A3" : "rgba(55, 48, 163, 0.45)",
+          stroke: STATE.win === "5y" ? th.indigo : th.indigoSoft,
           width: STATE.win === "5y" ? 2.3 : 1.1,
           points: { show: false }
         },
         {
           label: "全历史扩展分位",
-          stroke: STATE.win === "exp" ? "#B45309" : "rgba(180, 83, 9, 0.45)",
+          stroke: STATE.win === "exp" ? th.ochre : th.ochreSoft,
           width: STATE.win === "exp" ? 2.3 : 1.1,
           points: { show: false }
         }
@@ -1713,16 +1866,16 @@ function renderCharts(evalRes) {
 
             const y0 = u.valToPos(0, "y", true);
             const yThresh = u.valToPos(STATE.pctThresh, "y", true);
-            ctx.fillStyle = "rgba(15, 118, 110, 0.10)";
+            ctx.fillStyle = th.lowFill;
             ctx.fillRect(u.bbox.left, yThresh, u.bbox.width, y0 - yThresh);
 
             const y80 = u.valToPos(80, "y", true);
             const y100 = u.valToPos(100, "y", true);
-            ctx.fillStyle = "rgba(185, 28, 28, 0.07)";
+            ctx.fillStyle = th.highFill;
             ctx.fillRect(u.bbox.left, y100, u.bbox.width, y80 - y100);
             ctx.restore();
 
-            drawHLine(u, STATE.pctThresh, "#0F766E", [5, 4]);
+            drawHLine(u, STATE.pctThresh, th.emerald, [5, 4]);
           }
         ]
       }
@@ -1733,9 +1886,9 @@ function renderCharts(evalRes) {
       const p5 = D[`pct_${b}_5y`][idx];
       const pe = D[`pct_${b}_exp`][idx];
       const rows = [];
-      if (p3 !== null) rows.push({ name: "3年滚动", color: "#0F766E", val: `${p3.toFixed(1)}%` });
-      if (p5 !== null) rows.push({ name: "5年滚动", color: "#3730A3", val: `${p5.toFixed(1)}%` });
-      if (pe !== null) rows.push({ name: "全历史扩展", color: "#B45309", val: `${pe.toFixed(1)}%` });
+      if (p3 !== null) rows.push({ name: "3年滚动", color: th.emerald, val: `${p3.toFixed(1)}%` });
+      if (p5 !== null) rows.push({ name: "5年滚动", color: th.indigo, val: `${p5.toFixed(1)}%` });
+      if (pe !== null) rows.push({ name: "全历史扩展", color: th.ochre, val: `${pe.toFixed(1)}%` });
       return { rows };
     },
     D.dates
@@ -1746,10 +1899,10 @@ function renderCharts(evalRes) {
     "corridor",
     "chart-corridor",
     [
-      { label: "滚动5Y P80", color: "rgba(185,28,28,0.65)", kind: "dotted" },
-      { label: "滚动5Y P20", color: "rgba(15,118,110,0.75)", kind: "dotted" },
-      { label: "P50 中枢", color: "#8C939E", kind: "dashed" },
-      { label: "ln(H00300/债基)", color: "#111827", thick: true }
+      { label: "滚动5Y P80", color: th.crimsonSoft, kind: "dotted" },
+      { label: "滚动5Y P20", color: th.emerald, kind: "dotted" },
+      { label: "P50 中枢", color: th.faint, kind: "dashed" },
+      { label: "ln(H00300/债基)", color: th.ink, thick: true }
     ],
     (width, height, onCursor) => ({
       width,
@@ -1761,18 +1914,18 @@ function renderCharts(evalRes) {
       scales: { x: { time: true }, y: { auto: true } },
       axes: [makeBaseXAxis(), makeBaseYAxis("对数比值", { size: 52 })],
       bands: [
-        { series: [1, 2], fill: "rgba(229, 231, 235, 0.48)", dir: -1 }
+        { series: [1, 2], fill: th.bandCorridor, dir: -1 }
       ],
       series: [
         {},
-        { label: "滚动5Y P80", stroke: "rgba(185,28,28,0.55)", width: 1.1, dash: [2, 3], points: { show: false } },
-        { label: "滚动5Y P20", stroke: "rgba(15,118,110,0.7)", width: 1.2, dash: [2, 3], points: { show: false } },
-        { label: "P50 中枢", stroke: "#8C939E", width: 1.2, dash: [5, 4], points: { show: false } },
-        { label: "ln(H00300/债基)", stroke: "#111827", width: 1.8, points: { show: false } }
+        { label: "滚动5Y P80", stroke: th.crimsonSoft, width: 1.1, dash: [2, 3], points: { show: false } },
+        { label: "滚动5Y P20", stroke: th.emerald, width: 1.2, dash: [2, 3], points: { show: false } },
+        { label: "P50 中枢", stroke: th.faint, width: 1.2, dash: [5, 4], points: { show: false } },
+        { label: "ln(H00300/债基)", stroke: th.ink, width: 1.8, points: { show: false } }
       ],
       hooks: {
         setCursor: [onCursor],
-        drawClear: [(u) => drawHLine(u, 0, "#B91C1C", [2, 3])]
+        drawClear: [(u) => drawHLine(u, 0, th.crimson, [2, 3])]
       }
     }),
     [D.ts, D[`log_${b}_p80`], D[`log_${b}_p20`], D[`log_${b}_p50`], D[`log_${b}`]],
@@ -1782,10 +1935,10 @@ function renderCharts(evalRes) {
       const p50 = D[`log_${b}_p50`][idx];
       const p20 = D[`log_${b}_p20`][idx];
       const rows = [];
-      if (l !== null) rows.push({ name: "ln(H00300/债基)", color: "#111827", val: l.toFixed(3) });
-      if (p80 !== null) rows.push({ name: "P80", color: "#B91C1C", val: p80.toFixed(3) });
-      if (p50 !== null) rows.push({ name: "P50", color: "#8C939E", val: p50.toFixed(3) });
-      if (p20 !== null) rows.push({ name: "P20", color: "#0F766E", val: p20.toFixed(3) });
+      if (l !== null) rows.push({ name: "ln(H00300/债基)", color: th.ink, val: l.toFixed(3) });
+      if (p80 !== null) rows.push({ name: "P80", color: th.crimson, val: p80.toFixed(3) });
+      if (p50 !== null) rows.push({ name: "P50", color: th.faint, val: p50.toFixed(3) });
+      if (p20 !== null) rows.push({ name: "P20", color: th.emerald, val: p20.toFixed(3) });
       return { rows };
     },
     D.dates
@@ -1803,9 +1956,9 @@ function renderCharts(evalRes) {
     "ey",
     "chart-ey",
     [
-      { label: "10Y国债 (%)", color: "#B45309" },
-      { label: "盈利收益率 EY (%)", color: "#3730A3", thick: true },
-      { label: "风险溢价 ERP (%)", color: "#0F766E", kind: "dotted" }
+      { label: "10Y国债 (%)", color: th.ochre },
+      { label: "盈利收益率 EY (%)", color: th.indigo, thick: true },
+      { label: "风险溢价 ERP (%)", color: th.emerald, kind: "dotted" }
     ],
     (width, height, onCursor) => ({
       width,
@@ -1817,25 +1970,25 @@ function renderCharts(evalRes) {
       scales: { x: { time: true }, y: { auto: true } },
       axes: [makeBaseXAxis(), makeBaseYAxis("收益率 / 溢价 (%)", { size: 48 })],
       bands: [
-        { series: [2, 1], fill: "rgba(55, 48, 163, 0.10)", dir: -1 }
+        { series: [2, 1], fill: th.bandEy, dir: -1 }
       ],
       series: [
         {},
-        { label: "10Y国债 (%)", stroke: "#B45309", width: 1.5, points: { show: false } },
-        { label: "盈利收益率 EY (%)", stroke: "#3730A3", width: 1.9, points: { show: false } },
-        { label: "风险溢价 ERP (%)", stroke: "#0F766E", width: 1.3, dash: [2, 3], points: { show: false } }
+        { label: "10Y国债 (%)", stroke: th.ochre, width: 1.5, points: { show: false } },
+        { label: "盈利收益率 EY (%)", stroke: th.indigo, width: 1.9, points: { show: false } },
+        { label: "风险溢价 ERP (%)", stroke: th.emerald, width: 1.3, dash: [2, 3], points: { show: false } }
       ],
       hooks: {
         setCursor: [onCursor],
-        drawClear: [(u) => drawHLine(u, STATE.eyThresh, "#3730A3", [5, 4])]
+        drawClear: [(u) => drawHLine(u, STATE.eyThresh, th.indigo, [5, 4])]
       }
     }),
     [eyTs, eyCn10y, eyVals, erpVals],
     (idx) => {
       const rows = [];
-      if (eyVals[idx] !== null) rows.push({ name: "盈利收益率 EY", color: "#3730A3", val: `${eyVals[idx].toFixed(2)}%` });
-      if (eyCn10y[idx] !== null) rows.push({ name: "10Y国债", color: "#B45309", val: `${eyCn10y[idx].toFixed(2)}%` });
-      if (erpVals[idx] !== null) rows.push({ name: "ERP", color: "#0F766E", val: `${erpVals[idx].toFixed(2)}%` });
+      if (eyVals[idx] !== null) rows.push({ name: "盈利收益率 EY", color: th.indigo, val: `${eyVals[idx].toFixed(2)}%` });
+      if (eyCn10y[idx] !== null) rows.push({ name: "10Y国债", color: th.ochre, val: `${eyCn10y[idx].toFixed(2)}%` });
+      if (erpVals[idx] !== null) rows.push({ name: "ERP", color: th.emerald, val: `${erpVals[idx].toFixed(2)}%` });
       return { rows };
     },
     eyDates
@@ -1853,9 +2006,9 @@ function renderCharts(evalRes) {
     "dy",
     "chart-dy",
     [
-      { label: "10Y国债 (%)", color: "#B45309" },
-      { label: "股息率反超国债区", color: "rgba(15, 118, 110, 0.24)", kind: "swatch" },
-      { label: "实时股息率 DY_TTM (%)", color: "#0F766E", thick: true }
+      { label: "10Y国债 (%)", color: th.ochre },
+      { label: "股息率反超国债区", color: th.bandDy, kind: "swatch" },
+      { label: "实时股息率 DY_TTM (%)", color: th.emerald, thick: true }
     ],
     (width, height, onCursor) => ({
       width,
@@ -1867,27 +2020,27 @@ function renderCharts(evalRes) {
       scales: { x: { time: true }, y: { auto: true } },
       axes: [makeBaseXAxis(), makeBaseYAxis("收益率 (%)", { size: 48 })],
       bands: [
-        { series: [2, 1], fill: "rgba(15, 118, 110, 0.24)", dir: -1 }
+        { series: [2, 1], fill: th.bandDy, dir: -1 }
       ],
       series: [
         {},
-        { label: "10Y国债 (%)", stroke: "#B45309", width: 1.6, points: { show: false } },
+        { label: "10Y国债 (%)", stroke: th.ochre, width: 1.6, points: { show: false } },
         { label: "股息率反超区", stroke: "rgba(0,0,0,0)", width: 0, points: { show: false } },
-        { label: "实时股息率 DY_TTM (%)", stroke: "#0F766E", width: 2.0, points: { show: false } }
+        { label: "实时股息率 DY_TTM (%)", stroke: th.emerald, width: 2.0, points: { show: false } }
       ],
       hooks: {
         setCursor: [onCursor],
-        drawClear: [(u) => drawHLine(u, STATE.dyThresh, "#0F766E", [5, 4])]
+        drawClear: [(u) => drawHLine(u, STATE.dyThresh, th.emerald, [5, 4])]
       }
     }),
     [dyTs, dyCn10y, dyAboveBond, dyVals],
     (idx) => {
       const rows = [];
-      if (dyVals[idx] !== null) rows.push({ name: "DY_TTM", color: "#0F766E", val: `${dyVals[idx].toFixed(2)}%` });
-      if (dyCn10y[idx] !== null) rows.push({ name: "10Y国债", color: "#B45309", val: `${dyCn10y[idx].toFixed(2)}%` });
+      if (dyVals[idx] !== null) rows.push({ name: "DY_TTM", color: th.emerald, val: `${dyVals[idx].toFixed(2)}%` });
+      if (dyCn10y[idx] !== null) rows.push({ name: "10Y国债", color: th.ochre, val: `${dyCn10y[idx].toFixed(2)}%` });
       if (dyVals[idx] !== null && dyCn10y[idx] !== null) {
         const sp = dyVals[idx] - dyCn10y[idx];
-        rows.push({ name: "股债息差", color: sp >= 0 ? "#0F766E" : "#6B7280", val: `${sp >= 0 ? "+" : ""}${sp.toFixed(2)}%` });
+        rows.push({ name: "股债息差", color: sp >= 0 ? th.emerald : th.muted, val: `${sp >= 0 ? "+" : ""}${sp.toFixed(2)}%` });
       }
       return { rows };
     },
@@ -2010,6 +2163,15 @@ function bindEvents() {
   window.addEventListener("resize", () => {
     if (resizeRaf) cancelAnimationFrame(resizeRaf);
     resizeRaf = requestAnimationFrame(() => resizeAllCharts());
+  });
+
+  window.addEventListener("message", (e) => {
+    if (e.origin !== window.location.origin || !e.data || e.data.type !== "wb-theme") return;
+    const next = e.data.theme === "dark" ? "dark" : "light";
+    if (document.documentElement.getAttribute("data-theme") === next) return;
+    document.documentElement.setAttribute("data-theme", next);
+    document.documentElement.style.colorScheme = next;
+    if (D) refreshAll();
   });
 }
 

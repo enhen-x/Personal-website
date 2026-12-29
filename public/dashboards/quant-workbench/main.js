@@ -126,6 +126,10 @@ function initMacroIframeAutoResize() {
         _macroResizeObserver.observe(target);
       }
       syncMacroFrameHeight();
+      try {
+        const curTheme = document.documentElement.getAttribute("data-theme") || "light";
+        frame.contentWindow?.postMessage({ type: "wb-theme", theme: curTheme }, window.location.origin);
+      } catch {}
       setTimeout(syncMacroFrameHeight, 300);
       setTimeout(syncMacroFrameHeight, 1000);
     } catch {
@@ -1767,8 +1771,13 @@ function initApp() {
     onOpenStock: (code) => openStockTab(code, false)
   });
 
-  window.addEventListener("wb-theme-change", () => {
+  window.addEventListener("wb-theme-change", (e) => {
     try {
+      const nextTheme = e?.detail?.theme || document.documentElement.getAttribute("data-theme") || "light";
+      const mFrame = document.getElementById("macro-embed-frame");
+      if (mFrame instanceof HTMLIFrameElement) {
+        try { mFrame.contentWindow?.postMessage({ type: "wb-theme", theme: nextTheme }, window.location.origin); } catch {}
+      }
       const tab = STATE.activeTab;
       if (tab === "stock" && STATE.stock.code) {
         if (STATE.stock.klineData) renderStockKlineCharts();
@@ -1778,6 +1787,8 @@ function initApp() {
         renderHoldingsAll();
       } else if (tab === "industry" && STATE.industry.data) {
         renderIndustryCorrelation();
+      } else if (tab === "portfolio" && STATE.watchlist.length >= 2) {
+        renderPortfolioAll();
       } else if (tab === "compare" && getCompareRows().length) {
         renderCompareScatter();
       } else if (tab === "macro" && STATE.macro.overview) {
