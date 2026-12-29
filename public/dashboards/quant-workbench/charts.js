@@ -1,6 +1,23 @@
 import { esc, fmtNum, fmtPct, fmtMoneyShort, fmtVol, clamp } from "./utils.js";
 import { STATE, CHARTS, destroyChart } from "./state.js";
 
+function getChartTheme() {
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  return {
+    isDark,
+    axis: isDark ? "#94A3B8" : "#6B7280",
+    grid: isDark ? "#1E293B" : "#F3F4F6",
+    tick: isDark ? "#334155" : "#E5E7EB",
+    line: isDark ? "#F1F5F9" : "#111827",
+    ma5: isDark ? "#FBBF24" : "#B45309",
+    ma20: isDark ? "#818CF8" : "#3730A3",
+    ma60: isDark ? "#2DD4BF" : "#0F766E",
+    bandLo: isDark ? "#2DD4BF" : "#0F766E",
+    bandHi: isDark ? "#F87171" : "#B91C1C",
+    bandMid: isDark ? "#94A3B8" : "#6B7280"
+  };
+}
+
 export function createChartShell(containerId, legendItems, hintText = "拖拽放大 · 双击重置") {
   const container = document.getElementById(containerId);
   container.innerHTML = "";
@@ -263,11 +280,12 @@ export function renderStockKlineCharts() {
     { kind: "swatch", color: "#0F766E", label: "阴量" }
   ], "与主图同步缩放");
 
+  const ct = getChartTheme();
   const xAxisConfig = {
-    stroke: "#6B7280",
+    stroke: ct.axis,
     font: '11px "Noto Sans SC", sans-serif',
-    grid: { show: true, stroke: "#F3F4F6", width: 1 },
-    ticks: { show: true, stroke: "#E5E7EB", width: 1, size: 4 },
+    grid: { show: true, stroke: ct.grid, width: 1 },
+    ticks: { show: true, stroke: ct.tick, width: 1, size: 4 },
     space: 75,
     incrs: [1, 2, 5, 10, 20, 30, 60, 120, 250, 500],
     values: (u, splits) => splits.map(v => {
@@ -387,11 +405,11 @@ export function renderStockKlineCharts() {
     axes: [
       xAxisConfig,
       {
-        stroke: "#6B7280",
+        stroke: ct.axis,
         font: '11px "Noto Sans SC", sans-serif',
         size: 56,
         gap: 6,
-        grid: { show: true, stroke: "#F3F4F6", width: 1 },
+        grid: { show: true, stroke: ct.grid, width: 1 },
         ticks: { show: false },
         values: (u, splits) => splits.map(v => v == null ? "" : Number(v).toFixed(v >= 100 ? 1 : 2))
       }
@@ -400,13 +418,13 @@ export function renderStockKlineCharts() {
       {},
       {
         label: "收盘",
-        stroke: isCandle ? "rgba(0,0,0,0)" : "#111827",
+        stroke: isCandle ? "rgba(0,0,0,0)" : ct.line,
         width: isCandle ? 0 : 1.7,
         points: { show: false }
       },
-      { label: "MA5", show: showMa5, stroke: "#B45309", width: 1.3, points: { show: false } },
-      { label: "MA20", show: showMa20, stroke: "#3730A3", width: 1.3, points: { show: false } },
-      { label: "MA60", show: showMa60, stroke: "#0F766E", width: 1.3, points: { show: false } }
+      { label: "MA5", show: showMa5, stroke: ct.ma5, width: 1.3, points: { show: false } },
+      { label: "MA20", show: showMa20, stroke: ct.ma20, width: 1.3, points: { show: false } },
+      { label: "MA60", show: showMa60, stroke: ct.ma60, width: 1.3, points: { show: false } }
     ],
     hooks: {
       setCursor: [onPriceCursor],
@@ -634,11 +652,11 @@ export function renderStockKlineCharts() {
     axes: [
       xAxisConfig,
       {
-        stroke: "#6B7280",
+        stroke: ct.axis,
         font: '11px "Noto Sans SC", sans-serif',
         size: 56,
         gap: 6,
-        grid: { show: true, stroke: "#F3F4F6", width: 1 },
+        grid: { show: true, stroke: ct.grid, width: 1 },
         ticks: { show: false },
         values: (u, splits) => splits.map(v => {
           if (!v) return "0";
@@ -748,6 +766,7 @@ export function renderStockFinCharts() {
     ]
   }));
 
+  const pCt = getChartTheme();
   const profitPlot = new uPlot({
     width: pShell.width,
     height: pShell.height,
@@ -776,10 +795,10 @@ export function renderStockFinCharts() {
     },
     axes: [
       {
-        stroke: "#6B7280",
+        stroke: pCt.axis,
         font: '11px "Noto Sans SC", sans-serif',
-        grid: { show: true, stroke: "#F3F4F6", width: 1 },
-        ticks: { show: true, stroke: "#E5E7EB", width: 1, size: 4 },
+        grid: { show: true, stroke: pCt.grid, width: 1 },
+        ticks: { show: true, stroke: pCt.tick, width: 1, size: 4 },
         space: 56,
         incrs: [1, 2, 4, 8, 12],
         values: (u, splits) => splits.map(v => {
@@ -789,11 +808,11 @@ export function renderStockFinCharts() {
         })
       },
       {
-        stroke: "#6B7280",
+        stroke: pCt.axis,
         font: '11px "Noto Sans SC", sans-serif',
         size: 54,
         gap: 6,
-        grid: { show: true, stroke: "#F3F4F6", width: 1 },
+        grid: { show: true, stroke: pCt.grid, width: 1 },
         ticks: { show: false },
         values: (u, splits) => splits.map(v => v == null ? "" : `${v.toFixed(Math.abs(v) >= 100 ? 0 : 1)}亿`)
       }
@@ -876,6 +895,7 @@ export function renderStockFinCharts() {
     ]
   }));
 
+  const cCt = getChartTheme();
   const cashPlot = new uPlot({
     width: cShell.width,
     height: cShell.height,
@@ -908,10 +928,10 @@ export function renderStockFinCharts() {
     },
     axes: [
       {
-        stroke: "#6B7280",
+        stroke: cCt.axis,
         font: '11px "Noto Sans SC", sans-serif',
-        grid: { show: true, stroke: "#F3F4F6", width: 1 },
-        ticks: { show: true, stroke: "#E5E7EB", width: 1, size: 4 },
+        grid: { show: true, stroke: cCt.grid, width: 1 },
+        ticks: { show: true, stroke: cCt.tick, width: 1, size: 4 },
         space: 56,
         incrs: [1, 2, 4, 8, 12],
         values: (u, splits) => splits.map(v => {
@@ -922,18 +942,18 @@ export function renderStockFinCharts() {
       },
       {
         scale: "y",
-        stroke: "#6B7280",
+        stroke: cCt.axis,
         font: '11px "Noto Sans SC", sans-serif',
         size: 54,
         gap: 6,
-        grid: { show: true, stroke: "#F3F4F6", width: 1 },
+        grid: { show: true, stroke: cCt.grid, width: 1 },
         ticks: { show: false },
         values: (u, splits) => splits.map(v => v == null ? "" : `${v.toFixed(Math.abs(v) >= 100 ? 0 : 1)}亿`)
       },
       {
         scale: "y2",
         side: 1,
-        stroke: "#B45309",
+        stroke: cCt.ma5,
         font: '11px "Noto Sans SC", sans-serif',
         size: 42,
         gap: 5,
@@ -1047,6 +1067,7 @@ export function renderValuationBandChart(snap) {
     };
   });
 
+  const bCt = getChartTheme();
   const plot = new uPlot({
     width: shell.width,
     height: shell.height,
@@ -1085,10 +1106,10 @@ export function renderValuationBandChart(snap) {
     },
     axes: [
       {
-        stroke: "#6B7280",
+        stroke: bCt.axis,
         font: '11px "Noto Sans SC", sans-serif',
-        grid: { show: true, stroke: "#F3F4F6", width: 1 },
-        ticks: { show: true, stroke: "#E5E7EB", width: 1, size: 4 },
+        grid: { show: true, stroke: bCt.grid, width: 1 },
+        ticks: { show: true, stroke: bCt.tick, width: 1, size: 4 },
         space: 75,
         incrs: [1, 2, 5, 10, 20, 30, 60, 120, 250, 500, 1000],
         values: (u, splits) => splits.map(v => {
@@ -1098,18 +1119,18 @@ export function renderValuationBandChart(snap) {
         })
       },
       {
-        stroke: "#6B7280",
+        stroke: bCt.axis,
         font: '11px "Noto Sans SC", sans-serif',
         size: 54,
         gap: 6,
-        grid: { show: true, stroke: "#F3F4F6", width: 1 },
+        grid: { show: true, stroke: bCt.grid, width: 1 },
         ticks: { show: false },
         values: (u, splits) => splits.map(v => v == null ? "" : `${Number(v).toFixed(1)}${cfg.suffix}`)
       }
     ],
     series: [
       {},
-      { label: cfg.name, stroke: "#111827", width: 1.8, points: { show: false } }
+      { label: cfg.name, stroke: bCt.line, width: 1.8, points: { show: false } }
     ],
     hooks: {
       setCursor: [onCursor],
@@ -1156,9 +1177,9 @@ export function renderValuationBandChart(snap) {
           ctx.lineTo(u.bbox.left + u.bbox.width, py);
           ctx.stroke();
         };
-        drawBandLine(band.p20, cfg.lowerIsCheap ? "#0F766E" : "#B91C1C", [5, 4]);
-        drawBandLine(band.p50, "#6B7280", [3, 3]);
-        drawBandLine(band.p80, cfg.lowerIsCheap ? "#B91C1C" : "#0F766E", [5, 4]);
+        drawBandLine(band.p20, cfg.lowerIsCheap ? bCt.bandLo : bCt.bandHi, [5, 4]);
+        drawBandLine(band.p50, bCt.bandMid, [3, 3]);
+        drawBandLine(band.p80, cfg.lowerIsCheap ? bCt.bandHi : bCt.bandLo, [5, 4]);
 
         ctx.restore();
       }]

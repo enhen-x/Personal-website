@@ -250,6 +250,31 @@ const Content = rendered?.Content;
           const frame = document.getElementById('economics-embed-frame');
           if (!(frame instanceof HTMLIFrameElement)) return;
 
+          const applyParentTheme = (theme) => {
+            if (!frame.src.includes('quant-workbench')) return;
+            const isDark = theme === 'dark';
+            const bg = isDark ? '#0B1120' : '#F5F6F8';
+            document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+            document.documentElement.style.background = bg;
+            document.body.style.background = bg;
+            const wrap = frame.parentElement;
+            if (wrap) wrap.style.background = bg;
+            frame.style.background = bg;
+          };
+
+          try {
+            const pref = localStorage.getItem('quant-wb-theme') || 'system';
+            const sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            applyParentTheme(pref === 'system' ? (sysDark ? 'dark' : 'light') : pref);
+          } catch {}
+
+          window.addEventListener('message', (e) => {
+            if (e.origin !== window.location.origin) return;
+            if (e.data && e.data.type === 'wb-theme') {
+              applyParentTheme(e.data.theme);
+            }
+          });
+
           let resizeObserver = null;
 
           const updateHeight = () => {
@@ -261,8 +286,7 @@ const Content = rendered?.Content;
               const topbar = doc.querySelector('.wb-topbar');
               const topbarH = topbar ? topbar.getBoundingClientRect().height : 0;
               const rectHeight = root.getBoundingClientRect().height + topbarH;
-              const scrollHeight = doc.body.scrollHeight || root.scrollHeight || 0;
-              const targetHeight = Math.ceil(Math.max(rectHeight, scrollHeight)) + 16;
+              const targetHeight = Math.ceil(rectHeight) + 16;
               if (targetHeight > 200) {
                 frame.style.height = `${targetHeight}px`;
               }

@@ -287,15 +287,23 @@ function _relLum(r, g, b) {
 }
 
 function corrCellColors(r, isDiag) {
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
   if (isDiag) {
-    return { bg: "#f8fafc", fg: "#64748b" };
+    return isDark ? { bg: "#172033", fg: "#64748b" } : { bg: "#f8fafc", fg: "#64748b" };
   }
   if (r === null || !Number.isFinite(r)) {
-    return { bg: "#fafaf9", fg: "#64748b" };
+    return isDark ? { bg: "#131c2e", fg: "#64748b" } : { bg: "#fafaf9", fg: "#64748b" };
   }
   if (r < 0) {
     // Negative correlation -> Teal / Emerald-Blue (strong diversification)
     const t = clamp(-r / 0.72, 0, 1);
+    if (isDark) {
+      const rr = Math.round(23 + t * (13 - 23));
+      const gg = Math.round(32 + t * (148 - 32));
+      const bb = Math.round(51 + t * (136 - 51));
+      const fg = _relLum(rr, gg, bb) < 0.30 ? "#f1f5f9" : "#0f172a";
+      return { bg: `rgb(${rr},${gg},${bb})`, fg };
+    }
     const rr = Math.round(248 - t * (248 - 15));
     const gg = Math.round(252 - t * (252 - 118));
     const bb = Math.round(251 - t * (251 - 110));
@@ -305,6 +313,21 @@ function corrCellColors(r, isDiag) {
   // Positive correlation -> Warm Paper -> Amber -> Terracotta/Crimson
   const t = clamp(r / 0.95, 0, 1);
   let rr, gg, bb;
+  if (isDark) {
+    if (t < 0.45) {
+      const u = t / 0.45;
+      rr = Math.round(23 + u * (120 - 23));
+      gg = Math.round(32 + u * (68 - 32));
+      bb = Math.round(51 + u * (38 - 51));
+    } else {
+      const u = (t - 0.45) / 0.55;
+      rr = Math.round(120 + u * (185 - 120));
+      gg = Math.round(68 - u * (68 - 52));
+      bb = Math.round(38 + u * (52 - 38));
+    }
+    const fg = _relLum(rr, gg, bb) < 0.34 ? "#f8fafc" : "#0f172a";
+    return { bg: `rgb(${rr},${gg},${bb})`, fg };
+  }
   if (t < 0.45) {
     const u = t / 0.45;
     rr = Math.round(252 + u * (254 - 252));

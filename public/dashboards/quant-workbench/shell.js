@@ -53,6 +53,8 @@ export function initShell({ onSwitchTab, onOpenStock } = {}) {
     el.textContent = kbdText;
   });
 
+  initThemeToggle();
+
   // Sticky topbar subtle elevation on scroll
   const topbar = document.getElementById("wb-topbar");
   if (topbar) {
@@ -1231,4 +1233,68 @@ function initScreenerDetailsToggle() {
     sync();
   });
   sync();
+}
+
+const THEME_STORAGE_KEY = "quant-wb-theme";
+
+function resolveTheme(pref) {
+  if (pref === "light" || pref === "dark") return pref;
+  const sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  return sysDark ? "dark" : "light";
+}
+
+function initThemeToggle() {
+  const wrap = document.getElementById("wb-theme-toggle");
+  const media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+
+  const getPref = () => {
+    try {
+      const v = localStorage.getItem(THEME_STORAGE_KEY);
+      return (v === "light" || v === "dark" || v === "system") ? v : "system";
+    } catch {
+      return "system";
+    }
+  };
+
+  const applyTheme = (pref, emit = false) => {
+    const prevResolved = document.documentElement.getAttribute("data-theme") || "light";
+    const resolved = resolveTheme(pref);
+    document.documentElement.setAttribute("data-theme-pref", pref);
+    document.documentElement.setAttribute("data-theme", resolved);
+    document.documentElement.style.colorScheme = resolved;
+    if (window.self !== window.top) {
+      try { window.parent.postMessage({ type: "wb-theme", theme: resolved, pref }, window.location.origin); } catch {}
+    }
+    if (wrap) {
+      wrap.querySelectorAll("button[data-theme-val]").forEach(btn => {
+        const active = btn.dataset.themeVal === pref;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    }
+    if (emit && prevResolved !== resolved) {
+      window.dispatchEvent(new CustomEvent("wb-theme-change", { detail: { pref, theme: resolved } }));
+    }
+  };
+
+  if (wrap) {
+    wrap.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-theme-val]");
+      if (!btn) return;
+      const pref = btn.dataset.themeVal;
+      if (pref !== "system" && pref !== "light" && pref !== "dark") return;
+      try { localStorage.setItem(THEME_STORAGE_KEY, pref); } catch {}
+      applyTheme(pref, true);
+    });
+  }
+
+  if (media) {
+    const onSysChange = () => {
+      if (getPref() === "system") applyTheme("system", true);
+    };
+    if (typeof media.addEventListener === "function") media.addEventListener("change", onSysChange);
+    else if (typeof media.addListener === "function") media.addListener(onSysChange);
+  }
+
+  applyTheme(getPref(), false);
 }

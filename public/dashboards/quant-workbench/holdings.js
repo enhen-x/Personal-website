@@ -333,6 +333,13 @@ function renderHoldingsPnlChart(data) {
     { label: `${benchLabel}累计收益(%)`, color: "#94a3b8", thick: false }
   ]);
 
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  const axisCol = isDark ? "#94a3b8" : "#64748b";
+  const gridCol = isDark ? "#1e293b" : "#f1f5f9";
+  const portCol = isDark ? "#818cf8" : "#3730a3";
+  const portFill = isDark ? "rgba(129, 140, 248, 0.14)" : "rgba(55, 48, 163, 0.08)";
+  const benchCol = isDark ? "#64748b" : "#94a3b8";
+
   const u = new window.uPlot(
     {
       width: shell.width,
@@ -342,9 +349,9 @@ function renderHoldingsPnlChart(data) {
       scales: { x: { time: false } },
       axes: [
         {
-          stroke: "#64748b",
+          stroke: axisCol,
           space: 96,
-          grid: { stroke: "#f1f5f9", width: 1 },
+          grid: { stroke: gridCol, width: 1 },
           font: "11px 'JetBrains Mono', monospace",
           values: (_u, vals) => {
             let prev = "";
@@ -360,8 +367,8 @@ function renderHoldingsPnlChart(data) {
           }
         },
         {
-          stroke: "#64748b",
-          grid: { stroke: "#f1f5f9", width: 1 },
+          stroke: axisCol,
+          grid: { stroke: gridCol, width: 1 },
           size: 56,
           font: "11px 'JetBrains Mono', monospace",
           values: (_u, vals) => vals.map(v => (v == null ? "" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`))
@@ -371,14 +378,14 @@ function renderHoldingsPnlChart(data) {
         {},
         {
           label: "组合",
-          stroke: "#3730a3",
+          stroke: portCol,
           width: 2.2,
-          fill: "rgba(55, 48, 163, 0.08)",
+          fill: portFill,
           points: { show: false }
         },
         {
           label: benchLabel,
-          stroke: "#94a3b8",
+          stroke: benchCol,
           width: 1.5,
           dash: [4, 4],
           points: { show: false }
@@ -391,8 +398,8 @@ function renderHoldingsPnlChart(data) {
             const nr = navRet[idx];
             const br = benchRet[idx];
             const rows = [
-              { name: "组合收益", color: "#3730a3", val: nr != null ? fmtPct(nr, 2, true) : "--", valStyle: nr > 0 ? "color:#dc2626;" : (nr < 0 ? "color:#059669;" : "") },
-              { name: benchLabel, color: "#94a3b8", val: br != null ? fmtPct(br, 2, true) : "--" }
+              { name: "组合收益", color: portCol, val: nr != null ? fmtPct(nr, 2, true) : "--", valStyle: nr > 0 ? `color:${isDark ? "#f87171" : "#dc2626"};` : (nr < 0 ? `color:${isDark ? "#34d399" : "#059669"};` : "") },
+              { name: benchLabel, color: benchCol, val: br != null ? fmtPct(br, 2, true) : "--" }
             ];
             if (pt?.daily_ret_pct != null) {
               rows.push({

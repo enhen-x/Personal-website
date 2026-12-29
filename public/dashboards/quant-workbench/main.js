@@ -1766,6 +1766,27 @@ function initApp() {
     onSwitchTab: (tab) => setTab(tab),
     onOpenStock: (code) => openStockTab(code, false)
   });
+
+  window.addEventListener("wb-theme-change", () => {
+    try {
+      const tab = STATE.activeTab;
+      if (tab === "stock" && STATE.stock.code) {
+        if (STATE.stock.klineData) renderStockKlineCharts();
+        if (STATE.stock.finData) renderStockFinCharts();
+        renderValuationBandChart();
+      } else if (tab === "holdings" && STATE.holdings.data) {
+        renderHoldingsAll();
+      } else if (tab === "industry" && STATE.industry.data) {
+        renderIndustryCorrelation();
+      } else if (tab === "compare" && getCompareRows().length) {
+        renderCompareScatter();
+      } else if (tab === "macro" && STATE.macro.overview) {
+        renderMacroValuationOverview();
+      }
+    } catch {
+      // Ignore transient theme re-render errors if chart data isn't ready yet
+    }
+  });
   syncStockWatchButton();
   renderWatchlistBar();
 

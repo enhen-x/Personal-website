@@ -6,6 +6,19 @@
 <title>A股投研与组合工作台</title>
 <script>
 (function () {
+  try {
+    var pref = localStorage.getItem('quant-wb-theme') || 'system';
+    if (pref !== 'light' && pref !== 'dark' && pref !== 'system') pref = 'system';
+    var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    var resolved = pref === 'system' ? (sysDark ? 'dark' : 'light') : pref;
+    document.documentElement.setAttribute('data-theme-pref', pref);
+    document.documentElement.setAttribute('data-theme', resolved);
+    document.documentElement.style.colorScheme = resolved;
+  } catch (e) {}
+})();
+</script>
+<script>
+(function () {
   var map = (window.__QUANT_PRELOAD__ = Object.create(null));
   function kick(ep, params) {
     var u = new URL('/api/quant', window.location.origin);
@@ -84,7 +97,6 @@
         <button type="button" data-tab="stock">个股看板</button>
         <button type="button" data-tab="screener">多维筛选</button>
         <span class="wb-tab-sep" aria-hidden="true"></span>
-        <button type="button" data-tab="inspect" class="wb-tab-ops" title="数据质检与同步监控">数据质检</button>
         <button type="button" data-tab="holdings" class="wb-tab-ops" title="持仓明细与交易记录">持仓明细</button>
       </nav>
     </div>
@@ -97,6 +109,24 @@
         <span class="wb-cmd-label">搜索股票 / 功能</span>
         <kbd class="wb-kbd" id="wb-cmd-kbd">Ctrl K</kbd>
       </button>
+
+      <div class="wb-theme-toggle" id="wb-theme-toggle" role="group" aria-label="配色主题">
+        <button type="button" data-theme-val="system" title="跟随系统" aria-label="跟随系统配色" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="14" rx="2"></rect><path d="M8 21h8M12 17v4"></path>
+          </svg>
+        </button>
+        <button type="button" data-theme-val="light" title="白天模式" aria-label="白天配色" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+        </button>
+        <button type="button" data-theme-val="dark" title="夜晚模式" aria-label="夜晚配色" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
 
       <div class="wb-status-wrap">
         <button type="button" id="btn-status-pop" class="wb-status-trigger" aria-expanded="false" aria-controls="wb-status-popover" title="查看四库就绪状态与延迟">
