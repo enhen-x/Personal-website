@@ -278,12 +278,20 @@ function clusterSortIndices(corrMat, avgCorrs) {
 
 // ==================== Color & Formatting ====================
 
+function _relLum(r, g, b) {
+  const ch = (v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
+}
+
 function corrCellColors(r, isDiag) {
   if (isDiag) {
-    return { bg: "#f8fafc", fg: "#94a3b8" };
+    return { bg: "#f8fafc", fg: "#64748b" };
   }
   if (r === null || !Number.isFinite(r)) {
-    return { bg: "#fafaf9", fg: "#9ca3af" };
+    return { bg: "#fafaf9", fg: "#64748b" };
   }
   if (r < 0) {
     // Negative correlation -> Teal / Emerald-Blue (strong diversification)
@@ -291,7 +299,7 @@ function corrCellColors(r, isDiag) {
     const rr = Math.round(248 - t * (248 - 15));
     const gg = Math.round(252 - t * (252 - 118));
     const bb = Math.round(251 - t * (251 - 110));
-    const fg = t >= 0.56 ? "#ffffff" : "#0f4c45";
+    const fg = _relLum(rr, gg, bb) < 0.30 ? "#ffffff" : "#0f172a";
     return { bg: `rgb(${rr},${gg},${bb})`, fg };
   }
   // Positive correlation -> Warm Paper -> Amber -> Terracotta/Crimson
@@ -308,7 +316,7 @@ function corrCellColors(r, isDiag) {
     gg = Math.round(235 - u * (235 - 36));
     bb = Math.round(195 - u * (195 - 36));
   }
-  const fg = t >= 0.68 ? "#ffffff" : "#3f1d14";
+  const fg = _relLum(rr, gg, bb) < 0.30 ? "#ffffff" : "#0f172a";
   return { bg: `rgb(${rr},${gg},${bb})`, fg };
 }
 
@@ -677,7 +685,7 @@ function renderSummaryKpis(ctx) {
   const subtitle = document.getElementById("ind-matrix-desc");
   if (subtitle && ctx.meta) {
     const m = ctx.meta;
-    subtitle.textContent = `${m.start_date} ~ ${m.end_date}（共 ${m.return_obs} 个${freqLbl}收益样本 · ${wtLbl} · 剔除次新<1年 · ${modeLbl}）· 点击任意单元格下钻双行业走势与滚动相关性`;
+    subtitle.textContent = `${m.start_date} ~ ${m.end_date} · ${m.return_obs}期${freqLbl} · ${wtLbl} · ${modeLbl}`;
   }
 }
 

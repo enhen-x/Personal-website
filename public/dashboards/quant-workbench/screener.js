@@ -720,11 +720,11 @@ function recomputeUniverseScores(allRows) {
   if (backendReady) {
     const slowSt = document.getElementById("scr-enrich-status");
     if (slowSt && !STATE.screener.enriching) {
-      slowSt.textContent = "已启用后端每日快照预计算：全市场 5,000+ 只标的 AG / 平均资产 OCFA·ACC / ΔROE 与 6 因子满血综合分已即时就绪（仍可点击手动复核）";
+      slowSt.textContent = "预计算已就绪（可复核）";
     }
     const prSt = document.getElementById("scr-pr-enrich-status");
     if (prSt && !STATE.screener.prEnriching) {
-      prSt.textContent = "已启用后端每日快照预计算：全市场 5Y均ROE / σ / 3Y收现比 / 3Y分红+净注销回购 / 5年亏损排雷已即时就绪（无需受前60只上限限制）";
+      prSt.textContent = "预计算已就绪（全市场）";
     }
   }
 
@@ -1374,8 +1374,8 @@ export function formatScreenerCell(row, col) {
     const v = row.net_sh_yield_5y_pct;
     if (!isFiniteNum(v)) return `<span class="flat">--</span>`;
     const num = Number(v);
-    const color = num >= 3.0 ? "var(--emerald)" : (num >= 1.0 ? "var(--ochre)" : (num >= 0 ? "var(--ink)" : "var(--crimson)"));
-    const fw = num >= 3.0 || num < 0 ? "700" : "500";
+    const color = num > 0 ? "var(--mkt-up)" : (num < 0 ? "var(--mkt-down)" : "var(--ink-muted)");
+    const fw = Math.abs(num) >= 3.0 ? "700" : "500";
     const tip = "近5年年均净股东回报率 = (5Y分红+回购 − 5Y股权再融资) / 统计年数 / 当前总市值（以当前市值为分母，消除低发行价与上市年限失真）";
     return `<span class="mono" style="color:${color};font-weight:${fw};" title="${esc(tip)}">${num > 0 ? "+" : ""}${num.toFixed(2)}%</span>`;
   }
@@ -1613,8 +1613,8 @@ export function renderScreenerTable() {
   const sortHintEl = document.getElementById("scr-sort-hint");
   if (sortHintEl) {
     sortHintEl.textContent = (!STATE.screener.clientMode && items.length > 0 && total > items.length)
-      ? `点击表头对当前 ${fmtInt(items.length)} 条本地排序（点「执行筛选」可全库重排）· 点击任意行进入个股看板`
-      : "点击表头瞬时本地排序 · 点击任意行进入个股看板";
+      ? `表头排序当前 ${fmtInt(items.length)} 条 · 点行看看板`
+      : "点击表头排序 · 点击行看看板";
   }
 }
 
@@ -2223,11 +2223,11 @@ export async function runScreener(resetOffset = true) {
         if (hasV2) {
           const slowSt = document.getElementById("scr-enrich-status");
           if (slowSt && !STATE.screener.enriching) {
-            slowSt.textContent = `后端全市场预计算直出（${fmtInt(data.meta.universe_count)} 只 · ${data.meta.col_count || 100} 列），筛选/排序毫秒级响应`;
+            slowSt.textContent = `预计算已就绪（${fmtInt(data.meta.universe_count)} 只）`;
           }
           const prSt = document.getElementById("scr-pr-enrich-status");
           if (prSt && !STATE.screener.prEnriching) {
-            prSt.textContent = `后端全市场预计算直出（${fmtInt(data.meta.universe_count)} 只 · ${data.meta.col_count || 100} 列），5Y均ROE / σ / 3Y收现比 / 净注销回购已全量就绪`;
+            prSt.textContent = `预计算已就绪（${fmtInt(data.meta.universe_count)} 只）`;
           }
         }
       }

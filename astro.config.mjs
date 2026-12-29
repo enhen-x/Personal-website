@@ -76,12 +76,21 @@ function quantApiDevProxy() {
             res.end(bodyBuffer);
             return;
           }
-          process.env.QUANT_API_BASE = resolvedBase;
-          process.env.QUANT_API_TOKEN = (fileEnv.QUANT_API_TOKEN || initialShellToken || '').trim();
-
-          const webRequest = new Request(reqUrl.toString(), { method: 'GET' });
-          const quantProxyGet = await getQuantProxyGet();
-          const webResponse = await quantProxyGet(webRequest);
+          const prevBase = process.env.QUANT_API_BASE;
+          const prevToken = process.env.QUANT_API_TOKEN;
+          let webResponse;
+          try {
+            process.env.QUANT_API_BASE = resolvedBase;
+            process.env.QUANT_API_TOKEN = (fileEnv.QUANT_API_TOKEN || initialShellToken || '').trim();
+            const webRequest = new Request(reqUrl.toString(), { method: 'GET' });
+            const quantProxyGet = await getQuantProxyGet();
+            webResponse = await quantProxyGet(webRequest);
+          } finally {
+            if (prevBase === undefined) delete process.env.QUANT_API_BASE;
+            else process.env.QUANT_API_BASE = prevBase;
+            if (prevToken === undefined) delete process.env.QUANT_API_TOKEN;
+            else process.env.QUANT_API_TOKEN = prevToken;
+          }
 
           res.statusCode = webResponse.status;
           webResponse.headers.forEach((value, key) => {

@@ -15,7 +15,7 @@ const rendered = !isEmbed ? await post.render() : null;
 const Content = rendered?.Content;
 ---
 
-<BaseLayout title={post.data.title} description={post.data.description}>
+<BaseLayout title={post.data.title} description={post.data.description} hideHeader={isWorkbench} hideFooter={isWorkbench}>
   <style is:global>
     .entry-content {
       color: #374151;
@@ -220,25 +220,24 @@ const Content = rendered?.Content;
 
   {isEmbed ? (
     <div class={isWorkbench ? 'bg-[#F5F6F8]' : 'bg-white'}>
-      <div class={isWorkbench
-        ? 'max-w-[1600px] mx-auto px-4 sm:px-6 pt-3 pb-2 flex flex-wrap items-center justify-between gap-2'
-        : 'max-w-6xl mx-auto px-8 pt-10 pb-2 flex flex-wrap items-center justify-between gap-3'}
-      >
-        <div class="flex items-center gap-4 text-xs">
-          <a href="/economics" class="tracking-[0.18em] text-gray-400 transition-colors hover:text-gray-700">
-            ← 经济探索
+      {!isWorkbench && (
+        <div class="max-w-6xl mx-auto px-8 pt-10 pb-2 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-4 text-xs">
+            <a href="/economics" class="tracking-[0.18em] text-gray-400 transition-colors hover:text-gray-700">
+              ← 经济探索
+            </a>
+            <span class="text-[11px] uppercase tracking-[0.32em] text-gray-300">Economics · No.{no}</span>
+          </div>
+          <a
+            href={post.data.embedUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-3 py-1 text-xs text-gray-500 transition-colors hover:border-gray-400 hover:text-gray-900"
+          >
+            新窗口全屏打开 ↗
           </a>
-          <span class="text-[11px] uppercase tracking-[0.32em] text-gray-300">Economics · No.{no}</span>
         </div>
-        <a
-          href={post.data.embedUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-3 py-1 text-xs text-gray-500 transition-colors hover:border-gray-400 hover:text-gray-900"
-        >
-          新窗口全屏打开 ↗
-        </a>
-      </div>
+      )}
       <iframe
         id="economics-embed-frame"
         src={post.data.embedUrl}

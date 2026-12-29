@@ -149,6 +149,7 @@
 </div>
 
 <div class="wrap">
+  <h1 class="sr-only">A股投研与组合工作台</h1>
   <!-- Global Error / Status Banner -->
   <div id="global-alert" class="alert-banner hidden">
     <div>
@@ -164,8 +165,7 @@
     <div class="module-card" id="macro-overview-card">
       <div class="mod-header">
         <div>
-          <h2 class="mod-title">一、全市场大盘多维历史分位、市场宽度与沪深300核心观测</h2>
-          <span class="mod-desc">整合全A等权中位、全A整体法、沪深300（全收益走势 / 相对分位 / 股债 ERP）与高息核心池</span>
+          <h2 class="mod-title">一、全市场大盘估值总览</h2>
         </div>
         <div class="inline-group">
           <span id="macro-source-pill" class="status-pill pill-mid">等待加载</span>
@@ -208,7 +208,7 @@
 
         <div id="macro-hist-box" class="macro-hist-box hidden">
           <div class="macro-hist-head">
-            <span class="macro-hist-title">全A中位 PE_TTM（左轴 · 紫实线）与 破净率%（右轴 · 绿虚线）周频历史走势</span>
+            <span class="macro-hist-title">全A中位 PE_TTM（左）与 破净率%（右）</span>
           </div>
           <svg id="macro-hist-svg" class="macro-hist-svg"></svg>
         </div>
@@ -218,7 +218,7 @@
       <div id="macro-csi300-submod" class="macro-csi300-submod">
         <div class="macro-csi300-head">
           <div>
-            <h3 class="macro-csi300-title">大盘核心 · 沪深300 全收益走势、动态相对分位与股债 ERP</h3>
+            <h3 class="macro-csi300-title">沪深300 核心与股债 ERP</h3>
             <span id="macro-csi300-ribbon" class="macro-csi300-ribbon">正在载入沪深300周更序列…</span>
           </div>
           <div class="inline-group">
@@ -233,14 +233,14 @@
           <div class="macro-csi300-grid">
             <div class="macro-csi300-chart-box">
               <div class="macro-hist-head">
-                <span class="macro-hist-title">沪深300 全收益走势（含分红再投资）</span>
+                <span class="macro-hist-title">沪深300 全收益走势</span>
                 <span id="macro-csi300-tr-stat" class="mono macro-chart-stat">--</span>
               </div>
               <svg id="macro-csi300-tr-svg" class="macro-csi300-svg"></svg>
             </div>
             <div class="macro-csi300-chart-box">
               <div class="macro-hist-head">
-                <span class="macro-hist-title">动态相对估值分位（&lt;20% 低估绿区 · &gt;80% 高估红区）</span>
+                <span class="macro-hist-title">动态相对估值分位</span>
                 <span id="macro-csi300-pct-stat" class="mono macro-chart-stat">--</span>
               </div>
               <svg id="macro-csi300-pct-svg" class="macro-csi300-svg"></svg>
@@ -258,14 +258,24 @@
           ></iframe>
         </div>
       </div>
+
+      <details class="wb-note-fold">
+        <summary>口径说明</summary>
+        <div class="wb-note-fold-body">
+          <ul>
+            <li><strong>宽基维度</strong>：整合全A等权中位、全A整体法、沪深300（含分红再投资全收益走势、动态相对分位与股债 ERP）与高息核心池。</li>
+            <li><strong>时间窗口与加权</strong>：<code>2016起</code> 剥离 07-08 与 15 超级牛市；<code>抗泡沫加权</code> 采用 5 年半衰期、07-08/15 泡沫期降权 90%、上尾极端周（&gt;2.5σ）降权 80%。</li>
+            <li><strong>图例参考</strong>：全A中位 PE_TTM 为紫实线（左轴），破净率% 为绿虚线（右轴）；动态相对估值分位中 <code>&lt;20%</code> 为低估绿区，<code>&gt;80%</code> 为高估红区。</li>
+          </ul>
+        </div>
+      </details>
     </div>
 
     <!-- Section 2: 31 SW-L1 Industry Valuation Temperature Map -->
     <div class="module-card" id="macro-ind-card">
       <div class="mod-header">
         <div>
-          <h2 class="mod-title">二、31 个申万一级行业估值分位与温度地图</h2>
-          <span class="mod-desc">默认采用「全史 · 抗泡沫加权」淡化08/15超级泡沫与局部尖峰；金融/周期/地产采用 75% PB分位 + 25% PE分位加权；点击「同业」或「筛选」一键联动跳转</span>
+          <h2 class="mod-title">二、申万一级行业估值温度</h2>
         </div>
         <div class="inline-group">
           <select id="seg-macro-sector" class="select" style="width:118px;height:28px;font-size:12px;">
@@ -302,9 +312,7 @@
         <span><i style="background:#EF4444"></i>偏高 60–80°</span>
         <span><i style="background:#B91C1C"></i>过热 ≥80°</span>
         <span class="macro-leg-sep">|</span>
-        <span><span class="macro-guard-badge guard-rich">偏贵</span>/<span class="macro-guard-badge guard-cheap">低估</span> 绝对估值护栏</span>
-        <span class="macro-leg-sep">|</span>
-        <span>点击色块直达同业对比</span>
+        <span><span class="macro-guard-badge guard-rich">偏贵</span>/<span class="macro-guard-badge guard-cheap">低估</span> 护栏</span>
       </div>
 
       <div id="macro-ind-heatmap" class="macro-heatmap-grid">
@@ -332,6 +340,16 @@
           <tbody id="macro-ind-tbody"></tbody>
         </table>
       </div>
+
+      <details class="wb-note-fold">
+        <summary>口径说明</summary>
+        <div class="wb-note-fold-body">
+          <ul>
+            <li>默认采用「全史 · 抗泡沫加权」淡化 08/15 超级泡沫与局部尖峰；金融/周期/地产采用 <code>75% PB分位 + 25% PE分位</code> 加权，其余行业 PE/PB 等权。</li>
+            <li><code>偏贵</code> / <code>低估</code> 为绝对估值护栏提示；点击色块或「同业」直达同业对比，点击「筛选」联动多维筛选。</li>
+          </ul>
+        </div>
+      </details>
     </div>
   </section>
 
@@ -436,8 +454,7 @@
     <div class="module-card">
       <div class="mod-header">
         <div>
-          <h2 class="mod-title">一、全库数据质量自动检验清单</h2>
-          <span class="mod-desc">实时核验存储、行情、复权、财报、股本、83列快照 Schema 与大盘估值总览（17 项）</span>
+          <h2 class="mod-title">一、全库数据质量检验</h2>
         </div>
         <div class="inline-group">
           <span id="audit-summary" class="audit-summary"></span>
@@ -460,14 +477,17 @@
           </tbody>
         </table>
       </div>
+      <details class="wb-note-fold">
+        <summary>口径说明</summary>
+        <div class="wb-note-fold-body">实时核验存储引擎、行情连续性、复权事件、三大报表、股本变动、快照 Schema 与大盘估值总览共 17 项自动判定。</div>
+      </details>
     </div>
 
     <!-- Screener Snapshot Full-Field Audit -->
     <div class="module-card">
       <div class="mod-header">
         <div>
-          <h2 class="mod-title">二、选股快照全字段完整性与异常扫描</h2>
-          <span class="mod-desc">全量扫描 83 列快照（含 3Y/5Y/10Y/全史分位、19 个 P6-2 多年因子与 4 个回报融资比列）缺失率与 15 项口径规则，点击样本直接抽检</span>
+          <h2 class="mod-title">二、选股快照完整性扫描</h2>
         </div>
         <div class="inline-group">
           <span id="snap-scan-status" class="mono" style="font-size:11.5px;color:var(--ink-muted);">等待扫描</span>
@@ -508,14 +528,17 @@
         </table>
       </div>
       <div id="snap-industry-box" class="snap-industry-box"></div>
+      <details class="wb-note-fold">
+        <summary>口径说明</summary>
+        <div class="wb-note-fold-body">全量扫描选股快照字段（含 3Y/5Y/10Y/全史分位、19 个 P6-2 多年因子与回报融资比列）缺失率与 15 项异常规则；点击样本代码可直接跳转下方深度抽检。</div>
+      </details>
     </div>
 
     <!-- Watermarks & Recent Runs -->
     <div class="inspect-stack">
       <div class="module-card">
         <div class="mod-header">
-          <h2 class="mod-title">三、各任务最新水位线 (Watermarks)</h2>
-          <span class="mod-desc">来自 meta.db 的增量同步游标</span>
+          <h2 class="mod-title">三、任务水位线</h2>
         </div>
         <div id="watermarks-box" class="wm-grid">
           <div class="wm-card"><div class="wm-val">载入中…</div></div>
@@ -524,8 +547,7 @@
 
       <div class="module-card">
         <div class="mod-header">
-          <h2 class="mod-title">四、最近 10 次定时同步任务 (sync_runs)</h2>
-          <span class="mod-desc">任务状态、写入行数与单次耗时</span>
+          <h2 class="mod-title">四、最近 10 次同步任务</h2>
         </div>
         <div class="table-wrap">
           <table>
@@ -552,8 +574,7 @@
     <div class="module-card" id="probe-card">
       <div class="mod-header">
         <div>
-          <h2 class="mod-title">五、个股样本深度交叉抽检</h2>
-          <span class="mod-desc">并发抽检 K 线、三表、复权、股本、同行与 P6-2 多年因子，30 项口径交叉核验</span>
+          <h2 class="mod-title">五、个股样本交叉抽检</h2>
         </div>
         <div class="inline-group">
           <span id="probe-summary" class="audit-summary"></span>
@@ -590,18 +611,24 @@
         <summary>查看抽检原始 JSON 片段 (前复权 K 线最新 2 根 & 最新 1 期三大报表)</summary>
         <pre id="probe-raw-json" class="json-pre">暂无数据</pre>
       </details>
+      <details class="wb-note-fold">
+        <summary>抽检口径说明</summary>
+        <div class="wb-note-fold-body">并发抽检 K 线、三大财报、复权因子、股本变动、同行数据与 P6-2 多年因子，执行 30 项口径交叉核验。</div>
+      </details>
     </div>
 
-    <!-- Methodology Notes (Tab 7 only) -->
-    <div class="notes-card">
-      <h3>接口口径与使用说明</h3>
-      <ul>
-        <li><strong>透明代理</strong>：前端请求经同源 <code>/api/quant</code> 转发至后端 FastAPI，不在浏览器暴露 <code>QUANT_API_TOKEN</code>。</li>
-        <li><strong>选股快照与行业指数</strong>：选股读取 103 字段预计算快照 <code>screener_latest_cn.parquet</code>（含 3Y/5Y/10Y/全史分位、19 个 P6-2 多年因子、7 个全史股东回报/融资比及5Y净回报率列与 17 个 PR-v2 / 慢变量派生评分列，TTM / YTD 口径）；行业与组合模块读取 2005 至今动态 PIT 流通市值加权、后复权全收益指数 <code>sw_l1_indices_daily.parquet</code>（配套 <code>sw_indices_precomputed/</code> 与大盘估值总览 <code>market_valuation_overview.json.gz</code>）。</li>
-        <li><strong>行情与复权</strong>：A 股红涨绿跌；K 线默认前复权（<code>forward</code>），可切换后复权（全收益）与不复权（核对除权除息）。</li>
-        <li><strong>估值与 PIT 口径</strong>：现价与倍数为不复权口径（<code>adjust=none</code>），采用权威总股本与 PIT 披露日对齐（结合送转配股还原历史股本）；绝对估值默认纯风险 CAPM，支持周期 FCF、常态均值回归及少数股东 FCF 折算。</li>
-      </ul>
-    </div>
+    <!-- Methodology Notes (Tab 7 only, collapsed by default) -->
+    <details class="wb-note-fold wb-note-fold-card">
+      <summary>接口口径与使用说明</summary>
+      <div class="wb-note-fold-body">
+        <ul>
+          <li><strong>透明代理</strong>：前端请求经同源 <code>/api/quant</code> 转发至后端 FastAPI，不在浏览器暴露 <code>QUANT_API_TOKEN</code>。</li>
+          <li><strong>选股快照与行业指数</strong>：选股读取 103 字段预计算快照 <code>screener_latest_cn.parquet</code>（含 3Y/5Y/10Y/全史分位、19 个 P6-2 多年因子、7 个全史股东回报/融资比及5Y净回报率列与 17 个 PR-v2 / 慢变量派生评分列，TTM / YTD 口径）；行业与组合模块读取 2005 至今动态 PIT 流通市值加权、后复权全收益指数 <code>sw_l1_indices_daily.parquet</code>（配套 <code>sw_indices_precomputed/</code> 与大盘估值总览 <code>market_valuation_overview.json.gz</code>）。</li>
+          <li><strong>行情与复权</strong>：A 股红涨绿跌；K 线默认前复权（<code>forward</code>），可切换后复权（全收益）与不复权（核对除权除息）。</li>
+          <li><strong>估值与 PIT 口径</strong>：现价与倍数为不复权口径（<code>adjust=none</code>），采用权威总股本与 PIT 披露日对齐（结合送转配股还原历史股本）；绝对估值默认纯风险 CAPM，支持周期 FCF、常态均值回归及少数股东 FCF 折算。</li>
+        </ul>
+      </div>
+    </details>
   </section>
 
   <!-- ==================== TAB 6: 多维筛选 ==================== -->
@@ -632,8 +659,8 @@
           </div>
         </div>
         <div class="inline-group scr-presets-actions">
-          <button type="button" id="btn-scr-toggle-form" class="btn btn-sm" aria-expanded="true" aria-controls="scr-form">
-            <span id="scr-toggle-lbl">收起条件</span>
+          <button type="button" id="btn-scr-toggle-form" class="btn btn-sm" aria-expanded="false" aria-controls="scr-form">
+            <span id="scr-toggle-lbl">展开条件</span>
             <span id="scr-active-count" class="scr-filter-count hidden">0</span>
           </button>
           <button type="button" id="btn-scr-reset" class="btn btn-sm">清空条件</button>
@@ -641,7 +668,7 @@
         </div>
       </div>
 
-      <div id="scr-form">
+      <div id="scr-form" class="is-collapsed">
         <!-- Unified Strategy Panel: Empirical Slow Variables / Enhanced PR-v2 -->
         <div class="scr-slow-panel" id="scr-slow-panel">
           <div class="scr-slow-head">
@@ -725,7 +752,7 @@
                   <option value="60" selected>前 60 只</option>
                   <option value="100">前 100 只</option>
                 </select>
-                <span id="scr-enrich-status">快照已即时计算 BM/EP/DY/OCFA/ACC 与行业内综合分；点击左侧按钮补全 AG（资产增速）与 1 阶 ΔROE</span>
+                <span id="scr-enrich-status">预计算已就绪</span>
               </div>
             </div>
           </div>
@@ -808,7 +835,7 @@
                   <option value="60" selected>前 60 只</option>
                   <option value="100">前 100 只</option>
                 </select>
-                <span id="scr-pr-enrich-status">快照已即时计算 F1/F2/ROA 基础PR、N、K_CF、K_Lev 与 PR*；点击左侧按钮升级为 5 年三表与净注销回购完整口径（同步缓存慢变量）</span>
+                <span id="scr-pr-enrich-status">预计算已就绪</span>
               </div>
             </div>
 
@@ -965,7 +992,7 @@
         </div>
       </div>
 
-      <div class="filter-actions">
+      <div class="filter-actions is-compact">
         <div class="inline-group">
           <span class="ctrl-label">排序:</span>
           <select id="f-sort-by" class="select" style="width:210px;"></select>
@@ -1010,7 +1037,7 @@
         <span>本页当日上涨占比: <strong id="scr-up-ratio">--</strong></span>
       </div>
       <div class="inline-group">
-        <span id="scr-sort-hint" style="font-size:11.5px;color:var(--ink-faint);">点击表头瞬时本地排序 · 点击任意行进入个股看板</span>
+        <span id="scr-sort-hint" style="font-size:11.5px;color:var(--ink-faint);">点击表头排序 · 点击行看看板</span>
         <button id="btn-scr-csv" class="btn btn-sm" type="button">导出筛选 CSV</button>
       </div>
     </div>
@@ -1033,6 +1060,16 @@
           <button id="btn-scr-next" class="btn btn-sm" type="button">下一页 →</button>
         </div>
       </div>
+      <details class="wb-note-fold">
+        <summary>筛选口径说明</summary>
+        <div class="wb-note-fold-body">
+          <ul>
+            <li><strong>去壳与排雷</strong>：勾选「剔除后30%壳股」按非北交所总市值 LSY 2019 标准过滤；「剔除ST与亏损」过滤退市警示与负净资产标的（周期C轨道允许单年负PE）。</li>
+            <li><strong>增强引擎</strong>：实证慢变量五件套基于 BM/EP/DY/OCFA/ACC/AG 行业内复合打分（点击核验按钮可复核最新三表）；增强型 PR-v2 按稳健A/金融B/周期C分轨评估。</li>
+            <li><strong>操作提示</strong>：点击表头可对当前结果本地排序，点「执行筛选」全库重排；点击任意行直达个股看板。</li>
+          </ul>
+        </div>
+      </details>
     </div>
   </section>
 
@@ -1130,8 +1167,8 @@
     <div class="module-card" id="stk-sec-kline">
       <div class="mod-header">
         <div>
-          <h2 class="mod-title">一、历史日 K 线与成交量走势</h2>
-          <span id="stk-kline-desc" class="mod-desc">连续交易日坐标 · 红涨绿跌 · 支持缩放与复权切换</span>
+          <h2 class="mod-title">一、日 K 线与成交量</h2>
+          <span id="stk-kline-desc" class="mod-desc"></span>
         </div>
         <div class="inline-group">
           <div class="seg" id="seg-k-adjust">
@@ -1175,14 +1212,17 @@
       <div id="chart-stk-vol" class="chart-box-vol">
         <div class="chart-empty">加载成交量中…</div>
       </div>
+      <details class="wb-note-fold">
+        <summary>口径说明</summary>
+        <div class="wb-note-fold-body">连续交易日坐标、A 股红涨绿跌，支持拖拽缩放与双击重置；默认前复权，可切后复权（全收益）或不复权（核对除权除息）；当前持仓标的可叠加 B/S 成交点与成本线。</div>
+      </details>
     </div>
 
     <!-- Valuation Observatory Module -->
     <div class="module-card" id="stk-valuation-module">
       <div class="mod-header">
         <div>
-          <h2 class="mod-title">二、多维估值观测台（相对估值 · 历史分位带 · 绝对估值）</h2>
-          <span class="mod-desc">基于不复权现价、权威总股本与 PIT 财报实时定价</span>
+          <h2 class="mod-title">二、多维估值观测台</h2>
         </div>
         <span id="val-overall-pill" class="status-pill pill-mid">计算中</span>
       </div>
@@ -1195,7 +1235,6 @@
           <span>总市值: <strong id="val-implied-mktcap">--</strong></span>
           <span id="val-shares-src" style="color:var(--ink-faint);">股本口径: --</span>
         </div>
-        <span style="font-size:11px;color:var(--ink-faint);">权威股本优先，缺失时按 basic_eps 反推兜底</span>
       </div>
 
       <!-- 6 Valuation Multiples KPIs -->
@@ -1265,8 +1304,8 @@
       <div class="val-subcard">
         <div class="val-subhead">
           <div>
-            <h3 class="val-subtitle">历史估值分位带（P20 / P50 / P80 均值回归通道）</h3>
-            <span id="val-band-stats" class="mod-desc">载入近 5 年历史估值样本中…</span>
+            <h3 class="val-subtitle">历史估值分位带</h3>
+            <span id="val-band-stats" class="mod-desc">载入中…</span>
           </div>
           <div class="inline-group">
             <div class="seg" id="seg-val-metric">
@@ -1418,7 +1457,7 @@
         <div class="two-col" style="margin-bottom:0;">
           <div class="val-subcard" style="margin-bottom:0;background:var(--surface-alt);">
             <div class="val-subhead">
-              <h3 class="val-subtitle">多模型公允价值区间对比（「足球场」图）</h3>
+              <h3 class="val-subtitle">公允价值区间对比</h3>
               <span id="val-dcf-summary" class="mono" style="font-size:11.5px;color:var(--ink-muted);">--</span>
             </div>
             <div id="val-football" class="football-wrap">
@@ -1428,8 +1467,8 @@
 
           <div class="val-subcard" style="margin-bottom:0;background:var(--surface-alt);">
             <div class="val-subhead">
-              <h3 class="val-subtitle">两阶段 DCF 敏感性热力矩阵 (r × g₁)</h3>
-              <span style="font-size:11px;color:var(--ink-faint);">绿=低于现价空间 · 红=高于公允价</span>
+              <h3 class="val-subtitle">DCF 敏感性矩阵 (r × g₁)</h3>
+              <span style="font-size:11px;color:var(--ink-faint);">绿低估 · 红高估</span>
             </div>
             <div id="val-sens-wrap" style="overflow-x:auto;">
               <div class="flat" style="text-align:center;padding:30px 0;">等待计算…</div>
@@ -1586,7 +1625,7 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">三、新财报透视与异常自查</h2>
-          <span id="ea-header-desc" class="mod-desc">拆解单季经营利润与非核心损益，自查压货、囤货、减值与利润调节</span>
+          <span id="ea-header-desc" class="mod-desc"></span>
         </div>
         <div class="inline-group">
           <span class="ctrl-label">统一窗口:</span>
@@ -1844,6 +1883,10 @@
           </tbody>
         </table>
       </div>
+      <details class="wb-note-fold">
+        <summary>口径说明</summary>
+        <div class="wb-note-fold-body">拆解单季经营利润与非核心损益（瀑布桥），跟踪资本开支/自由现金流、压货囤货、毛利费用、杜邦回报、现金债务与股东回报趋势；点击各图表标题旁的 <code>?</code> 可查看单项指标解释。</div>
+      </details>
     </div>
 
     <!-- Financial Trend Charts -->
@@ -1851,8 +1894,8 @@
       <div class="module-card" id="stk-sec-profit">
         <div class="mod-header">
           <div>
-            <h2 class="mod-title">四、营业收入与归母净利润趋势</h2>
-            <span class="mod-desc">单位：亿元（按报告期末升序排列）</span>
+            <h2 class="mod-title">四、营收与归母净利润</h2>
+            <span class="mod-desc">单位：亿元</span>
           </div>
           <div class="seg" id="seg-fin-mode">
             <button type="button" data-val="quarter" class="active">单季拆解</button>
@@ -1862,18 +1905,26 @@
         <div id="chart-stk-profit" class="chart-box">
           <div class="chart-empty">加载财报趋势中…</div>
         </div>
+        <details class="wb-note-fold">
+          <summary>口径说明</summary>
+          <div class="wb-note-fold-body">按报告期末升序排列，支持单季拆解与原始 YTD 累计切换。</div>
+        </details>
       </div>
 
       <div class="module-card" id="stk-sec-cash">
         <div class="mod-header">
           <div>
-            <h2 class="mod-title">五、现金流含金量与资产负债率</h2>
-            <span class="mod-desc">左轴：单季经营现金流 vs 单季归母净利（亿元） · 右轴：资产负债率（%）</span>
+            <h2 class="mod-title">五、现金流与资产负债率</h2>
+            <span class="mod-desc">亿元 · %</span>
           </div>
         </div>
         <div id="chart-stk-cash" class="chart-box">
           <div class="chart-empty">加载现金流与杠杆趋势中…</div>
         </div>
+        <details class="wb-note-fold">
+          <summary>口径说明</summary>
+          <div class="wb-note-fold-body">左轴为单季经营现金流与单季归母净利（亿元），右轴为资产负债率（%）。</div>
+        </details>
       </div>
     </div>
 
@@ -2019,10 +2070,10 @@
               <button type="button" data-val="roe_ttm_pct">高ROE</button>
             </div>
             <button id="btn-cmp-peers-fill" class="btn btn-sm" type="button">+ 补齐前5只</button>
-            <button id="btn-cmp-peers-toggle" class="btn btn-sm" type="button">收起</button>
+            <button id="btn-cmp-peers-toggle" class="btn btn-sm" type="button" aria-expanded="false">展开</button>
           </div>
         </div>
-        <div id="cmp-peers-list" class="cmp-peers-grid"></div>
+        <div id="cmp-peers-list" class="cmp-peers-grid hidden"></div>
       </div>
     </div>
 
@@ -2073,37 +2124,11 @@
             <button type="button" data-val="cycle">周期模式</button>
           </div>
         </div>
-        <span id="cmp-mode-brief" class="cmp-mode-brief">吃现金回报 + 防缩水断供 + 赚提息弹性（风控外环自动切换红利排雷口径）</span>
-      </div>
-      <div id="cmp-quality-glossary" class="cmp-glossary-bar hidden">
-        <div class="cmp-glossary-row">
-          <strong>核心回报口径：</strong>
-          <span><b>复利总回报(回报+g)</b>综合股东回报率(股息+净回购) + 3Y/5Y净利复合增速 g，衡量企业内生复利速度（不含估值贵贱，适合配 PB/PE 纵轴比性价比）</span>
-          <span><b>含成长 IRR</b>按当前不复权股价反推的两阶段 DCF 隐含年化回报（已计入买贵/买便宜因素；高于同业折现率 r 代表现价有超额回报，适合配 ROE波动率看风险收益比）</span>
-        </div>
-        <div class="cmp-glossary-row">
-          <strong>质量与性价比：</strong>
-          <span><b>ROIC(去OPM)</b>剔除无息应付/预收款后的存量投入资本回报率</span>
-          <span><b>ROIIC</b>Δ归母净利 ÷ 累计留存利润，衡量留存再投资效率（区分复利白马与现金奶牛）</span>
-          <span><b>PB/总回报 · PEGY</b>当前 PB 或均利 PE ÷ 复利总回报，数值越低代表同等复利速度下估值越便宜</span>
-        </div>
-      </div>
-      <div id="cmp-cycle-glossary" class="cmp-glossary-bar hidden">
-        <div class="cmp-glossary-row">
-          <strong>长周期质地与反炒作估值：</strong>
-          <span><b>5Y财务健康分(0~100)</b>5Y均负债率30分 + 5Y现金垫20分 + 5Y累计OCF/CapEx 30分 + 5Y正现金流/正盈利季占比20分，当季亏损也能辨真龙头</span>
-          <span><b>跨周期回报(5Y均ROE÷PB)</b>用完整周期真实盈利锚定当前绝对PB，不受A股历史炒作高点PB分位误导</span>
-        </div>
-        <div class="cmp-glossary-row">
-          <strong>造血与反转弹性：</strong>
-          <span><b>5Y累计OCF/CapEx</b>≥1.0x 代表整轮周期靠自身造血覆盖扩产、不靠借债续命</span>
-          <span><b>5Y峰值盈利收益 / 毛利+1pp弹性</b>5Y峰值净利÷市值 与 TTM营收÷市值×1%，配绝对PB/破净1x底线筛选高赔率反转标的</span>
-        </div>
+        <span id="cmp-mode-brief" class="cmp-mode-brief">高股息 · 防缩水 · 提息弹性</span>
       </div>
       <div class="mod-header cmp-scatter-head">
         <div>
           <h2 class="mod-title">一、同业性价比二维散点图</h2>
-          <span id="cmp-scatter-subtitle" class="mod-desc">统一估值引擎横向测算 · 气泡为市值，绿色代表具备安全边际</span>
         </div>
         <div class="seg" id="seg-cmp-scatter">
           <button type="button" data-val="div_return_stab" class="active">回报 vs 稳定性</button>
@@ -2247,14 +2272,45 @@
         <svg id="cmp-scatter-svg" class="scatter-svg"></svg>
         <div id="cmp-scatter-tooltip" class="chart-tooltip scatter-tooltip"></div>
       </div>
+
+      <details class="wb-note-fold">
+        <summary>坐标轴与模式口径说明</summary>
+        <div class="wb-note-fold-body">
+          <span id="cmp-scatter-subtitle" class="wb-note-dyn">统一估值引擎横向测算 · 气泡面积代表总市值，绿色代表具备安全边际。</span>
+          <div id="cmp-quality-glossary" class="cmp-glossary-bar hidden">
+            <div class="cmp-glossary-row">
+              <strong>核心回报口径：</strong>
+              <span><b>复利总回报(回报+g)</b>综合股东回报率(股息+净回购) + 3Y/5Y净利复合增速 g，衡量企业内生复利速度（不含估值贵贱，适合配 PB/PE 纵轴比性价比）</span>
+              <span><b>含成长 IRR</b>按当前不复权股价反推的两阶段 DCF 隐含年化回报（已计入买贵/买便宜因素；高于同业折现率 r 代表现价有超额回报，适合配 ROE波动率看风险收益比）</span>
+            </div>
+            <div class="cmp-glossary-row">
+              <strong>质量与性价比：</strong>
+              <span><b>ROIC(去OPM)</b>剔除无息应付/预收款后的存量投入资本回报率</span>
+              <span><b>ROIIC</b>Δ归母净利 ÷ 累计留存利润，衡量留存再投资效率（区分复利白马与现金奶牛）</span>
+              <span><b>PB/总回报 · PEGY</b>当前 PB 或均利 PE ÷ 复利总回报，数值越低代表同等复利速度下估值越便宜</span>
+            </div>
+          </div>
+          <div id="cmp-cycle-glossary" class="cmp-glossary-bar hidden">
+            <div class="cmp-glossary-row">
+              <strong>长周期质地与反炒作估值：</strong>
+              <span><b>5Y财务健康分(0~100)</b>5Y均负债率30分 + 5Y现金垫20分 + 5Y累计OCF/CapEx 30分 + 5Y正现金流/正盈利季占比20分，当季亏损也能辨真龙头</span>
+              <span><b>跨周期回报(5Y均ROE÷PB)</b>用完整周期真实盈利锚定当前绝对PB，不受A股历史炒作高点PB分位误导</span>
+            </div>
+            <div class="cmp-glossary-row">
+              <strong>造血与反转弹性：</strong>
+              <span><b>5Y累计OCF/CapEx</b>≥1.0x 代表整轮周期靠自身造血覆盖扩产、不靠借债续命</span>
+              <span><b>5Y峰值盈利收益 / 毛利+1pp弹性</b>5Y峰值净利÷市值 与 TTM营收÷市值×1%，配绝对PB/破净1x底线筛选高赔率反转标的</span>
+            </div>
+          </div>
+        </div>
+      </details>
     </div>
 
     <!-- Horizontal Valuation & Financial Matrix -->
     <div class="module-card">
       <div class="mod-header">
         <div>
-          <h2 class="mod-title">二、同业估值与财务横向对比矩阵</h2>
-          <span class="mod-desc">自动匹配行业口径（金融用净利/分红，实业用 FCF），点击表头排序</span>
+          <h2 class="mod-title">二、同业估值与财务对比矩阵</h2>
         </div>
         <div class="inline-group">
           <div class="seg" id="seg-cmp-table-view">
@@ -2276,6 +2332,10 @@
           </tbody>
         </table>
       </div>
+      <details class="wb-note-fold">
+        <summary>口径说明</summary>
+        <div class="wb-note-fold-body">自动匹配行业估值口径（金融股采用净利/分红，实业采用 FCF）；点击表头排序，点「明细」展开副指标，悬停查看精确说明。</div>
+      </details>
     </div>
   </section>
 
@@ -2422,14 +2482,17 @@
         </div>
         <div id="ind-matrix-tooltip" class="chart-tooltip ind-matrix-tooltip"></div>
       </div>
+      <details class="wb-note-fold">
+        <summary>口径说明</summary>
+        <div class="wb-note-fold-body">基于动态 PIT 流通市值加权（剔除上市未满 1 年次新股，后复权全收益）；默认去大盘残差相关性以剥离共同 Beta；点击任意单元格可下钻双行业走势与滚动相关性。</div>
+      </details>
     </div>
 
     <!-- Section 2: Pair Deep-Dive -->
     <div id="ind-pair-card" class="module-card">
       <div class="mod-header ind-pair-head">
         <div>
-          <h2 class="mod-title">二、双行业联动与滚动相关性透视</h2>
-          <span class="mod-desc">对比双行业累计净值（基期 = 100）及滚动相关性漂移</span>
+          <h2 class="mod-title">二、双行业联动与滚动相关性</h2>
         </div>
         <div class="ind-pair-controls">
           <select id="ind-pair-a" class="ind-select" aria-label="行业 A"></select>
@@ -2459,7 +2522,7 @@
         </div>
         <div class="ind-chart-box">
           <div class="ind-chart-head">
-            <span class="ind-chart-title">滚动相关性漂移轨迹（绿区 &lt; 0 负相关对冲 · 红区 &gt; 0.6 强同频）</span>
+            <span class="ind-chart-title">滚动相关性漂移轨迹</span>
           </div>
           <div id="ind-pair-roll-wrap" class="ind-svg-wrap">
             <svg id="ind-pair-roll-svg" class="ind-svg"></svg>
@@ -2467,14 +2530,17 @@
           </div>
         </div>
       </div>
+      <details class="wb-note-fold">
+        <summary>口径说明</summary>
+        <div class="wb-note-fold-body">左侧归一化净值基期 = 100；右侧滚动相关性中绿区（&lt;0）代表负相关对冲区间，红区（&gt;0.6）代表强同频区间。</div>
+      </details>
     </div>
 
     <!-- Section 3: PCA & Low-Vol Hedge Industry Screener -->
     <div id="ind-pca-card" class="module-card">
       <div class="mod-header">
         <div>
-          <h2 class="mod-title">三、主成分分析（PCA）与低波对冲行业组合筛选</h2>
-          <span class="mod-desc">PCA 拆解独立风险因子，筛选 K 个跨因子对冲行业以降低波动与回撤</span>
+          <h2 class="mod-title">三、PCA 与低波对冲行业组合</h2>
         </div>
       </div>
 
@@ -2482,8 +2548,8 @@
       <div class="ind-pca-grid">
         <div class="ind-chart-box">
           <div class="ind-chart-head">
-            <span class="ind-chart-title">PCA 碎石图与累计解释方差（PC1 ~ PC8）</span>
-            <span class="ind-pca-subtag">左轴：单因子方差% · 右轴：累计%</span>
+            <span class="ind-chart-title">PCA 碎石图（PC1 ~ PC8）</span>
+            <span class="ind-pca-subtag">左方差% · 右累计%</span>
           </div>
           <div id="ind-pca-scree-wrap" class="ind-svg-wrap">
             <svg id="ind-pca-scree-svg" class="ind-svg ind-svg-scree"></svg>
@@ -2493,7 +2559,7 @@
 
         <div class="ind-chart-box">
           <div class="ind-chart-head">
-            <span class="ind-chart-title">行业主成分载荷象限图（黑圈为当前入选对冲组合）</span>
+            <span class="ind-chart-title">主成分载荷象限图</span>
             <div class="seg" id="seg-ind-pca-plane">
               <button type="button" data-val="pc23" class="active">PC2 × PC3</button>
               <button type="button" data-val="pc12">PC1 × PC2</button>
@@ -2684,6 +2750,11 @@
           </table>
         </div>
       </details>
+
+      <details class="wb-note-fold">
+        <summary>策略与 PCA 口径说明</summary>
+        <div class="wb-note-fold-body">载荷图中黑圈标示当前入选对冲行业；支持最小方差、风险平价（ERC，各行业等风险贡献）、最大分散度（DR）及 PCA 正交四种寻优策略，以及静态定期再平衡、样本外动态调权和动态轮动换板块三种回测模式。点击表行可锁定核心锚定行业。</div>
+      </details>
     </div>
 
     <!-- Section 4: Industry Index Profile & Diversification Table -->
@@ -2691,7 +2762,6 @@
       <div class="mod-header">
         <div>
           <h2 id="ind-summary-title" class="mod-title">四、申万一级自建流通市值加权指数画像与分散度排行</h2>
-          <span class="mod-desc">点击表头排序；点击行业行自动配对当前窗口内相关性最低的对冲行业</span>
         </div>
       </div>
       <div class="table-wrap tall">
@@ -2838,9 +2908,14 @@
               <button type="button" data-val="1.6" title="激进倾斜 γ=1.6，强化高抛低吸幅度（换手略增）">激进</button>
             </div>
           </div>
-          <span id="pf-dyn-formula-hint" class="ind-anchor-hint">相对乖离公式：Rᵢ = Pᵢ/MA_L，相对乖离 ΔBᵢ = Rᵢ/R̄ − 1，按 wᵢ ∝ (1/σᵢ)·exp(±γ·ΔBᵢ/σᵢ) 调仓并受单股上限约束</span>
         </div>
         <div id="pf-status-banner" class="pf-status-banner hidden"></div>
+        <details class="wb-note-fold wb-note-fold-inline">
+          <summary>调仓公式与参数说明</summary>
+          <div class="wb-note-fold-body">
+            <span id="pf-dyn-formula-hint" class="wb-note-dyn">相对乖离公式：Rᵢ = Pᵢ/MA_L，相对乖离 ΔBᵢ = Rᵢ/R̄ − 1，按 wᵢ ∝ (1/σᵢ)·exp(±γ·ΔBᵢ/σᵢ) 调仓并受单股上限约束</span>
+          </div>
+        </details>
       </div>
 
       <!-- 4 Portfolio vs ALL_A KPIs -->
@@ -2883,8 +2958,8 @@
       <div class="module-card">
         <div class="mod-header">
           <div>
-            <h2 class="mod-title">一、自选股组合 vs 全A流通市值加权：全收益净值与水下回撤对比</h2>
-            <span id="pf-align-note" class="mod-desc">对齐共同交易日并计算含分红复投全收益净值…</span>
+            <h2 class="mod-title">一、组合 vs 全A：净值与回撤</h2>
+            <span id="pf-align-note" class="mod-desc"></span>
           </div>
           <div class="ind-chart-legend">
             <span class="ind-leg-item"><i style="background:#0f766e"></i>当前主方案</span>
@@ -2896,7 +2971,7 @@
         <div class="ind-pair-grid">
           <div class="ind-chart-box">
             <div class="ind-chart-head">
-              <span class="ind-chart-title">全收益累计净值走势（基期 = 100 · 等比后复权含分红再投资）</span>
+              <span class="ind-chart-title">全收益累计净值（基期=100）</span>
             </div>
             <div id="pf-nav-wrap" class="ind-svg-wrap">
               <svg id="pf-nav-svg" class="ind-svg"></svg>
@@ -2905,7 +2980,7 @@
           </div>
           <div class="ind-chart-box">
             <div class="ind-chart-head">
-              <span class="ind-chart-title">水下最大回撤轨迹对比（%）</span>
+              <span class="ind-chart-title">水下回撤轨迹（%）</span>
             </div>
             <div id="pf-dd-wrap" class="ind-svg-wrap">
               <svg id="pf-dd-svg" class="ind-svg"></svg>
@@ -2930,16 +3005,20 @@
             </table>
           </div>
         </details>
+        <details class="wb-note-fold">
+          <summary>口径说明</summary>
+          <div class="wb-note-fold-body">对齐共同交易日并按等比后复权（含分红再投资）计算全收益净值，基准为全A流通市值加权全收益指数；停牌日冻结收益。</div>
+        </details>
       </div>
 
       <!-- Section 2: Dynamic Weight Evolution & Rebalancing Effectiveness Verification -->
       <div id="pf-dyn-panel" class="module-card">
         <div class="mod-header">
           <div>
-            <h2 id="pf-dyn-panel-title" class="mod-title">二、各股动态调仓比例演变与有效性验证</h2>
-            <span id="pf-val-summary" class="mod-desc">对比不调仓买入持有、等权同频再平衡与首期固定权重，量化检验动态调仓与扣费后净增效…</span>
+            <h2 id="pf-dyn-panel-title" class="mod-title">二、动态调仓比例与有效性验证</h2>
+            <span id="pf-val-summary" class="mod-desc"></span>
           </div>
-          <span id="pf-val-verdict" class="status-pill pill-mid">检验中…</span>
+          <span id="pf-val-verdict" class="status-pill pill-fail">待添加</span>
         </div>
 
         <div id="pf-val-kpis" class="pf-val-kpis"></div>
@@ -2947,7 +3026,7 @@
         <div class="pf-dyn-grid">
           <div id="pf-dyn-w-box" class="ind-chart-box">
             <div class="ind-chart-head">
-              <span id="pf-dyn-w-title" class="ind-chart-title">各股动态目标比例演变（100% 堆叠 · 悬停查看当期权重与滚动波动率）</span>
+              <span id="pf-dyn-w-title" class="ind-chart-title">动态目标比例演变（100% 堆叠）</span>
             </div>
             <div id="pf-dyn-w-legend" class="pf-dyn-legend"></div>
             <div id="pf-dyn-w-wrap" class="ind-svg-wrap">
@@ -2958,7 +3037,7 @@
 
           <div class="ind-chart-box">
             <div class="ind-chart-head">
-              <span class="ind-chart-title">反事实对照检验（完全相同区间 · 扣费按单边 0.15% 测算）</span>
+              <span class="ind-chart-title">反事实对照检验（单边费率 0.15%）</span>
             </div>
             <div class="table-wrap pf-table-wrap">
               <table class="ind-hedge-table pf-val-table">
@@ -2997,14 +3076,18 @@
             </details>
           </div>
         </div>
+        <details class="wb-note-fold">
+          <summary>检验口径说明</summary>
+          <div class="wb-note-fold-body">对比不调仓买入持有、等权同频再平衡与首期固定权重，在完全相同区间按单边 0.15% 扣费测算动态调仓的净增效；悬停左侧堆叠图可查看当期权重与滚动波动率。</div>
+        </details>
       </div>
 
       <!-- Section 3: Optimal Weights Table & Shenwan Industry Exposure -->
       <div class="module-card">
         <div class="mod-header">
           <div>
-            <h2 id="pf-weights-title" class="mod-title">三、最新动态权重配置与申万行业暴露透视</h2>
-            <span id="pf-weights-desc" class="mod-desc">动态模式下展示最新一期目标权重及历史区间（个股统计与样本外区间严格对齐）；右侧可输入自定义权重</span>
+            <h2 id="pf-weights-title" class="mod-title">三、最新权重配置与行业暴露</h2>
+            <span id="pf-weights-desc" class="hidden"></span>
           </div>
           <div class="ind-ctrl-actions">
             <button id="btn-pf-apply-opt" class="preset-btn" type="button">填入当前最佳权重</button>
@@ -3041,14 +3124,17 @@
             <div id="pf-industry-exposure" class="pf-exp-wrap"></div>
           </div>
         </div>
+        <details class="wb-note-fold">
+          <summary>口径说明</summary>
+          <div class="wb-note-fold-body">动态模式下展示最新一期目标权重及历史区间（个股统计与样本外区间严格对齐）；表格支持自定义权重输入，右侧竖线标示等权基准。</div>
+        </details>
       </div>
 
       <!-- Section 4: Stock Correlation Matrix & Strategy PK vs ALL_A -->
       <div class="module-card">
         <div class="mod-header">
           <div>
-            <h2 class="mod-title">四、自选股相关性矩阵与多方案绩效横向 PK</h2>
-            <span class="mod-desc">左侧识别高度同涨同跌的伪分散标的；右侧点击策略行切换为主方案，并附「等权买入持有(不调仓)」对照</span>
+            <h2 class="mod-title">四、相关性矩阵与策略 PK</h2>
           </div>
         </div>
         <div class="pf-bottom-grid">
@@ -3082,6 +3168,10 @@
             </div>
           </div>
         </div>
+        <details class="wb-note-fold">
+          <summary>口径说明</summary>
+          <div class="wb-note-fold-body">左侧矩阵用于识别高度同涨同跌的伪分散标的；右侧点击任意策略行即可切换为主方案，并附「等权买入持有（不调仓）」对照。</div>
+        </details>
       </div>
   </section>
 
@@ -3172,7 +3262,6 @@
         <div class="mod-header">
           <div>
             <h2 id="hl-exp-title" class="mod-title">个股仓位分布（占持仓市值比）</h2>
-            <span class="mod-desc">悬停饼图查看占比，右侧显示仓位与累计收益率</span>
           </div>
           <div class="seg" id="seg-hl-exp-view">
             <button type="button" data-val="stock" class="active">个股</button>
@@ -3182,6 +3271,10 @@
         <div id="hl-exposure-wrap" class="hl-exposure-wrap">
           <div class="chart-empty">等待数据加载…</div>
         </div>
+        <details class="wb-note-fold">
+          <summary>口径说明</summary>
+          <div class="wb-note-fold-body">按当前持仓市值占比绘制（非总资产占比）；悬停饼图查看占比，右侧显示仓位与累计收益率；小于 0.05% 显示为 <code>&lt;0.1%</code>，负成本标的标注为「负成本」。</div>
+        </details>
       </div>
     </div>
 
@@ -3222,6 +3315,10 @@
           </tbody>
         </table>
       </div>
+      <details class="wb-note-fold">
+        <summary>口径说明</summary>
+        <div class="wb-note-fold-body">仅展示脱敏比例与价格指标（不含绝对金额）；点击表头排序，点击 A 股标的直达个股看板。</div>
+      </details>
     </div>
 
     <!-- Section 3: Trades & Cleared Positions -->
@@ -3229,7 +3326,6 @@
       <div class="mod-header">
         <div>
           <h2 class="mod-title">三、交易记录与清仓复盘</h2>
-          <span class="mod-desc">涵盖近一年买入、卖出、派息、缴税流水（日期、操作、价格与手数）及已清仓收益率统计</span>
         </div>
         <div class="seg" id="seg-hl-subtab">
           <button type="button" data-val="trades" class="active">交易记录</button>
@@ -3309,6 +3405,10 @@
           </table>
         </div>
       </div>
+      <details class="wb-note-fold">
+        <summary>口径说明</summary>
+        <div class="wb-note-fold-body">涵盖近一年买入、卖出、派息、缴税流水（日期、操作、价格与手数）及已清仓收益率统计，隐藏绝对成交金额与税费；每个交易日 20:30 自动同步。</div>
+      </details>
     </div>
     <div class="hl-footer-meta">
       <span id="hl-sync-times" class="hl-sync-times mono">--</span>

@@ -1980,20 +1980,34 @@ export function evaluateStockValuation({ finData, kUnadj, kAdj, kMain = null, sh
 
   const calcReinvestRoiic = (years) => {
     const startIdx = quarters.length - 1 - 4 * years;
-    if (startIdx < 0) return { roiic: null, reinvestRatePct: null };
+    if (startIdx < 0) return { roiic: null, reinvestRatePct: null, status: "insufficient" };
     const qEnd = quarters[quarters.length - 1];
     const qStart = quarters[startIdx];
     if (
       qEnd?.ttmNp === null || qStart?.ttmNp === null
       || !Number.isFinite(qEnd?.ttmNp) || !Number.isFinite(qStart?.ttmNp)
     ) {
-      return { roiic: null, reinvestRatePct: null };
+      return { roiic: null, reinvestRatePct: null, status: "insufficient" };
+    }
+    // Loss-making base or turnaround windows invalidate incremental ROIIC
+    // (skipping loss years in denominator produces artificial +60% caps).
+    if (qStart.ttmNp <= 0) {
+      return {
+        roiic: null,
+        reinvestRatePct: null,
+        status: qEnd.ttmNp > 0 ? "turnaround" : "loss"
+      };
     }
     let sumPosNp = 0;
     let cumRetained = 0;
+    let lossYears = 0;
     for (let k = 0; k < years; k++) {
       const qk = quarters[quarters.length - 1 - 4 * k];
-      if (!(qk?.ttmNp > 0)) continue;
+      if (!qk || qk.ttmNp === null || !Number.isFinite(qk.ttmNp)) continue;
+      if (qk.ttmNp <= 0) {
+        lossYears += 1;
+        continue;
+      }
       sumPosNp += qk.ttmNp;
       let divOut = 0;
       if (isFinCompany) {
@@ -2005,16 +2019,21 @@ export function evaluateStockValuation({ finData, kUnadj, kAdj, kMain = null, sh
       }
       cumRetained += Math.max(0, qk.ttmNp - divOut);
     }
-    if (!(sumPosNp > 0)) return { roiic: null, reinvestRatePct: null };
+    if (!(sumPosNp > 0)) return { roiic: null, reinvestRatePct: null, status: "loss" };
+    if (lossYears >= 2) {
+      return { roiic: null, reinvestRatePct: null, status: qEnd.ttmNp > 0 ? "turnaround" : "loss" };
+    }
     const reinvestRatePct = clamp((cumRetained / sumPosNp) * 100, 0, 100);
     const effDenom = Math.max(cumRetained, sumPosNp * 0.15);
     const roiic = clamp(((qEnd.ttmNp - qStart.ttmNp) / effDenom) * 100, -40, 60);
-    return { roiic, reinvestRatePct };
+    return { roiic, reinvestRatePct, status: "ok" };
   };
   const reinv3y = calcReinvestRoiic(3);
   const reinv5y = calcReinvestRoiic(5);
   const roiic3yPct = reinv3y.roiic;
   const roiic5yPct = reinv5y.roiic ?? reinv3y.roiic;
+  const roiic3yStatus = reinv3y.status;
+  const roiic5yStatus = reinv5y.roiic !== null ? reinv5y.status : (reinv3y.roiic !== null ? reinv3y.status : reinv5y.status);
   const reinvestRatePct = reinv3y.reinvestRatePct ?? reinv5y.reinvestRatePct;
 
   // 3Y Realized Volatility & Max Drawdown from trailing 750 total-return bars
@@ -2246,6 +2265,8 @@ export function evaluateStockValuation({ finData, kUnadj, kAdj, kMain = null, sh
     revCagr5yRaw,
     roiic3yPct,
     roiic5yPct,
+    roiic3yStatus,
+    roiic5yStatus,
     reinvestRatePct,
     parentShareRatio,
     minoritySharePct,
@@ -2720,8 +2741,10 @@ export function computePeerMetrics(snap, opts = {}) {
   const qualityRiskFlag = isQualityVeto ? "high_risk" : (isQualityShield ? "low_vol" : "normal");
 
   const shRetForBogle = snap.shareholderYieldPct ?? snap.approxDivYieldPct ?? 0;
-  const gRef3yBogle = snap.npCagr3y ?? scen?.g1 ?? null;
-  const gRef5yBogle = snap.npCagr5y ?? scen?.g1 ?? snap.npCagr3y ?? null;
+  // Require actual historical profit CAGR (do not silently fall back to DCF assumed g1
+  // for turnaround / loss-base stocks, which produced misleading PB/Return values).
+  const gRef3yBogle = snap.npCagr3y ?? null;
+  const gRef5yBogle = snap.npCagr5y ?? snap.npCagr3y ?? null;
   const bogleRet3y = gRef3yBogle != null ? clamp(shRetForBogle + gRef3yBogle, -30, 50) : null;
   const bogleRet5y = gRef5yBogle != null ? clamp(shRetForBogle + gRef5yBogle, -30, 50) : null;
   const pbToBogle3y = (snap.pb > 0 && bogleRet3y != null && bogleRet3y > 0.5)
@@ -2963,6 +2986,8 @@ export function computePeerMetrics(snap, opts = {}) {
     revCagr5y: snap.revCagr5y ?? null,
     roiic3yPct: snap.roiic3yPct ?? null,
     roiic5yPct: snap.roiic5yPct ?? null,
+    roiic3yStatus: snap.roiic3yStatus ?? "insufficient",
+    roiic5yStatus: snap.roiic5yStatus ?? "insufficient",
     reinvestRatePct: snap.reinvestRatePct ?? null,
     bogleRet3y,
     bogleRet5y,

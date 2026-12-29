@@ -138,7 +138,7 @@ function renderCsi300CompactPanel(winKey) {
 
   // Left SVG: Total Return curve
   if (trSvg && dates.length >= 2) {
-    const W = 520, H = 160, PL = 46, PR = 14, PT = 14, PB = 24;
+    const W = 520, H = 160, PL = 46, PR = 20, PT = 14, PB = 24;
     const pw = W - PL - PR, ph = H - PT - PB;
     const validTr = h300.filter(isFin).map(Number);
     const minV = validTr.length ? Math.min(...validTr) * 0.96 : 0;
@@ -158,11 +158,12 @@ function renderCsi300CompactPanel(winKey) {
       const y = PT + f * ph;
       const v = maxV - f * (maxV - minV);
       return `<line x1="${PL}" y1="${y.toFixed(1)}" x2="${W - PR}" y2="${y.toFixed(1)}" stroke="#E5E7EB" stroke-dasharray="3,3"/>` +
-        `<text x="${PL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#6B7280">${v.toFixed(0)}</text>`;
+        `<text x="${PL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#475569">${v.toFixed(0)}</text>`;
     }).join("");
     const xTicks = [0, 0.5, 1].map(f => {
       const idx = Math.round(f * (dates.length - 1));
-      return `<text x="${xOf(idx).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9.5" fill="#6B7280">${esc(String(dates[idx]).slice(0, 7))}</text>`;
+      const anchor = f === 0 ? "start" : (f === 1 ? "end" : "middle");
+      return `<text x="${xOf(idx).toFixed(1)}" y="${H - 6}" text-anchor="${anchor}" font-size="10" fill="#475569">${esc(String(dates[idx]).slice(0, 7))}</text>`;
     }).join("");
     const lineD = buildDecimatedLinePath(h300, xOf, yOf);
     const lastX = xOf(dates.length - 1);
@@ -178,7 +179,7 @@ function renderCsi300CompactPanel(winKey) {
 
   // Right SVG: Dynamic Relative Percentile
   if (pctSvg && dates.length >= 2) {
-    const W = 520, H = 160, PL = 38, PR = 14, PT = 14, PB = 24;
+    const W = 520, H = 160, PL = 38, PR = 20, PT = 14, PB = 24;
     const pw = W - PL - PR, ph = H - PT - PB;
     const xOf = (i) => PL + (i / Math.max(1, dates.length - 1)) * pw;
     const yOf = (v) => PT + (1 - clamp(v, 0, 100) / 100) * ph;
@@ -192,7 +193,8 @@ function renderCsi300CompactPanel(winKey) {
 
     const xTicks = [0, 0.5, 1].map(f => {
       const idx = Math.round(f * (dates.length - 1));
-      return `<text x="${xOf(idx).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9.5" fill="#6B7280">${esc(String(dates[idx]).slice(0, 7))}</text>`;
+      const anchor = f === 0 ? "start" : (f === 1 ? "end" : "middle");
+      return `<text x="${xOf(idx).toFixed(1)}" y="${H - 6}" text-anchor="${anchor}" font-size="10" fill="#475569">${esc(String(dates[idx]).slice(0, 7))}</text>`;
     }).join("");
     const lineD = buildDecimatedLinePath(pctArr, xOf, yOf);
     const lastX = xOf(dates.length - 1);

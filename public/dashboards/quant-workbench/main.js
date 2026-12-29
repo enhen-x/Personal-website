@@ -222,7 +222,7 @@ function setTab(tab, opts = {}) {
         const anchor = STATE.compare.peerAnchorCode && STATE.compare.codes.includes(STATE.compare.peerAnchorCode)
           ? STATE.compare.peerAnchorCode
           : STATE.compare.codes[0];
-        loadIndustryPeers(anchor, { open: true });
+        loadIndustryPeers(anchor, { open: STATE.compare.peerOpen });
       } else {
         renderIndustryPeersPanel();
       }
@@ -629,11 +629,11 @@ async function loadStockDashboard(code) {
   STATE.stock.valFwdLoadedCode = "";
   STATE.stock.eaPeriod = "";
 
-  document.getElementById("chart-stk-price").innerHTML = `<div class="chart-empty">正在载入 ${esc(clean)} 行情…</div>`;
-  document.getElementById("chart-stk-vol").innerHTML = `<div class="chart-empty">载入中…</div>`;
-  document.getElementById("chart-stk-valband").innerHTML = `<div class="chart-empty">计算历史估值分位带中…</div>`;
-  document.getElementById("chart-stk-profit").innerHTML = `<div class="chart-empty">正在载入财报…</div>`;
-  document.getElementById("chart-stk-cash").innerHTML = `<div class="chart-empty">载入中…</div>`;
+  document.getElementById("chart-stk-price").innerHTML = `<div class="chart-empty wb-skel wb-skel-block">正在载入 ${esc(clean)} 行情…</div>`;
+  document.getElementById("chart-stk-vol").innerHTML = `<div class="chart-empty wb-skel">载入中…</div>`;
+  document.getElementById("chart-stk-valband").innerHTML = `<div class="chart-empty wb-skel wb-skel-block">计算历史估值分位带中…</div>`;
+  document.getElementById("chart-stk-profit").innerHTML = `<div class="chart-empty wb-skel">正在载入财报…</div>`;
+  document.getElementById("chart-stk-cash").innerHTML = `<div class="chart-empty wb-skel">载入中…</div>`;
 
   try {
     const wantAll = STATE.stock.valWindow === "all";

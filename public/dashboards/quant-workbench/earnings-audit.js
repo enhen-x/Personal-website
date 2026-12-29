@@ -107,7 +107,7 @@ function classifyInventoryProfile(finData) {
   };
 }
 
-function resolveTotalSharesAsOf(periodEnd, shareData, inc, sym) {
+function resolveTotalSharesAsOf(periodEnd, shareData, inc, sym, strictBefore = false) {
   const items = shareData?.items;
   if (Array.isArray(items) && items.length) {
     const valid = items
@@ -120,7 +120,7 @@ function resolveTotalSharesAsOf(periodEnd, shareData, inc, sym) {
       if (periodEnd) {
         let bestLe = null;
         for (const it of valid) {
-          if (it.date && it.date <= periodEnd) {
+          if (it.date && (strictBefore ? it.date < periodEnd : it.date <= periodEnd)) {
             if (!bestLe || it.date > bestLe.date) bestLe = it;
           }
         }
@@ -644,7 +644,7 @@ function buildAnnualShareholderReturns(finData, shareData, klineUnadj, quarters)
       adjDpsYear += ev.dps / (toYearEndFactor > 0 ? toYearEndFactor : 1);
       const toNowFactor = mBefore > 0 ? (multNow / mBefore) : 1;
       fwdDpsYear += ev.dps / (toNowFactor > 0 ? toNowFactor : 1);
-      const shAtEx = resolveTotalSharesAsOf(ev.exDate, shareData, null, finData?.symbol);
+      const shAtEx = resolveTotalSharesAsOf(ev.exDate, shareData, null, finData?.symbol, true);
       if (shAtEx && shAtEx > 0) {
         divCashFromEvs += ev.dps * shAtEx;
         hasEvShares = true;

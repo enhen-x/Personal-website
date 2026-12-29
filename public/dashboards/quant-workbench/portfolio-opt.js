@@ -726,8 +726,12 @@ export async function loadPortfolioData(forceFresh = false) {
   const wl = STATE.watchlist || [];
   renderPortfolioWatchlistBar();
   if (!wl.length) {
+    renderPortfolioAll();
     const status = document.getElementById("pf-status-banner");
-    if (status) status.textContent = "自选股池为空，请在上方搜索并添加至少 2 只股票开始组合测算。";
+    if (status) {
+      status.classList.remove("hidden");
+      status.textContent = "自选股池为空，请在上方搜索添加或点击「载入示例组合 (5只)」开始组合测算。";
+    }
     return;
   }
 
@@ -1787,7 +1791,7 @@ export function renderPortfolioWatchlistBar() {
   const wl = STATE.watchlist || [];
   const excluded = new Set(STATE.portfolio.excludedCodes);
   if (!wl.length) {
-    bar.innerHTML = `<span class="flat" style="font-size:12px;">暂无自选股，请在右侧搜索添加…</span>`;
+    bar.innerHTML = `<span class="flat" style="font-size:12px;">暂无自选股，请在右侧搜索添加，或</span> <button type="button" id="btn-pf-load-sample" class="preset-btn">载入示例组合 (5只)</button>`;
     return;
   }
   bar.innerHTML = wl.map(it => {
@@ -1876,8 +1880,8 @@ function renderPortfolioKpis(ctx) {
       : " · 静态全样本权重";
     const suspTag = ctx.haltedDateCount > 0 ? ` · 停牌冻结修正(${ctx.haltedDateCount}日含停牌)` : "";
     const alignTag = ctx.isDynamicMode && ctx.alignStart === "lock" && ctx.oosStart > ctx.effLookback ? ` · 起点对齐${ctx.oosStart}日预热` : "";
-    const extra = shortestStock ? ` · 提示：受 ${shortestStock.name} 上市/区间起点 (${shortestStock.start}) 限制，可取消勾选该股以拉长区间` : "";
-    noteEl.textContent = `${ctx.isDynamicMode ? "样本外回测区间" : "共同对齐区间"}：${dates[0]} ~ ${dates[dates.length - 1]}（共 ${dates.length - 1} 个交易日 · 全收益含分红复投 · ${rbLabel}${dynTag}${alignTag}${suspTag} · 当前主方案：${activeRes.label}）${extra}`;
+    const extra = shortestStock ? ` · 受 ${shortestStock.name} 起点(${shortestStock.start})限制` : "";
+    noteEl.textContent = `${dates[0]} ~ ${dates[dates.length - 1]} · ${dates.length - 1}日 · ${rbLabel}${dynTag}${alignTag}${suspTag} · ${activeRes.label}${extra}`;
   }
 
   const pfLogDetails = document.getElementById("pf-rebal-log");
@@ -2538,7 +2542,30 @@ export function renderPortfolioAll() {
   const ctx = computePortfolioAnalysis();
   if (!ctx) {
     const note = document.getElementById("pf-align-note");
-    if (note) note.textContent = "请至少勾选 2 只具有共同历史交易日的自选股以启动组合优化与全A对比。";
+    if (note) note.textContent = "请至少勾选 2 只具有共同历史交易日的自选股，或点击上方「载入示例组合 (5只)」快速体验。";
+    const verdict = document.getElementById("pf-val-verdict");
+    if (verdict) {
+      verdict.className = "status-pill pill-fail";
+      verdict.textContent = "待添加";
+    }
+    const valSummary = document.getElementById("pf-val-summary");
+    if (valSummary) valSummary.textContent = "加入至少 2 只自选股后自动测算动态调仓与反事实对照";
+    const valTbody = document.getElementById("pf-val-tbody");
+    if (valTbody) valTbody.innerHTML = `<tr><td colspan="6" class="center flat" style="padding:20px;">请先添加自选股以运行对照检验</td></tr>`;
+    const wtTbody = document.getElementById("pf-weights-tbody");
+    if (wtTbody) wtTbody.innerHTML = `<tr><td colspan="9" class="center flat" style="padding:20px;">暂无标的</td></tr>`;
+    const pkTbody = document.getElementById("pf-pk-tbody");
+    if (pkTbody) pkTbody.innerHTML = `<tr><td colspan="7" class="center flat" style="padding:20px;">暂无标的</td></tr>`;
+    const navSvg = document.getElementById("pf-nav-svg");
+    if (navSvg) navSvg.innerHTML = `<text x="50%" y="50%" text-anchor="middle" fill="#64748b" font-size="13">暂无自选组合 · 添加 ≥2 只标的或载入示例组合后自动绘图</text>`;
+    const ddSvg = document.getElementById("pf-dd-svg");
+    if (ddSvg) ddSvg.innerHTML = `<text x="50%" y="50%" text-anchor="middle" fill="#64748b" font-size="13">添加标的后自动绘制回撤轨迹</text>`;
+    const dynSvg = document.getElementById("pf-dyn-w-svg");
+    if (dynSvg) dynSvg.innerHTML = `<text x="50%" y="50%" text-anchor="middle" fill="#64748b" font-size="13">添加标的后自动绘制动态权重演变</text>`;
+    const expWrap = document.getElementById("pf-industry-exposure");
+    if (expWrap) expWrap.innerHTML = `<div class="flat" style="text-align:center;padding:30px 0;">暂无行业暴露数据</div>`;
+    const corrEl = document.getElementById("pf-corr-matrix");
+    if (corrEl) corrEl.innerHTML = `<div class="flat" style="text-align:center;padding:30px 0;">暂无相关性数据</div>`;
     return;
   }
   renderPortfolioKpis(ctx);
@@ -2578,6 +2605,26 @@ export function exportPortfolioCsv() {
 // ==================== Event Binding ====================
 
 export function bindPortfolioEvents() {
+  document.getElementById("pf-watchlist-pills")?.addEventListener("click", (e) => {
+    if (!e.target.closest("#btn-pf-load-sample")) return;
+    const sample = [
+      { code: "600519.SH", name: "贵州茅台" },
+      { code: "600036.SH", name: "招商银行" },
+      { code: "601318.SH", name: "中国平安" },
+      { code: "600900.SH", name: "长江电力" },
+      { code: "002594.SZ", name: "比亚迪" }
+    ];
+    for (const s of sample) {
+      if (!STATE.watchlist.some(x => x.code === s.code)) {
+        STATE.watchlist.push({ ...s });
+      }
+    }
+    STATE.portfolio.excludedCodes = [];
+    saveWatchlist();
+    if (typeof _handlers.onWatchlistChanged === "function") _handlers.onWatchlistChanged();
+    loadPortfolioData(false);
+  });
+
   const bindSeg = (id, key, needsFetch) => {
     document.getElementById(id)?.addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-val]");

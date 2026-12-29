@@ -1119,7 +1119,7 @@ export function renderCompareBasketTags() {
 export const COMPARE_RESEARCH_MODES = {
   dividend: {
     label: "红利模式",
-    brief: "吃现金回报 + 防缩水断供 + 赚提息弹性（风控外环自动切换红利排雷口径）",
+    brief: "高股息 · 防缩水 · 提息弹性",
     defaultView: "div_return_stab",
     views: [
       { val: "div_return_stab", label: "回报 vs 稳定性" },
@@ -1129,7 +1129,7 @@ export const COMPARE_RESEARCH_MODES = {
   },
   quality: {
     label: "白马质量",
-    brief: "高ROIC(去OPM) + 复利增速g与再投资ROIIC + PB/复利总回报性价比 + 真现金回款",
+    brief: "ROIC · 复利增速 · 现金回款",
     defaultView: "quality_roic_val",
     views: [
       { val: "quality_roic_val", label: "ROIC vs 估值" },
@@ -1140,7 +1140,7 @@ export const COMPARE_RESEARCH_MODES = {
   },
   cycle: {
     label: "周期模式",
-    brief: "看5年完整周期真实盈利与财务健康 + 用绝对PB/均ROE反A股炒作伪低分位 + 辨长周期造血龙头与高弹性反转",
+    brief: "5Y健康分 · 绝对PB · 反转弹性",
     defaultView: "cycle_quality_pb",
     views: [
       { val: "cycle_quality_pb", label: "长期质地 vs 估值" },
@@ -1201,7 +1201,13 @@ export function syncCompareControls() {
 
   const qvWrap = document.getElementById("wrap-cmp-qual-val");
   if (qvWrap) qvWrap.classList.toggle("hidden", cmp.scatterMode !== "quality_roic_val");
-  document.querySelectorAll("#seg-cmp-qual-val button").forEach(b => b.classList.toggle("active", b.dataset.val === (cmp.qualValAxis || "pe_norm")));
+  document.querySelectorAll("#seg-cmp-qual-val button").forEach(b => {
+    b.classList.toggle("active", b.dataset.val === (cmp.qualValAxis || "pe_norm"));
+    if (b.dataset.val === "pe_norm") {
+      const hz = cmp.horizon || "ttm";
+      b.textContent = hz === "ttm" ? "PE_TTM" : (hz === "5y" ? "5Y均利PE" : "3Y均利PE");
+    }
+  });
 
   const qgWrap = document.getElementById("wrap-cmp-qual-grow");
   if (qgWrap) qgWrap.classList.toggle("hidden", cmp.scatterMode !== "quality_compound_roiic");
@@ -2088,6 +2094,7 @@ export function renderCompareScatter(rows) {
     ].join(" ");
     refParts.push(`<polygon points="${ptsAttr}" fill="${fill}" />`);
   };
+  const refLabelSpecs = [];
   const addSlopeLine = (yFn, stroke, width, dash, opacity, label, labelColor, preferSide = "right") => {
     const y0 = yFn(xLo);
     const y1 = yFn(xHi);
@@ -2113,16 +2120,7 @@ export function renderCompareScatter(rows) {
       return;
     }
     if (visX1 <= visX0 + xSpan * 0.04) return;
-    const frac = preferSide === "left" ? 0.14 : (preferSide === "mid" ? 0.55 : 0.80);
-    const lxVal = visX0 + (visX1 - visX0) * frac;
-    const lyVal = yFn(lxVal);
-    if (!Number.isFinite(lyVal)) return;
-    const anchor = preferSide === "left" ? "start" : (preferSide === "mid" ? "middle" : "end");
-    const rawPx = toPxX(lxVal) + (anchor === "start" ? 4 : (anchor === "end" ? -4 : 0));
-    const px = clamp(rawPx, pad.l + (anchor === "start" ? 6 : 75), pad.l + plotW - (anchor === "end" ? 6 : 75));
-    const rawPy = toPxY(lyVal);
-    const py = rawPy - 7 >= pad.t + 14 ? rawPy - 6 : clamp(rawPy + 13, pad.t + 13, pad.t + plotH - 6);
-    refParts.push(`<text x="${px.toFixed(1)}" y="${py.toFixed(1)}" text-anchor="${anchor}" font-size="10" font-weight="600" fill="${labelColor || stroke}" font-family="Noto Sans SC, sans-serif">${esc(label)}</text>`);
+    refLabelSpecs.push({ yFn, visX0, visX1, label, labelColor: labelColor || stroke, preferSide });
   };
   const drawZeroX = () => {
     if (xLo < 0 && xHi > 0) {
@@ -2586,11 +2584,18 @@ export function renderCompareScatter(rows) {
   const yAxisX = isNarrow ? 12 : 15;
   parts.push(`<text x="${yAxisX}" y="${pad.t + plotH / 2}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#374151" font-family="Noto Sans SC, sans-serif" transform="rotate(-90 ${yAxisX} ${pad.t + plotH / 2})">${esc(cfg.yLabel)}</text>`);
 
-  // Sweet-spot badge
+  // Sweet-spot badge (with halo + reserved box so peer labels never collide with it)
   const bx = cfg.badgePos.includes("r") ? (pad.l + plotW - 10) : (pad.l + 10);
   const by = cfg.badgePos.includes("b") ? (pad.t + plotH - 10) : (pad.t + 18);
   const bAnchor = cfg.badgePos.includes("r") ? "end" : "start";
-  parts.push(`<text x="${bx}" y="${by}" text-anchor="${bAnchor}" font-size="10.5" font-weight="600" fill="#0F766E" opacity="0.85" font-family="Noto Sans SC, sans-serif">${esc(cfg.badge)}</text>`);
+  const badgeW = Math.min(plotW * 0.48, cfg.badge.length * 11 + 12);
+  const badgeBox = {
+    x1: bAnchor === "end" ? bx - badgeW : bx,
+    y1: by - 13,
+    x2: bAnchor === "end" ? bx : bx + badgeW,
+    y2: by + 4
+  };
+  parts.push(`<text x="${bx}" y="${by}" text-anchor="${bAnchor}" font-size="11" font-weight="600" fill="#0F766E" opacity="0.92" style="pointer-events:none;paint-order:stroke;stroke:#FFFFFF;stroke-width:4px;stroke-linejoin:round;" font-family="Noto Sans SC, sans-serif">${esc(cfg.badge)}</text>`);
 
   // Prepare bubbles sorted large-to-small so small bubbles render on top
   const bubbles = pts.map(p => {
@@ -2652,13 +2657,54 @@ export function renderCompareScatter(rows) {
     }
   }
 
-  // Collision-avoiding label placement
-  const placedBoxes = [];
+  // Collision-avoiding label placement (reserve sweet-spot badge box + slope-line labels first)
+  const placedBoxes = [badgeBox];
   const overlapArea = (a, b) => {
     const dx = Math.max(0, Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1));
     const dy = Math.max(0, Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
     return dx * dy;
   };
+  const refLabelElems = [];
+  for (const rl of refLabelSpecs) {
+    const rw = Math.max(60, [...rl.label].reduce((s, ch) => s + (ch.charCodeAt(0) > 127 ? 11 : 6.4), 0) + 10);
+    const rh = 14;
+    const fracOrder = rl.preferSide === "left"
+      ? [0.14, 0.28, 0.42, 0.58, 0.78]
+      : (rl.preferSide === "mid" ? [0.55, 0.36, 0.20, 0.74, 0.86] : [0.80, 0.62, 0.44, 0.25, 0.12]);
+    let best = null;
+    let bestScore = Infinity;
+    for (const frac of fracOrder) {
+      const lxVal = rl.visX0 + (rl.visX1 - rl.visX0) * frac;
+      const lyVal = rl.yFn(lxVal);
+      if (!Number.isFinite(lyVal)) continue;
+      const anchor = rl.preferSide === "left" ? "start" : (rl.preferSide === "mid" ? "middle" : "end");
+      const rawPx = toPxX(lxVal) + (anchor === "start" ? 4 : (anchor === "end" ? -4 : 0));
+      const px = clamp(rawPx, pad.l + (anchor === "start" ? 6 : rw / 2 + 4), pad.l + plotW - (anchor === "end" ? 6 : rw / 2 + 4));
+      const rawPy = toPxY(lyVal);
+      const yOffsets = [-6, 13, -18, 25];
+      for (const yo of yOffsets) {
+        const py = clamp(rawPy + yo, pad.t + 13, pad.t + plotH - 5);
+        const bx1 = anchor === "start" ? px : (anchor === "end" ? px - rw : px - rw / 2);
+        const box = { x1: bx1, y1: py - 11, x2: bx1 + rw, y2: py + 3 };
+        let score = 0;
+        if (frac !== fracOrder[0]) score += 30;
+        if (yo !== yOffsets[0]) score += 12;
+        for (const pb of placedBoxes) score += overlapArea(box, pb) * 12;
+        for (const ob of bubbles) {
+          const bBox = { x1: ob.cx - ob.r - 3, y1: ob.cy - ob.r - 3, x2: ob.cx + ob.r + 3, y2: ob.cy + ob.r + 3 };
+          score += overlapArea(box, bBox) * 8;
+        }
+        if (score < bestScore) {
+          bestScore = score;
+          best = { px, py, anchor, box };
+        }
+      }
+    }
+    if (best) {
+      placedBoxes.push(best.box);
+      refLabelElems.push(`<text x="${best.px.toFixed(1)}" y="${best.py.toFixed(1)}" text-anchor="${best.anchor}" font-size="11" font-weight="600" fill="${rl.labelColor}" style="pointer-events:none;paint-order:stroke;stroke:#FFFFFF;stroke-width:3.5px;stroke-linejoin:round;" font-family="Noto Sans SC, sans-serif">${esc(rl.label)}</text>`);
+    }
+  }
   const labelElems = [];
   for (const b of bubbles) {
     const lw = Math.max(44, b.label.length * 11 + 8);
@@ -2668,8 +2714,11 @@ export function renderCompareScatter(rows) {
       { tx: b.cx, ty: b.cy - b.r - 5, anchor: "middle", bx1: b.cx - lw / 2, by1: b.cy - b.r - 17 },
       { tx: b.cx - b.r - 5, ty: b.cy + 4, anchor: "end", bx1: b.cx - b.r - 4 - lw, by1: b.cy - 8 },
       { tx: b.cx, ty: b.cy + b.r + 13, anchor: "middle", bx1: b.cx - lw / 2, by1: b.cy + b.r + 2 },
-      { tx: b.cx + b.r + 5, ty: b.cy - b.r - 2, anchor: "start", bx1: b.cx + b.r + 4, by1: b.cy - b.r - 14 },
-      { tx: b.cx - b.r - 5, ty: b.cy + b.r + 12, anchor: "end", bx1: b.cx - b.r - 4 - lw, by1: b.cy + b.r + 1 }
+      { tx: b.cx + b.r + 6, ty: b.cy - b.r - 3, anchor: "start", bx1: b.cx + b.r + 5, by1: b.cy - b.r - 15 },
+      { tx: b.cx - b.r - 6, ty: b.cy + b.r + 13, anchor: "end", bx1: b.cx - b.r - 5 - lw, by1: b.cy + b.r + 2 },
+      { tx: b.cx + b.r + 6, ty: b.cy + b.r + 14, anchor: "start", bx1: b.cx + b.r + 5, by1: b.cy + b.r + 3 },
+      { tx: b.cx, ty: b.cy - b.r - 20, anchor: "middle", bx1: b.cx - lw / 2, by1: b.cy - b.r - 32 },
+      { tx: b.cx, ty: b.cy + b.r + 28, anchor: "middle", bx1: b.cx - lw / 2, by1: b.cy + b.r + 17 }
     ];
     let best = candidates[0];
     let bestScore = Infinity;
@@ -2704,6 +2753,9 @@ export function renderCompareScatter(rows) {
     parts.push(`<g>${ringElems.join("")}</g>`);
   }
   parts.push(`<g>${dotElems.join("")}</g>`);
+  if (refLabelElems.length) {
+    parts.push(`<g>${refLabelElems.join("")}</g>`);
+  }
   parts.push(`<g>${labelElems.join("")}</g>`);
   svg.innerHTML = parts.join("");
 
@@ -3089,10 +3141,20 @@ export function renderCompareTable(rows) {
     const roicSub = `${r.roicIsRoeProxy ? "ROE口径" : (r.roicDebtBasis || "剔杠杆")} · 波动${roicVolShow != null ? roicVolShow.toFixed(1) + "%" : "--"}`;
     const roicTitleAttr = ` title="${esc(`ROIC 投入资本口径: ${r.roicDebtBasis || "--"}；权益口径: ${r.equityBasis || "--"}`)}"`;
     const roiicMain = r[roiicKey];
-    const roiicColor = roiicMain == null ? "var(--ink-faint)" : (roiicMain >= 15 ? "var(--emerald)" : (roiicMain < 0 ? "var(--crimson)" : "var(--ink)"));
-    const roiicSub = `${r.qualityArchetype || "均衡白马"}${r.reinvestRatePct != null ? ` · 留存${r.reinvestRatePct.toFixed(0)}%` : ""}`;
+    const roiicStatus = hz === "5y" ? (r.roiic5yStatus || "insufficient") : (r.roiic3yStatus || "insufficient");
+    const roiicColor = roiicMain == null
+      ? (roiicStatus === "turnaround" ? "var(--ochre)" : "var(--ink-faint)")
+      : (roiicMain >= 15 ? "var(--emerald)" : (roiicMain < 0 ? "var(--crimson)" : "var(--ink)"));
+    const roiicSub = roiicMain == null && roiicStatus === "turnaround"
+      ? "基期亏损转盈"
+      : (roiicMain == null && roiicStatus === "loss"
+        ? "窗口内亏损"
+        : `${r.qualityArchetype || "均衡白马"}${r.reinvestRatePct != null ? ` · 留存${r.reinvestRatePct.toFixed(0)}%` : ""}`);
     const bogleValShow = hz === "5y" ? (r.bogleRet5y ?? r.bogleRet3y) : (r.bogleRet3y ?? r.bogleRet5y);
-    const roiicTitleAttr = ` title="${esc(`留存再投资增量回报 ROIIC = Δ归母净利 ÷ 累计留存净利；长期复利总回报(股东回报+g) = ${bogleValShow != null ? fmtPct(bogleValShow, 1, true) : "--"}`)}"`;
+    const roiicTipTxt = roiicMain == null && roiicStatus === "turnaround"
+      ? "窗口基期亏损或近两年多次亏损，跳过亏损年会导致 ROIIC 虚高，已标记为「扭亏」"
+      : `留存再投资增量回报 ROIIC = Δ归母净利 ÷ 累计留存净利；长期复利总回报(股东回报+g) = ${bogleValShow != null ? fmtPct(bogleValShow, 1, true) : "--"}`;
+    const roiicTitleAttr = ` title="${esc(roiicTipTxt)}"`;
     const pbBogleVal = r[pbBogleKey];
     const pbBogleColor = pbBogleVal == null
       ? "var(--ink-faint)"
@@ -3101,7 +3163,9 @@ export function renderCompareTable(rows) {
         : (pbBogleVal <= 0.25 ? "var(--emerald)" : (pbBogleVal > 0.50 ? "var(--crimson)" : "var(--ink)")));
     const pbBogleAlt = hz === "5y" ? (r.pbToBogle5y ?? r.pbToBogle3y) : (r.pbToBogle3y ?? r.pbToBogle5y);
     const pegyAlt = hz === "5y" ? (r.pegy5y ?? r.pegy3y) : (r.pegy3y ?? r.pegy5y);
-    const pbBogleSub = `总回报 ${bogleValShow != null ? fmtPct(bogleValShow, 1, true) : "--"} · ${qCompY === "pe_norm" ? (pbBogleAlt != null ? `PB/回报 ${pbBogleAlt.toFixed(2)}x` : "PB/回报 --") : (pegyAlt != null ? `PEGY ${pegyAlt.toFixed(2)}x` : "PEGY --")}`;
+    const pbBogleSub = bogleValShow == null
+      ? "基期亏损/无增速"
+      : `总回报 ${fmtPct(bogleValShow, 1, true)} · ${qCompY === "pe_norm" ? (pbBogleAlt != null ? `PB/回报 ${pbBogleAlt.toFixed(2)}x` : "PB/回报 --") : (pegyAlt != null ? `PEGY ${pegyAlt.toFixed(2)}x` : "PEGY --")}`;
     const pbBogleTitleAttr = ` title="${esc(`PB ÷ 复利总回报(股东回报+净利增速g) 与 PEGY = 均利PE ÷ 复利总回报，数值越低代表在同等长期复利回报下付出的估值越便宜（性价比越高）`)}"`;
     const g1Sub = r.npYoy1yRaw != null ? `1Y ${fmtPct(r.npYoy1yRaw, 1, true)}` : "1Y --";
     const irrColor = r.impliedIrr == null ? "var(--ink-faint)" : (r.impliedIrr >= (r.rUsed || 8) ? "var(--emerald)" : "var(--crimson)");
@@ -3232,7 +3296,7 @@ export function renderCompareTable(rows) {
       [elKey]: `<td class="mono ${clsSign(elMain)}${bestCls(elKey, elMain)}" title="${esc(elAlt)}"><strong>${elMain != null ? fmtPct(elMain, 1, true) : "--"}</strong><br><small class="flat" style="font-size:10.5px;">${esc(elAlt)}</small></td>`,
       [fcfKey]: `<td class="${bestCls(fcfKey, fcfMain)}" title="${esc(fcfSub)}">${fcfMain != null ? `<strong>${fcfMain.toFixed(1)}%</strong><br><small class="flat" style="font-size:10.5px;">${esc(fcfSub)}</small>` : `<span class="flat">--</span><br><small class="flat" style="font-size:10.5px;">${esc(fcfSub)}</small>`}</td>`,
       [roicKey]: `<td class="${bestCls(roicKey, roicMain)}" title="${esc(`${roicSub}\nROIC 投入资本口径: ${r.roicDebtBasis || "--"}；权益口径: ${r.equityBasis || "--"}`)}">${roicMain != null ? `<strong>${roicMain.toFixed(1)}%</strong><br><small class="flat" style="font-size:10.5px;">${esc(roicSub)}</small>` : `--`}</td>`,
-      [roiicKey]: `<td class="mono${bestCls(roiicKey, roiicMain)}" title="${esc(`${roiicSub}\n留存再投资增量回报 ROIIC = Δ归母净利 ÷ 累计留存净利；长期复利总回报 = ${bogleValShow != null ? fmtPct(bogleValShow, 1, true) : "--"}`)}">${roiicMain != null ? `<strong style="color:${roiicColor};">${fmtPct(roiicMain, 1, true)}</strong><br><small class="flat" style="font-size:10.5px;">${esc(roiicSub)}</small>` : `--`}</td>`,
+      [roiicKey]: `<td class="mono${bestCls(roiicKey, roiicMain)}" title="${esc(roiicTipTxt)}">${roiicMain != null ? `<strong style="color:${roiicColor};">${fmtPct(roiicMain, 1, true)}</strong>` : `<strong style="color:${roiicColor};">${roiicStatus === "turnaround" ? "扭亏" : (roiicStatus === "loss" ? "亏损" : "--")}</strong>`}<br><small class="flat" style="font-size:10.5px;">${esc(roiicSub)}</small></td>`,
       [pbBogleKey]: `<td class="mono${bestCls(pbBogleKey, pbBogleVal)}" title="${esc(`${pbBogleSub}\n数值越低代表同等复利速度下估值越便宜`)}">${pbBogleVal != null ? `<strong style="color:${pbBogleColor};">${pbBogleVal.toFixed(2)}x</strong>` : `<span class="flat">--</span>`}<br><small class="flat" style="font-size:10.5px;">${esc(pbBogleSub)}</small></td>`,
       accrualRatio: `<td title="${esc(r.arToRevPct != null ? `应收占营收 ${r.arToRevPct.toFixed(1)}%` : (r.isFinancial ? "金融免算" : "应收 --"))}">${r.accrualRatio != null ? `<strong style="color:${r.accrualRatio > 8 ? "var(--crimson)" : (r.accrualRatio <= 2 ? "var(--emerald)" : "var(--ink)")};">${fmtPct(r.accrualRatio, 1, true)}</strong>` : `<span class="flat">--</span>`}<br><small class="flat" style="font-size:10.5px;">${r.arToRevPct != null ? `应收 ${r.arToRevPct.toFixed(1)}%` : (r.isFinancial ? "金融免算" : "应收 --")}</small></td>`,
       g1Base: `<td class="mono ${clsSign(r.g1Base)}" title="${esc(g1Sub)}"><strong>${r.g1Base != null ? fmtPct(r.g1Base, 1, true) : "--"}</strong><br><small class="flat" style="font-size:10.5px;">${esc(g1Sub)}</small></td>`,

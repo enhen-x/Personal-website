@@ -343,6 +343,88 @@ export function initShell({ onSwitchTab, onOpenStock } = {}) {
   initStockStickyBar();
   initScreenerFormToggle();
   initScreenerDetailsToggle();
+  initNavScrollAffordance(onSwitchTab);
+  initA11yEnhancements();
+}
+
+function initNavScrollAffordance() {
+  const nav = document.getElementById("primary-tabs");
+  if (!nav) return;
+
+  const updateMasks = () => {
+    const maxScroll = Math.max(0, nav.scrollWidth - nav.clientWidth);
+    nav.classList.toggle("has-overflow-left", nav.scrollLeft > 4);
+    nav.classList.toggle("has-overflow-right", maxScroll - nav.scrollLeft > 4);
+  };
+
+  nav.addEventListener("scroll", updateMasks, { passive: true });
+  window.addEventListener("resize", updateMasks, { passive: true });
+  nav.querySelectorAll("button[data-tab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      requestAnimationFrame(() => {
+        btn.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+        setTimeout(updateMasks, 220);
+      });
+    });
+  });
+
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(updateMasks);
+    ro.observe(nav);
+  }
+  updateMasks();
+  setTimeout(updateMasks, 200);
+}
+
+function initA11yEnhancements() {
+  const syncSortableHeaders = () => {
+    document.querySelectorAll("th[data-sort], th.sortable").forEach(th => {
+      if (!th.hasAttribute("tabindex")) th.setAttribute("tabindex", "0");
+      if (!th.hasAttribute("role")) th.setAttribute("role", "button");
+      const cl = th.classList;
+      const txt = th.textContent || "";
+      if (cl.contains("sort-asc") || cl.contains("sorted-asc") || txt.includes("▲")) {
+        th.setAttribute("aria-sort", "ascending");
+      } else if (cl.contains("sort-desc") || cl.contains("sorted-desc") || txt.includes("▼")) {
+        th.setAttribute("aria-sort", "descending");
+      } else {
+        th.setAttribute("aria-sort", "none");
+      }
+    });
+    document.querySelectorAll(".hl-donut-item[data-open-stock]").forEach(el => {
+      if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "0");
+      if (!el.hasAttribute("role")) el.setAttribute("role", "button");
+    });
+  };
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+    if (t.matches("th[data-sort], th.sortable, .hl-donut-item[data-open-stock], tr.clickable-row, td.ind-heat-cell")) {
+      e.preventDefault();
+      t.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    }
+  });
+
+  let pending = false;
+  const scheduleSync = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      syncSortableHeaders();
+    });
+  };
+
+  const mo = new MutationObserver(scheduleSync);
+  mo.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["class"]
+  });
+  syncSortableHeaders();
 }
 
 const GHOST_SEG_IDS = [

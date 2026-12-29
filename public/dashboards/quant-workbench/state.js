@@ -137,7 +137,7 @@ export const STATE = {
     peerMode: "industry",
     peerLevel: "l2",
     peerSortBy: "total_market_cap",
-    peerOpen: true,
+    peerOpen: false,
     peerLoading: false,
     peerError: "",
     peerData: null,
