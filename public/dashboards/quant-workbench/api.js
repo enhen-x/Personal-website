@@ -36,7 +36,7 @@ export function buildQuantUrl(endpoint, params = {}, fresh = false) {
   ) {
     merged.v = API_SCHEMA_VER;
   } else if (endpoint === "/api/industries/champions") {
-    merged.v = "15";
+    merged.v = "17";
   } else if (endpoint === "/api/holdings") {
     merged.v = "2";
   }

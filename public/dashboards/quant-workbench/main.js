@@ -1734,7 +1734,7 @@ function initApp() {
   });
   setIndustryChampionsHandlers({
     onOpenStock: openStockTab,
-    onCompareCodes: (codes, names, mode, l1Code) => {
+    onCompareCodes: (codes, names, mode, l1Code, l2Code, l3Code) => {
       if (!Array.isArray(codes) || !codes.length) return;
       STATE.compare.codes = codes.slice(0, 12);
       if (names && typeof names === "object") {
@@ -1747,8 +1747,8 @@ function initApp() {
       if (l1Code) {
         STATE.compare.peerMode = "industry";
         STATE.compare.indL1 = l1Code;
-        STATE.compare.indL2 = "";
-        STATE.compare.indL3 = "";
+        STATE.compare.indL2 = l2Code || "";
+        STATE.compare.indL3 = l3Code || "";
         renderIndustryDropdowns();
         loadIndustryMembersBySelection({ open: false });
         loadAndRenderCompareIndustryOverview(false);

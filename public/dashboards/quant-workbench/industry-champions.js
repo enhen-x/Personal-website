@@ -31,7 +31,10 @@ const CHAMP_STATE = {
   activeWeightTab: "dividend",
   searchQ: "",
   reqSeq: 0,
-  weightDebounce: null
+  weightDebounce: null,
+  subSelections: {}, // { [l1]: { l2: "", l3: "" } }
+  subOverrides: {},  // { [l1]: filtered industry object from backend }
+  subLoading: {}     // { [l1]: bool }
 };
 
 let handlers = {
@@ -118,16 +121,25 @@ function buildBreakdownTooltip(rec) {
   return lines.join("\n");
 }
 
+function getEffectiveGroup(g) {
+  return CHAMP_STATE.subOverrides[g.l1] || g;
+}
+
 function getFilteredGroups() {
   const indF = CHAMP_STATE.indFilter;
   const q = CHAMP_STATE.searchQ.trim().toLowerCase();
   const list = [];
 
-  for (const g of CHAMP_STATE.industries || []) {
+  for (const rawG of CHAMP_STATE.industries || []) {
+    const g = getEffectiveGroup(rawG);
     if (indF && g.l1 !== indF) continue;
-    if (CHAMP_STATE.typeFilter !== "all" && !(g.picks || []).length) continue;
+    const sel = CHAMP_STATE.subSelections[g.l1];
+    const hasSubSel = Boolean(sel?.l2 || sel?.l3);
+    if (CHAMP_STATE.typeFilter !== "all" && !hasSubSel && !(g.picks || []).length) continue;
     if (q) {
-      const hitInd = String(g.l1 || "").toLowerCase().includes(q);
+      const hitInd = String(g.l1 || "").toLowerCase().includes(q)
+        || String(g.selected_l2 || "").toLowerCase().includes(q)
+        || String(g.selected_l3 || "").toLowerCase().includes(q);
       const hitPick = (g.picks || []).some(p =>
         String(p.name || "").toLowerCase().includes(q) ||
         String(p.code || "").toLowerCase().includes(q) ||
@@ -284,18 +296,29 @@ function renderWeightEditor() {
   });
 }
 
-function renderCards(container, groups) {
-  if (!groups.length) {
-    container.innerHTML = `<div class="cmp-champ-empty">当前筛选条件下暂无符合要求的行业标的</div>`;
-    return;
-  }
+function buildSingleCardHtml(g) {
+  const base = (CHAMP_STATE.industries || []).find(x => x.l1 === g.l1) || g;
+  const subTree = Array.isArray(g.sub_tree) && g.sub_tree.length ? g.sub_tree : (Array.isArray(base.sub_tree) ? base.sub_tree : []);
+  const sel = CHAMP_STATE.subSelections[g.l1] || { l2: "", l3: "" };
+  const isLoading = Boolean(CHAMP_STATE.subLoading[g.l1]);
 
-  container.innerHTML = `<div class="cmp-champ-grid">${groups.map(g => {
-    const mixHtml = (CHAMP_STATE.typeDefs || []).filter(t => (g.mix?.[t.key] || 0) > 0).map(t =>
-      `<span class="cmp-champ-mix-item" title="${esc(t.label)} ${g.mix[t.key]} 只"><i style="background:${t.color};"></i>${g.mix[t.key]}</span>`
-    ).join("");
+  const l2Node = sel.l2 ? subTree.find(n => n.l2 === sel.l2 || n.l2_code === sel.l2) : null;
+  const l3Nodes = l2Node && Array.isArray(l2Node.l3s) ? l2Node.l3s : [];
 
-    const rowsHtml = (g.picks || []).length ? g.picks.map((rec, idx) => {
+  const l2OptsHtml = `<option value="">全部二级${subTree.length ? ` (${subTree.length})` : ""}</option>` + subTree.map(n =>
+    `<option value="${esc(n.l2)}"${n.l2 === sel.l2 ? " selected" : ""}>${esc(n.l2)} (${n.count})</option>`
+  ).join("");
+  const l3OptsHtml = `<option value="">${sel.l2 ? `全部三级${l3Nodes.length ? ` (${l3Nodes.length})` : ""}` : "全部三级"}</option>` + l3Nodes.map(k =>
+    `<option value="${esc(k.l3)}"${k.l3 === sel.l3 ? " selected" : ""}>${esc(k.l3)} (${k.count})</option>`
+  ).join("");
+
+  const mixHtml = (CHAMP_STATE.typeDefs || []).filter(t => (g.mix?.[t.key] || 0) > 0).map(t =>
+    `<span class="cmp-champ-mix-item" title="${esc(t.label)} ${g.mix[t.key]} 只"><i style="background:${t.color};"></i>${g.mix[t.key]}</span>`
+  ).join("");
+
+  const rowsHtml = isLoading
+    ? `<div class="cmp-champ-no-pick">筛选子行业中…</div>`
+    : ((g.picks || []).length ? g.picks.map((rec, idx) => {
       const tMeta = CHAMP_STATE.typeDefMap[rec.type];
       const sc = Number(rec.score || 0);
       const scCol = scoreColor(sc);
@@ -320,36 +343,109 @@ function renderCards(container, groups) {
             <span class="cmp-champ-sbar"><i style="width:${clamp(sc, 0, 100).toFixed(0)}%;background:${scCol};"></i></span>
           </div>
         </div>`;
-    }).join("") : `<div class="cmp-champ-no-pick">该行业暂无满足门槛标的</div>`;
+    }).join("") : `<div class="cmp-champ-no-pick">当前筛选下暂无满足门槛标的</div>`);
 
-    const cmpCodes = Array.isArray(g.compare_codes) && g.compare_codes.length
-      ? g.compare_codes.slice(0, 5)
-      : (g.picks || []).slice(0, 5).map(p => p.code);
-    const cmpNamesObj = (g.compare_names && typeof g.compare_names === "object")
-      ? g.compare_names
-      : Object.fromEntries((g.picks || []).slice(0, 5).map(p => [p.code, p.name]));
-    const codesAttr = cmpCodes.join(",");
-    const namesAttr = encodeURIComponent(JSON.stringify(cmpNamesObj));
-    const topType = g.compare_mode_type || g.picks?.[0]?.type || "whitehorse";
-    const cmpMode = CHAMP_STATE.typeDefMap[topType]?.compare_mode || "quality";
+  const cmpCodes = Array.isArray(g.compare_codes) && g.compare_codes.length
+    ? g.compare_codes.slice(0, 5)
+    : (g.picks || []).slice(0, 5).map(p => p.code);
+  const cmpNamesObj = (g.compare_names && typeof g.compare_names === "object")
+    ? g.compare_names
+    : Object.fromEntries((g.picks || []).slice(0, 5).map(p => [p.code, p.name]));
+  const codesAttr = cmpCodes.join(",");
+  const namesAttr = encodeURIComponent(JSON.stringify(cmpNamesObj));
+  const topType = g.compare_mode_type || g.picks?.[0]?.type || "whitehorse";
+  const cmpMode = CHAMP_STATE.typeDefMap[topType]?.compare_mode || "quality";
+  const l2CodeAttr = g.selected_l2_code || l2Node?.l2_code || "";
+  const l3Node = sel.l3 ? l3Nodes.find(k => k.l3 === sel.l3 || k.l3_code === sel.l3) : null;
+  const l3CodeAttr = g.selected_l3_code || l3Node?.l3_code || "";
+  const subBarHtml = subTree.length ? `
+    <div class="cmp-champ-sub-filters">
+      <select class="select cmp-champ-sub-sel${sel.l2 ? " is-active" : ""}" data-champ-l2="${esc(g.l1)}" aria-label="${esc(g.l1)} 申万二级筛选">${l2OptsHtml}</select>
+      <select class="select cmp-champ-sub-sel${sel.l3 ? " is-active" : ""}" data-champ-l3="${esc(g.l1)}" aria-label="${esc(g.l1)} 申万三级筛选"${!sel.l2 || !l3Nodes.length ? " disabled" : ""}>${l3OptsHtml}</select>
+    </div>` : "";
 
-    return `
-      <article class="cmp-champ-card">
-        <div class="cmp-champ-card-head">
-          <div class="cmp-champ-card-title">
-            <h3>${esc(g.l1)}</h3>
-            <span class="cmp-champ-cnt mono" title="合格标的数 / 行业总数">${g.pool_count}/${g.total_count}</span>
-          </div>
-          <div class="cmp-champ-card-actions">
-            <div class="cmp-champ-mix">${mixHtml}</div>
-            ${cmpCodes.length ? `<button type="button" class="cmp-champ-cmp-btn" data-champ-compare="${esc(codesAttr)}" data-champ-names="${namesAttr}" data-champ-mode="${esc(cmpMode)}" data-champ-l1="${esc(g.l1_code || "")}" title="清空上方篮子并默认载入本行业精选前 ${cmpCodes.length} 只进行散点对比">对比前${cmpCodes.length} →</button>` : ""}
-          </div>
+  return `
+    <article class="cmp-champ-card" data-champ-card="${esc(g.l1)}">
+      <div class="cmp-champ-card-head">
+        <div class="cmp-champ-card-title">
+          <h3>${esc(g.l1)}</h3>
+          <span class="cmp-champ-cnt mono" title="合格标的数 / 当前范围总数">${g.pool_count}/${g.total_count}</span>
         </div>
-        <div class="cmp-champ-rows">${rowsHtml}</div>
-      </article>`;
-  }).join("")}</div>`;
+        <div class="cmp-champ-card-actions">
+          <div class="cmp-champ-mix">${mixHtml}</div>
+          ${cmpCodes.length ? `<button type="button" class="cmp-champ-cmp-btn" data-champ-compare="${esc(codesAttr)}" data-champ-names="${namesAttr}" data-champ-mode="${esc(cmpMode)}" data-champ-l1="${esc(g.l1_code || "")}" data-champ-l2code="${esc(l2CodeAttr)}" data-champ-l3code="${esc(l3CodeAttr)}" title="清空上方篮子并默认载入当前范围精选前 ${cmpCodes.length} 只进行散点对比">对比前${cmpCodes.length} →</button>` : ""}
+        </div>
+      </div>
+      ${subBarHtml}
+      <div class="cmp-champ-rows">${rowsHtml}</div>
+    </article>`;
+}
 
+function renderCards(container, groups) {
+  if (!groups.length) {
+    container.innerHTML = `<div class="cmp-champ-empty">当前筛选条件下暂无符合要求的行业标的</div>`;
+    return;
+  }
+
+  container.innerHTML = `<div class="cmp-champ-grid">${groups.map(buildSingleCardHtml).join("")}</div>`;
   bindBodyRowActions(container);
+}
+
+function replaceSingleCard(l1) {
+  const cardEl = Array.from(document.querySelectorAll("#cmp-champ-body .cmp-champ-card"))
+    .find(el => el.dataset.champCard === l1);
+  const rawG = (CHAMP_STATE.industries || []).find(x => x.l1 === l1);
+  if (!cardEl || !rawG) return;
+  const effG = getEffectiveGroup(rawG);
+  const tmp = document.createElement("div");
+  tmp.innerHTML = buildSingleCardHtml(effG);
+  const nextEl = tmp.firstElementChild;
+  if (nextEl) {
+    cardEl.replaceWith(nextEl);
+    bindBodyRowActions(nextEl);
+  }
+}
+
+async function fetchIndustrySubFilter(l1) {
+  const sel = CHAMP_STATE.subSelections[l1] || { l2: "", l3: "" };
+  if (!sel.l2 && !sel.l3) {
+    delete CHAMP_STATE.subOverrides[l1];
+    delete CHAMP_STATE.subLoading[l1];
+    replaceSingleCard(l1);
+    return;
+  }
+  CHAMP_STATE.subLoading[l1] = true;
+  replaceSingleCard(l1);
+
+  const params = {
+    top_n: CHAMP_STATE.topN,
+    type_filter: CHAMP_STATE.typeFilter,
+    ex_st: CHAMP_STATE.exSt,
+    ex_shell30: CHAMP_STATE.exShell30,
+    ex_bj: CHAMP_STATE.exBj,
+    min_turnover_yi: CHAMP_STATE.minTurnoverYi,
+    sw_l1: l1
+  };
+  if (sel.l2) params.sw_l2 = sel.l2;
+  if (sel.l3) params.sw_l3 = sel.l3;
+  if (CHAMP_STATE.customWeights) params.weights = JSON.stringify(CHAMP_STATE.customWeights);
+
+  try {
+    const res = await quantFetch("/api/industries/champions", params);
+    const curSel = CHAMP_STATE.subSelections[l1] || { l2: "", l3: "" };
+    if (curSel.l2 !== sel.l2 || curSel.l3 !== sel.l3) return;
+    if (res?.industry) {
+      CHAMP_STATE.subOverrides[l1] = res.industry;
+    }
+  } catch {
+    // Keep prior card state cleanly on transient error
+  } finally {
+    const curSel = CHAMP_STATE.subSelections[l1] || { l2: "", l3: "" };
+    if (curSel.l2 === sel.l2 && curSel.l3 === sel.l3) {
+      CHAMP_STATE.subLoading[l1] = false;
+      replaceSingleCard(l1);
+    }
+  }
 }
 
 function getFlatChampionRows(groups) {
@@ -480,7 +576,26 @@ function bindBodyRowActions(container) {
       try { names = JSON.parse(decodeURIComponent(btn.dataset.champNames || "%7B%7D")); } catch {}
       const mode = btn.dataset.champMode || "quality";
       const l1Code = btn.dataset.champL1 || "";
-      if (codes.length) handlers.onCompareCodes?.(codes, names, mode, l1Code);
+      const l2Code = btn.dataset.champL2code || "";
+      const l3Code = btn.dataset.champL3code || "";
+      if (codes.length) handlers.onCompareCodes?.(codes, names, mode, l1Code, l2Code, l3Code);
+    });
+  });
+  container.querySelectorAll("select[data-champ-l2]").forEach(sel => {
+    sel.addEventListener("change", () => {
+      const l1 = sel.dataset.champL2;
+      if (!l1) return;
+      CHAMP_STATE.subSelections[l1] = { l2: sel.value || "", l3: "" };
+      fetchIndustrySubFilter(l1);
+    });
+  });
+  container.querySelectorAll("select[data-champ-l3]").forEach(sel => {
+    sel.addEventListener("change", () => {
+      const l1 = sel.dataset.champL3;
+      if (!l1) return;
+      const prev = CHAMP_STATE.subSelections[l1] || { l2: "", l3: "" };
+      CHAMP_STATE.subSelections[l1] = { l2: prev.l2, l3: sel.value || "" };
+      fetchIndustrySubFilter(l1);
     });
   });
 }
@@ -577,6 +692,13 @@ export async function loadIndustryChampions(forceFresh = false) {
       CHAMP_STATE.models = cloneModels(res.meta.models);
     }
     CHAMP_STATE.loaded = true;
+    const activeSubs = Object.entries(CHAMP_STATE.subSelections)
+      .filter(([, v]) => v && (v.l2 || v.l3))
+      .map(([k]) => k);
+    if (activeSubs.length) {
+      CHAMP_STATE.subOverrides = {};
+      activeSubs.forEach(l1 => { fetchIndustrySubFilter(l1); });
+    }
   } catch (err) {
     if (seq !== CHAMP_STATE.reqSeq) return;
     CHAMP_STATE.error = err?.message || "网络异常";
