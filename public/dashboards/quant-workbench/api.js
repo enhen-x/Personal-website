@@ -32,10 +32,11 @@ export function buildQuantUrl(endpoint, params = {}, fresh = false) {
     endpoint === "/api/industries/indices" ||
     endpoint === "/api/industries/catalog" ||
     endpoint === "/api/industries/members" ||
-    endpoint === "/api/industries/champions" ||
     /\/(financials|peers|shares|bundle)$/.test(endpoint)
   ) {
     merged.v = API_SCHEMA_VER;
+  } else if (endpoint === "/api/industries/champions") {
+    merged.v = "15";
   } else if (endpoint === "/api/holdings") {
     merged.v = "2";
   }

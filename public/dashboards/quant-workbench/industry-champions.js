@@ -4,7 +4,7 @@ import { quantFetch } from "./api.js";
 const WEIGHTS_STORAGE_KEY = "quant-wb-champ-weights-v2";
 
 // Thin client-side state: all filtering, archetype classification, percentile ranking,
-// risk penalties, and Top 1-3 selection are computed on the backend via /api/industries/champions.
+// risk penalties, and Top 1-5 selection are computed on the backend via /api/industries/champions.
 const CHAMP_STATE = {
   loaded: false,
   loading: false,
@@ -16,7 +16,7 @@ const CHAMP_STATE = {
   defaultModels: null,
   models: null,
   customWeights: null, // null when using backend defaults; compact { typeKey: { factorKey: weight } } when customized
-  topN: 2,
+  topN: 3,
   typeFilter: "all",
   indFilter: "",
   view: "cards", // "cards" | "table"
@@ -322,9 +322,15 @@ function renderCards(container, groups) {
         </div>`;
     }).join("") : `<div class="cmp-champ-no-pick">该行业暂无满足门槛标的</div>`;
 
-    const codesAttr = (g.picks || []).map(p => p.code).join(",");
-    const namesAttr = encodeURIComponent(JSON.stringify(Object.fromEntries((g.picks || []).map(p => [p.code, p.name]))));
-    const topType = g.picks?.[0]?.type || "whitehorse";
+    const cmpCodes = Array.isArray(g.compare_codes) && g.compare_codes.length
+      ? g.compare_codes.slice(0, 5)
+      : (g.picks || []).slice(0, 5).map(p => p.code);
+    const cmpNamesObj = (g.compare_names && typeof g.compare_names === "object")
+      ? g.compare_names
+      : Object.fromEntries((g.picks || []).slice(0, 5).map(p => [p.code, p.name]));
+    const codesAttr = cmpCodes.join(",");
+    const namesAttr = encodeURIComponent(JSON.stringify(cmpNamesObj));
+    const topType = g.compare_mode_type || g.picks?.[0]?.type || "whitehorse";
     const cmpMode = CHAMP_STATE.typeDefMap[topType]?.compare_mode || "quality";
 
     return `
@@ -336,7 +342,7 @@ function renderCards(container, groups) {
           </div>
           <div class="cmp-champ-card-actions">
             <div class="cmp-champ-mix">${mixHtml}</div>
-            ${g.picks?.length ? `<button type="button" class="cmp-champ-cmp-btn" data-champ-compare="${esc(codesAttr)}" data-champ-names="${namesAttr}" data-champ-mode="${esc(cmpMode)}" data-champ-l1="${esc(g.l1_code || "")}" title="清空上方篮子并载入本行业精选 ${g.picks.length} 只进行散点对比">对比 →</button>` : ""}
+            ${cmpCodes.length ? `<button type="button" class="cmp-champ-cmp-btn" data-champ-compare="${esc(codesAttr)}" data-champ-names="${namesAttr}" data-champ-mode="${esc(cmpMode)}" data-champ-l1="${esc(g.l1_code || "")}" title="清空上方篮子并默认载入本行业精选前 ${cmpCodes.length} 只进行散点对比">对比前${cmpCodes.length} →</button>` : ""}
           </div>
         </div>
         <div class="cmp-champ-rows">${rowsHtml}</div>
@@ -585,7 +591,7 @@ export async function loadIndustryChampions(forceFresh = false) {
 export function bindIndustryChampionsEvents() {
   document.querySelectorAll("#seg-champ-topn button").forEach(btn => {
     btn.addEventListener("click", () => {
-      CHAMP_STATE.topN = clamp(Number(btn.dataset.val) || 2, 1, 3);
+      CHAMP_STATE.topN = clamp(Number(btn.dataset.val) || 3, 1, 5);
       loadIndustryChampions(false);
     });
   });
