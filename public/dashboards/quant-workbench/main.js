@@ -60,6 +60,11 @@ import {
   addTopRecommendedPeers
 } from "./compare.js";
 import {
+  setIndustryChampionsHandlers,
+  loadIndustryChampions,
+  bindIndustryChampionsEvents
+} from "./industry-champions.js";
+import {
   syncIndustryControls,
   loadIndustryCorrelation,
   renderIndustryCorrelation,
@@ -235,6 +240,7 @@ function setTab(tab, opts = {}) {
       } else {
         renderCompareResults();
       }
+      loadIndustryChampions(false);
     }
   } else if (tab === "stock") {
     noteEl.textContent = "个股复权行情、历史分位带、多维绝对估值、财报排雷与三表";
@@ -1726,6 +1732,41 @@ function initApp() {
   setCompareHandlers({
     onOpenStock: openStockTab
   });
+  setIndustryChampionsHandlers({
+    onOpenStock: openStockTab,
+    onCompareCodes: (codes, names, mode, l1Code) => {
+      if (!Array.isArray(codes) || !codes.length) return;
+      STATE.compare.codes = codes.slice(0, 12);
+      if (names && typeof names === "object") {
+        Object.assign(STATE.compare.names, names);
+      }
+      if (mode && COMPARE_RESEARCH_MODES[mode]) {
+        STATE.compare.researchMode = mode;
+        STATE.compare.scatterMode = COMPARE_RESEARCH_MODES[mode].defaultView;
+      }
+      if (l1Code) {
+        STATE.compare.peerMode = "industry";
+        STATE.compare.indL1 = l1Code;
+        STATE.compare.indL2 = "";
+        STATE.compare.indL3 = "";
+        renderIndustryDropdowns();
+        loadIndustryMembersBySelection({ open: false });
+        loadAndRenderCompareIndustryOverview(false);
+      }
+      STATE.compare.errors = {};
+      STATE.compare.dirty = true;
+      saveCompareList();
+      renderCompareBasketTags();
+      syncCompareControls();
+      loadComparePeers(false);
+      requestAnimationFrame(() => {
+        const target = document.getElementById("cmp-scatter-wrap")?.closest(".module-card")
+          || document.getElementById("pane-compare");
+        target?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+  });
+  bindIndustryChampionsEvents();
   setPortfolioHandlers({
     onOpenStock: openStockTab,
     onWatchlistChanged: () => {

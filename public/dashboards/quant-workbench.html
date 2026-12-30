@@ -2367,6 +2367,69 @@
         <div class="wb-note-fold-body">自动匹配行业估值口径（金融股采用净利/分红，实业采用 FCF）；点击表头排序，点「明细」展开副指标，悬停查看精确说明。</div>
       </details>
     </div>
+
+    <!-- Section 3: Cross-Industry Champions (Classify -> Weight Score -> Top 1-3 per SW-L1) -->
+    <div class="module-card cmp-champ-section" id="cmp-champ-card">
+      <div class="mod-header cmp-champ-head">
+        <div>
+          <h2 class="mod-title">三、全行业分型精选总览（Top 1–3）</h2>
+          <span id="cmp-champ-summary" class="mod-desc">加载中…</span>
+        </div>
+        <div class="inline-group cmp-champ-ctrls">
+          <div class="seg" id="seg-champ-topn" title="每个行业精选前 N 只股票">
+            <button type="button" data-val="1">Top 1</button>
+            <button type="button" data-val="2" class="active">Top 2</button>
+            <button type="button" data-val="3">Top 3</button>
+          </div>
+          <div class="seg" id="seg-champ-view">
+            <button type="button" data-val="cards" class="active">卡片</button>
+            <button type="button" data-val="table">明细表</button>
+          </div>
+          <button id="btn-champ-weights" class="btn btn-sm btn-toggle" type="button" aria-expanded="false">参数与权重</button>
+          <button id="btn-champ-csv" class="btn btn-sm" type="button">导出 CSV</button>
+          <button id="btn-champ-refresh" class="btn-icon" type="button" title="强制刷新全A快照并重算" aria-label="刷新全行业精选">↻</button>
+        </div>
+      </div>
+
+      <div class="cmp-champ-toolbar">
+        <div id="cmp-champ-type-pills" class="cmp-champ-type-pills"></div>
+        <div class="cmp-champ-filter-right">
+          <input id="cmp-champ-search" class="input cmp-champ-search" type="text" placeholder="搜行业 / 代码 / 简称" />
+          <select id="cmp-champ-ind-filter" class="select cmp-champ-sel" aria-label="筛选申万一级行业">
+            <option value="">全部行业</option>
+          </select>
+          <select id="cmp-champ-sort" class="select cmp-champ-sel" aria-label="行业排序">
+            <option value="score_desc">按精选均分</option>
+            <option value="count_desc">按合格数量</option>
+            <option value="name">按行业拼音</option>
+          </select>
+          <select id="cmp-champ-turnover" class="select cmp-champ-sel" aria-label="流动性门槛" title="20日日均成交额下限">
+            <option value="0">不限成交额</option>
+            <option value="0.3" selected>日均≥0.3亿</option>
+            <option value="0.5">日均≥0.5亿</option>
+            <option value="1">日均≥1亿</option>
+          </select>
+          <label class="cmp-champ-chk"><input id="chk-champ-ex-st" type="checkbox" checked />剔除ST</label>
+          <label class="cmp-champ-chk"><input id="chk-champ-ex-shell" type="checkbox" checked />剔除壳股30%</label>
+          <label class="cmp-champ-chk"><input id="chk-champ-ex-bj" type="checkbox" checked />剔除北交所</label>
+        </div>
+      </div>
+
+      <div id="cmp-champ-weights-panel" class="cmp-champ-weights-panel hidden"></div>
+      <div id="cmp-champ-body">
+        <div class="cmp-champ-empty">切入「同业对比」后自动计算全行业精选…</div>
+      </div>
+
+      <details class="wb-note-fold">
+        <summary>分型规则与加权评分口径说明</summary>
+        <div class="wb-note-fold-body">
+          <strong>后端预计算流水线（随每日快照自动刷新）：</strong>全部筛选、分型、全市场统一分位打分与排雷扣分均在新加坡后端完成（<code>/api/industries/champions</code>），默认读取预计算结果，改权重或筛选条件时由后端毫秒级重算。<br/>
+          <strong>第一步（排雷过滤）：</strong>默认剔除 ST/退市、总市值后 30% 壳股、北交所及日均成交额低于门槛标的；非周期亏损股不进入精选池。<br/>
+          <strong>第二步（六类互斥分型）：</strong>① <b>金融股</b>（银行/非银专属 PB-ROE 与股息口径）；② <b>白马股</b>（非强周期/金融，精英层 5Y均ROE≥12%、ROEσ≤7.5、收现≥0.75x、股息&lt;4.5% 优先归类，标准层均ROE≥10.5%）；③ <b>红利股</b>（广义股息≥3.8%、连分≥3年、5Y无亏、均ROE≥7%、覆盖≥0.85x或收现≥0.9x；周期股需股息≥4%、ROEσ≤8）；④ <b>周期股</b>（沿用申万强周期轨道含养殖/光伏/面板/航运/建材/地产）；⑤ <b>成长股</b>（正盈利、0&lt;PE≤90、5Y均ROE≥0，营收/净利双增或高研发+高毛利）；⑥ <b>价值观察</b>（其余正盈利标的按均ROE/BM/EP/OCFA/ACC/AG/股息/负债评估，不重复计入慢变量总分）。<br/>
+          <strong>第三步（全市场分位加权 + 排雷扣分）：</strong>非金融股与金融股各自在全市场合格池内计算截尾百分位（避免小池组虚高），按类型权重加权（缺失项自动重归一，覆盖低于 55% 剔除），再扣除透明排雷分（高应计 -6、高负债 -6、营收连降 -5、非经常高 -5、非周期5Y曾亏 -5、红利覆盖偏弱 -8，上限 -20）。点击「参数与权重」可实时调整并提交后端重算；点击「对比 →」直接载入上方散点图。
+        </div>
+      </details>
+    </div>
   </section>
 
   <!-- ==================== TAB 2: 行业相关性 ==================== -->

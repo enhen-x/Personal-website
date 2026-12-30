@@ -9,6 +9,7 @@ const ALLOWED_ENDPOINT_PATTERNS = [
   /^\/api\/industries\/indices$/,
   /^\/api\/industries\/catalog$/,
   /^\/api\/industries\/members$/,
+  /^\/api\/industries\/champions$/,
   /^\/api\/holdings$/,
   /^\/api\/stocks\/[A-Za-z0-9._-]+\/(kline|financials|peers|shares|bundle)$/,
 ];
@@ -37,7 +38,7 @@ function getCacheControl(endpoint, isFresh) {
   if (endpoint === '/api/industries/indices') {
     return 'public, max-age=300, s-maxage=3600, stale-while-revalidate=14400';
   }
-  if (endpoint === '/api/industries/catalog' || endpoint === '/api/industries/members') {
+  if (endpoint === '/api/industries/catalog' || endpoint === '/api/industries/members' || endpoint === '/api/industries/champions') {
     return 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400';
   }
   if (endpoint === '/api/stocks/bundles' || endpoint === '/api/portfolio/series') {

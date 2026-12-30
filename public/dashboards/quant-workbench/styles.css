@@ -7819,3 +7819,441 @@ html[data-theme="dark"] .macro-guard-badge.guard-cheap {
   color: #5EEAD4;
   border-color: rgba(45, 212, 191, 0.35);
 }
+
+/* ==================== Compare: Cross-Industry Champions ==================== */
+.cmp-champ-section {
+  margin-top: 16px;
+}
+.cmp-champ-head {
+  gap: 10px;
+}
+.cmp-champ-ctrls {
+  flex-wrap: wrap;
+}
+.cmp-champ-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 0 12px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.cmp-champ-type-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.cmp-champ-tpill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--ink-muted);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.cmp-champ-tpill:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+.cmp-champ-tpill.active {
+  background: #111827;
+  border-color: #111827;
+  color: #FFFFFF;
+}
+.cmp-champ-tdot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.cmp-champ-filter-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.cmp-champ-search {
+  width: 148px;
+  flex: 0 0 auto;
+  height: 28px;
+  font-size: 11.5px;
+  padding: 0 8px;
+}
+.cmp-champ-sel {
+  width: auto;
+  min-width: 96px;
+  flex: 0 0 auto;
+  height: 28px;
+  font-size: 11.5px;
+  padding: 0 24px 0 8px;
+}
+.cmp-champ-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.cmp-champ-weights-panel {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+.cmp-champ-whead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.cmp-champ-wsum {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+.cmp-champ-wcrit {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  margin-bottom: 10px;
+  line-height: 1.45;
+}
+.cmp-champ-wgrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 20px;
+}
+@media (max-width: 900px) {
+  .cmp-champ-wgrid { grid-template-columns: 1fr; }
+}
+.cmp-champ-wrow {
+  display: grid;
+  grid-template-columns: 148px minmax(70px, 1fr) 52px 38px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.8px;
+}
+.cmp-champ-wlbl {
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cmp-champ-wdir {
+  font-size: 10.5px;
+  font-weight: 600;
+  margin-left: 2px;
+}
+.cmp-champ-wdir.is-up { color: var(--emerald); }
+.cmp-champ-wdir.is-dn { color: var(--indigo); }
+.cmp-champ-wnum {
+  height: 24px;
+  padding: 0 5px;
+  font-size: 11.5px;
+  text-align: center;
+}
+.cmp-champ-wpct {
+  font-size: 11px;
+  color: var(--ink-muted);
+  text-align: right;
+}
+.cmp-champ-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 1180px) {
+  .cmp-champ-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .cmp-champ-grid { grid-template-columns: 1fr; }
+}
+.cmp-champ-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.14s ease;
+}
+.cmp-champ-card:hover {
+  border-color: var(--border-strong);
+}
+.cmp-champ-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.cmp-champ-card-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.cmp-champ-card-title h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.cmp-champ-cnt {
+  font-size: 10.5px;
+  color: var(--ink-faint);
+}
+.cmp-champ-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.cmp-champ-mix {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  color: var(--ink-faint);
+}
+.cmp-champ-mix-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.cmp-champ-mix-item i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.cmp-champ-cmp-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--ink-muted);
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.cmp-champ-cmp-btn:hover {
+  border-color: var(--indigo);
+  color: var(--indigo);
+}
+.cmp-champ-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.cmp-champ-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  background: var(--surface-alt);
+  transition: background 0.12s ease;
+}
+.cmp-champ-row:hover {
+  background: rgba(55, 48, 163, 0.06);
+}
+.cmp-champ-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+  background: var(--surface-subtle, #EEF2F6);
+  color: var(--ink-muted);
+}
+.cmp-champ-rank.rank-1 {
+  background: rgba(15, 118, 110, 0.14);
+  color: #0F766E;
+}
+.cmp-champ-rank.rank-2 {
+  background: rgba(55, 48, 163, 0.12);
+  color: #3730A3;
+}
+.cmp-champ-rank.rank-3 {
+  background: rgba(180, 83, 9, 0.12);
+  color: #B45309;
+}
+.cmp-champ-info {
+  flex: 1;
+  min-width: 0;
+}
+.cmp-champ-name-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.cmp-champ-stk-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+.cmp-champ-stk-btn:hover {
+  color: var(--indigo);
+  text-decoration: underline;
+}
+.cmp-champ-code {
+  font-size: 10px;
+  color: var(--ink-faint);
+}
+.cmp-champ-tbadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cmp-champ-tbadge.champ-type-div { background: rgba(15, 118, 110, 0.12); color: #0F766E; }
+.cmp-champ-tbadge.champ-type-wh { background: rgba(55, 48, 163, 0.12); color: #3730A3; }
+.cmp-champ-tbadge.champ-type-cyc { background: rgba(180, 83, 9, 0.12); color: #B45309; }
+.cmp-champ-tbadge.champ-type-grw { background: rgba(3, 105, 161, 0.12); color: #0369A1; }
+.cmp-champ-tbadge.champ-type-fin { background: rgba(109, 40, 217, 0.12); color: #6D28D9; }
+.cmp-champ-tbadge.champ-type-val { background: rgba(71, 85, 105, 0.12); color: #475569; }
+.cmp-champ-flag {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(185, 28, 28, 0.11);
+  color: #B91C1C;
+  white-space: nowrap;
+}
+.cmp-champ-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.cmp-champ-score-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  width: 44px;
+  flex-shrink: 0;
+}
+.cmp-champ-score {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.cmp-champ-sbar {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+.cmp-champ-sbar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+.cmp-champ-no-pick,
+.cmp-champ-empty {
+  font-size: 12px;
+  color: var(--ink-faint);
+  text-align: center;
+  padding: 18px 8px;
+}
+.cmp-champ-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.cmp-champ-table th.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+.cmp-champ-table th.sortable:hover {
+  color: var(--indigo);
+}
+.cmp-champ-tbl-metrics {
+  font-size: 11px;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+.cmp-champ-tbl-risk {
+  font-size: 11px;
+  color: var(--crimson);
+  white-space: nowrap;
+}
+.cmp-champ-pen {
+  font-size: 10px;
+  color: var(--crimson);
+  font-weight: 600;
+}
+
+html[data-theme="dark"] .cmp-champ-tpill.active {
+  background: #27354D;
+  border-color: var(--indigo);
+  color: #E0E7FF;
+}
+html[data-theme="dark"] .cmp-champ-row:hover {
+  background: rgba(129, 140, 248, 0.10);
+}
+html[data-theme="dark"] .cmp-champ-rank.rank-1 {
+  background: rgba(45, 212, 191, 0.16);
+  color: #5EEAD4;
+}
+html[data-theme="dark"] .cmp-champ-rank.rank-2 {
+  background: rgba(129, 140, 248, 0.18);
+  color: #A5B4FC;
+}
+html[data-theme="dark"] .cmp-champ-rank.rank-3 {
+  background: rgba(251, 191, 36, 0.16);
+  color: #FCD34D;
+}
+html[data-theme="dark"] .cmp-champ-tbadge.champ-type-div { background: rgba(45, 212, 191, 0.16); color: #5EEAD4; }
+html[data-theme="dark"] .cmp-champ-tbadge.champ-type-wh { background: rgba(129, 140, 248, 0.18); color: #C7D2FE; }
+html[data-theme="dark"] .cmp-champ-tbadge.champ-type-cyc { background: rgba(251, 191, 36, 0.16); color: #FCD34D; }
+html[data-theme="dark"] .cmp-champ-tbadge.champ-type-grw { background: rgba(56, 189, 248, 0.16); color: #7DD3FC; }
+html[data-theme="dark"] .cmp-champ-tbadge.champ-type-fin { background: rgba(167, 139, 250, 0.18); color: #DDD6FE; }
+html[data-theme="dark"] .cmp-champ-tbadge.champ-type-val { background: rgba(148, 163, 184, 0.16); color: #CBD5E1; }
+html[data-theme="dark"] .cmp-champ-flag {
+  background: rgba(248, 113, 113, 0.16);
+  color: #FCA5A5;
+}

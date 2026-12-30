@@ -9,6 +9,7 @@ export function getClientCacheTtlMs(endpoint) {
   if (endpoint === "/api/market/valuation-overview") return 300000;
   if (endpoint === "/api/industries/indices") return 300000;
   if (endpoint === "/api/industries/catalog" || endpoint === "/api/industries/members") return 600000;
+  if (endpoint === "/api/industries/champions") return 300000;
   if (endpoint === "/api/stocks") return 300000;
   if (endpoint === "/api/holdings") return 120000;
   if (endpoint === "/api/stocks/bundles" || endpoint === "/api/portfolio/series") return 180000;
@@ -31,6 +32,7 @@ export function buildQuantUrl(endpoint, params = {}, fresh = false) {
     endpoint === "/api/industries/indices" ||
     endpoint === "/api/industries/catalog" ||
     endpoint === "/api/industries/members" ||
+    endpoint === "/api/industries/champions" ||
     /\/(financials|peers|shares|bundle)$/.test(endpoint)
   ) {
     merged.v = API_SCHEMA_VER;
